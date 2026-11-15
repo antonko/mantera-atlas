@@ -16,5 +16,7 @@ Zod, React Flow и ELK. Развёртывание — Docker во внутре�
 и настройки Spec Kit; запускаемого приложения ещё нет.
 
 - [Техническое задание](docs/Atlas_Development_DevOps_Spec_v02.md)
+- [Правила дизайна](DESIGN.md)
+- [Разбор визуального источника e-coupon-next](docs/design/e-coupon-reference.md)
 - [Конституция проекта](.specify/memory/constitution.md)
 - [Инструкции для агентов](AGENTS.md)
