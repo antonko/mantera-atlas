@@ -1,50 +1,68 @@
-# [PROJECT_NAME] Constitution
-<!-- Example: Spec Constitution, TaskFlow Constitution, etc. -->
+# Atlas v2 Constitution
 
 ## Core Principles
 
-### [PRINCIPLE_1_NAME]
-<!-- Example: I. Library-First -->
-[PRINCIPLE_1_DESCRIPTION]
-<!-- Example: Every feature starts as a standalone library; Libraries must be self-contained, independently testable, documented; Clear purpose required - no organizational-only libraries -->
+### I. Ограниченный продукт
 
-### [PRINCIPLE_2_NAME]
-<!-- Example: II. CLI Interface -->
-[PRINCIPLE_2_DESCRIPTION]
-<!-- Example: Every library exposes functionality via CLI; Text in/out protocol: stdin/args → stdout, errors → stderr; Support JSON + human-readable formats -->
+Atlas — каталог разработки и её инфраструктуры. Фичи MUST соблюдать границы
+и приоритеты актуального ТЗ `docs/Atlas_Development_DevOps_Spec_v02.md`.
+P0 — ручной ввод через формы и чтение/запись через API/MCP, без аккаунтов и ролей.
+Discovery, его таблицы, workers и ingest MUST оставаться в P1; заготовки в P0 не нужны.
+Расширение области и новая инфраструктура MUST обосновываться текущей потребностью.
 
-### [PRINCIPLE_3_NAME]
-<!-- Example: III. Test-First (NON-NEGOTIABLE) -->
-[PRINCIPLE_3_DESCRIPTION]
-<!-- Example: TDD mandatory: Tests written → User approved → Tests fail → Then implement; Red-Green-Refactor cycle strictly enforced -->
+### II. Одна каноническая модель
 
-### [PRINCIPLE_4_NAME]
-<!-- Example: IV. Integration Testing -->
-[PRINCIPLE_4_DESCRIPTION]
-<!-- Example: Focus areas requiring integration tests: New library contract tests, Contract changes, Inter-service communication, Shared schemas -->
+PostgreSQL MUST хранить предметные данные; типы и правила связей версионируются в коде.
+UUID MUST сохраняться при переименовании; повторный ввод не создаёт дубликатов.
+Вычисляемые связи и унаследованные значения MUST NOT храниться как редактируемые копии.
+Схема объекта MUST строиться по рецепту типа; полотно меняет только View.
+Layout MUST сохраняться независимо для схемы каждого объекта.
+Impact MUST учитывать окружения, циклы и неоднозначность зависимостей по правилам ТЗ.
 
-### [PRINCIPLE_5_NAME]
-<!-- Example: V. Observability, VI. Versioning & Breaking Changes, VII. Simplicity -->
-[PRINCIPLE_5_DESCRIPTION]
-<!-- Example: Text I/O ensures debuggability; Structured logging required; Or: MAJOR.MINOR.BUILD format; Or: Start simple, YAGNI principles -->
+### III. Единый доменный слой
 
-## [SECTION_2_NAME]
-<!-- Example: Additional Constraints, Security Requirements, Performance Standards, etc. -->
+Формы, REST, MCP, импорт и seed MUST вызывать общие функции `src/server/domain`
+с одинаковыми Zod-схемами, предметными проверками, revision check и аудитом.
+Доменный слой MUST NOT импортировать `next/*`; транспортные адаптеры не содержат
+бизнес-правил. Типы и OpenAPI MUST выводиться из схем, без ручного дублирования.
+Секреты MUST NOT попадать в каталог, UI, ответы API/MCP, экспорт, историю и логи.
 
-[SECTION_2_CONTENT]
-<!-- Example: Technology stack requirements, compliance standards, deployment policies, etc. -->
+### IV. Атомарные изменения и история
 
-## [SECTION_3_NAME]
-<!-- Example: Development Workflow, Review Process, Quality Gates, etc. -->
+Изменение и audit event MUST сохраняться одной транзакцией.
+История MUST оставаться append-only на уровне приложения; восстановление создаёт
+новое событие. Revision/ETag MUST предотвращать потерю конкурентных правок.
+История объекта и общий журнал MUST показывать согласованные diff, время и origin;
+подпись анонимного посетителя или имя агента не подтверждает личность.
 
-[SECTION_3_CONTENT]
-<!-- Example: Code review requirements, testing gates, deployment approval process, etc. -->
+### V. Проверка обещанного поведения
+
+Фича MUST иметь проверяемые критерии приёмки и проверки затронутого поведения.
+Серверные критерии MUST проверяться интеграционно на реальном PostgreSQL без моков БД;
+UI в P0 — вручную на seed-данных. Тест добавляется под критерий или регрессию,
+без обязательных unit-тестов каждого модуля, snapshots и целей по покрытию.
+Ошибки Biome, TypeScript и тестов MUST блокировать merge; предупреждения не блокируют.
+Backup MUST быть проверен восстановлением до приёмки первого рабочего релиза.
+
+## Technical Constraints
+
+Один проект Next.js и один Docker-образ; PostgreSQL — внешнее хранилище.
+Стек и структура MUST соответствовать разделу 9 актуального ТЗ.
+Неуказанные детали и версии зависимостей фиксируются в плане фичи.
+
+## Development Workflow
+
+Одна фича — один согласованный набор spec/plan/tasks с границами и критериями.
+План MUST пройти Constitution Check; критические противоречия устраняются до реализации.
+Изменения требований MUST отражаться в затронутых артефактах. Порядок работы агента
+и команды проверок описаны в `AGENTS.md`.
 
 ## Governance
-<!-- Example: Constitution supersedes all other practices; Amendments require documentation, approval, migration plan -->
 
-[GOVERNANCE_RULES]
-<!-- Example: All PRs/reviews must verify compliance; Complexity must be justified; Use [GUIDANCE_FILE] for runtime development guidance -->
+Конституция задаёт общие ограничения, ТЗ — детали продукта, spec/plan/tasks — фичу.
+Конфликты MUST разрешаться явно до реализации конфликтующей части, без молчаливого
+игнорирования документов. Новое решение владельца отражается в затронутых документах.
+Поправка MUST указывать причину и последствия: MAJOR — несовместимые правила,
+MINOR — новые обязательства, PATCH — уточнения. Review MUST проверять применимые принципы.
 
-**Version**: [CONSTITUTION_VERSION] | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
-<!-- Example: Version: 2.1.1 | Ratified: 2025-06-13 | Last Amended: 2025-07-16 -->
+**Version**: 2.0.0 | **Ratified**: 2026-11-15 | **Last Amended**: 2026-11-15
