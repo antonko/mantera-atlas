@@ -8,3 +8,9 @@ export function createPool(
   pool.on('error', () => console.error('DB_POOL_UNAVAILABLE'));
   return pool;
 }
+
+let applicationPool: Pool | undefined;
+export function getDatabasePool() {
+  applicationPool ??= createPool();
+  return applicationPool;
+}

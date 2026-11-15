@@ -24,7 +24,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [opened, { open, close }] = useDisclosure(false);
   const section = [...navigation, ...foundationNavigation].find(
-    (item) => item.href === pathname,
+    (item) =>
+      item.href === pathname ||
+      (item.href !== '/' && pathname.startsWith(`${item.href}/`)),
   );
 
   const FoundationIcon = foundationNavigation[0].icon;
@@ -39,7 +41,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           key={href}
           href={href}
           className={styles.navLink}
-          aria-current={pathname === href ? 'page' : undefined}
+          aria-current={
+            pathname === href ||
+            (href !== '/' && pathname.startsWith(`${href}/`))
+              ? 'page'
+              : undefined
+          }
           onClick={close}
         >
           <Icon size={20} aria-hidden="true" />
@@ -145,7 +152,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             leftSection: <Icon size={20} aria-hidden="true" />,
             onClick: () => {
               close();
-              router.push(href);
+              const event = new CustomEvent('atlas:navigate', {
+                detail: { href },
+                cancelable: true,
+              });
+              if (window.dispatchEvent(event)) router.push(href);
             },
           }),
         )}

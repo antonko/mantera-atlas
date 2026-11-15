@@ -3,15 +3,15 @@ import { applyMigrations } from '../src/server/db/migrate';
 import { seed } from '../src/server/seed';
 
 async function main() {
-  if (process.argv[2] === 'seed') {
-    seed();
-    return;
-  }
-  if (process.argv[2] !== 'migrate') throw new Error('COMMAND_INVALID');
+  if (!['seed', 'migrate'].includes(process.argv[2]))
+    throw new Error('COMMAND_INVALID');
   const pool = createPool();
   try {
-    await applyMigrations(pool);
-    console.log('Миграции применены');
+    if (process.argv[2] === 'seed') await seed(pool);
+    else {
+      await applyMigrations(pool);
+      console.log('Миграции применены');
+    }
   } finally {
     await pool.end();
   }

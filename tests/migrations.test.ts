@@ -6,10 +6,12 @@ import { expect, test } from 'vitest';
 import { createPool } from '../src/server/db/client';
 import { applyMigrations } from '../src/server/db/migrate';
 
-test('bootstrap is recorded once and creates no catalogue tables', async () => {
+test('migrations are idempotent and create the cloud account schema', async () => {
   const pool = createPool('TEST_DATABASE_URL');
   try {
     await pool.query('DROP SCHEMA IF EXISTS drizzle CASCADE');
+    await pool.query('DROP SCHEMA public CASCADE');
+    await pool.query('CREATE SCHEMA public');
     await applyMigrations(pool);
     await applyMigrations(pool);
     expect(
@@ -18,14 +20,20 @@ test('bootstrap is recorded once and creates no catalogue tables', async () => {
           'SELECT count(*)::int AS count FROM drizzle.__drizzle_migrations',
         )
       ).rows[0].count,
-    ).toBe(1);
+    ).toBe(3);
     expect(
       (
         await pool.query(
           "SELECT tablename FROM pg_tables WHERE schemaname = 'public'",
         )
       ).rows,
-    ).toEqual([]);
+    ).toEqual(
+      expect.arrayContaining([
+        { tablename: 'cloud_accounts' },
+        { tablename: 'external_bindings' },
+        { tablename: 'audit_events' },
+      ]),
+    );
   } finally {
     await pool.end();
   }
@@ -36,6 +44,8 @@ test('failed migration rolls back DDL and is not recorded', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'atlas-migration-'));
   try {
     await pool.query('DROP SCHEMA IF EXISTS drizzle CASCADE');
+    await pool.query('DROP SCHEMA public CASCADE');
+    await pool.query('CREATE SCHEMA public');
     await mkdir(join(folder, 'meta'));
     await writeFile(
       join(folder, 'meta/_journal.json'),
@@ -79,10 +89,11 @@ test('failed migration rolls back DDL and is not recorded', async () => {
   }
 });
 
-test('seed succeeds without any database configuration', () => {
-  const output = execFileSync(process.execPath, ['dist/db-cli.cjs', 'seed'], {
-    env: { ...process.env, DATABASE_URL: '', TEST_DATABASE_URL: '' },
-    encoding: 'utf8',
-  });
-  expect(output).toContain('Демо-данные ещё не реализованы');
+test('seed requires a database configuration', () => {
+  expect(() =>
+    execFileSync(process.execPath, ['dist/db-cli.cjs', 'seed'], {
+      env: { ...process.env, DATABASE_URL: '', TEST_DATABASE_URL: '' },
+      stdio: 'pipe',
+    }),
+  ).toThrow();
 });

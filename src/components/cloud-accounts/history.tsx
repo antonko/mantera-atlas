@@ -1,0 +1,215 @@
+'use client';
+import { Accordion, Badge, Button, Group, Stack, Text } from '@mantine/core';
+import { useEffect, useState } from 'react';
+import { loadHistory } from '../../app/infrastructure/actions';
+import type {
+  AuditEvent,
+  CloudAccount,
+} from '../../server/domain/cloud-account-schema';
+import { ContentState } from '../ui/content-state';
+import styles from './accounts.module.css';
+import { actionLabels } from './labels';
+
+export const fieldLabels: Record<string, string> = {
+  name: 'Название',
+  slug: 'Slug',
+  description: 'Описание',
+  provider: 'Площадка',
+  lifecycle: 'Состояние',
+  criticality: 'Критичность',
+  tags: 'Теги',
+  links: 'Ссылки',
+  external_bindings: 'Внешние привязки',
+  archived_at: 'Архив',
+  id: 'UUID',
+};
+function show(value: unknown) {
+  return value == null
+    ? '—'
+    : typeof value === 'string'
+      ? value
+      : JSON.stringify(value, null, 2);
+}
+export function SnapshotDiff({
+  before,
+  after,
+  fields,
+}: {
+  before: CloudAccount | null;
+  after: CloudAccount;
+  fields: string[];
+}) {
+  return (
+    <Stack gap="md">
+      {fields.map((field) => (
+        <div key={field}>
+          <Text fw={500} size="sm">
+            {fieldLabels[field] ?? field}
+          </Text>
+          <div className={styles.diff}>
+            <div>
+              <Text size="sm" c="dimmed">
+                До
+              </Text>
+              <pre className={styles.pre}>
+                {show(before?.[field as keyof CloudAccount])}
+              </pre>
+            </div>
+            <div>
+              <Text size="sm" c="dimmed">
+                После
+              </Text>
+              <pre className={styles.pre}>
+                {show(after[field as keyof CloudAccount])}
+              </pre>
+            </div>
+          </div>
+        </div>
+      ))}
+    </Stack>
+  );
+}
+export function EventList({
+  items,
+  onRevert,
+  currentRevision,
+}: {
+  items: AuditEvent[];
+  onRevert?: (revision: number) => void;
+  currentRevision?: number;
+}) {
+  if (!items.length)
+    return (
+      <ContentState
+        kind="empty"
+        title="Изменений пока нет"
+        description="Здесь появится история сохранений аккаунтов."
+      />
+    );
+  return (
+    <Accordion>
+      {items.map((event) => (
+        <Accordion.Item value={event.event_id} key={event.event_id}>
+          <Accordion.Control>
+            <Group gap="sm">
+              <Text fw={500}>
+                {actionLabels[event.action]} · версия {event.revision}
+              </Text>
+              <Badge color="gray">{event.origin}</Badge>
+            </Group>
+            <Text size="sm" c="dimmed">
+              {new Date(event.occurred_at).toLocaleString('ru-RU')} ·{' '}
+              {event.actor_label ?? 'anonymous'} · {event.after.name}
+            </Text>
+          </Accordion.Control>
+          <Accordion.Panel>
+            <Stack gap="md">
+              <Text size="sm">
+                {event.actor_kind}
+                {event.actor_label
+                  ? ` · ${event.actor_label} (неподтверждённая подпись)`
+                  : ''}
+              </Text>
+              {event.comment && <Text size="sm">{event.comment}</Text>}
+              <SnapshotDiff
+                before={event.before}
+                after={event.after}
+                fields={event.changed_fields}
+              />
+              {onRevert && event.revision !== currentRevision && (
+                <Button
+                  variant="default"
+                  onClick={() => onRevert(event.revision)}
+                >
+                  Откатить к версии {event.revision}
+                </Button>
+              )}
+            </Stack>
+          </Accordion.Panel>
+        </Accordion.Item>
+      ))}
+    </Accordion>
+  );
+}
+export function AccountHistory({
+  id,
+  revision,
+  onRevert,
+}: {
+  id: string;
+  revision: number;
+  onRevert: (revision: number) => void;
+}) {
+  const [items, setItems] = useState<AuditEvent[]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: новая ревизия и повторная попытка требуют перечитать историю
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError('');
+    void loadHistory(id, {})
+      .then((result) => {
+        if (!active) return;
+        if (result.ok) {
+          setItems(result.value.items);
+          setCursor(result.value.next_cursor);
+        } else setError(result.error.message);
+        setLoading(false);
+      })
+      .catch(() => {
+        if (active) {
+          setError('Не удалось загрузить историю');
+          setLoading(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [id, revision, retry]);
+  if (loading)
+    return (
+      <ContentState
+        kind="loading"
+        title="Загружаем историю"
+        description="Читаем события аккаунта"
+      />
+    );
+  if (error)
+    return (
+      <ContentState
+        kind="error"
+        title="История недоступна"
+        description={error}
+        onRetry={() => setRetry((value) => value + 1)}
+      />
+    );
+  return (
+    <Stack>
+      <EventList items={items} currentRevision={revision} onRevert={onRevert} />
+      {cursor && (
+        <Button
+          variant="default"
+          onClick={async () => {
+            setLoading(true);
+            try {
+              const result = await loadHistory(id, { cursor });
+              if (result.ok) {
+                setItems([...items, ...result.value.items]);
+                setCursor(result.value.next_cursor);
+              } else setError(result.error.message);
+            } catch {
+              setError('Не удалось загрузить историю');
+            } finally {
+              setLoading(false);
+            }
+          }}
+        >
+          Ещё события
+        </Button>
+      )}
+    </Stack>
+  );
+}

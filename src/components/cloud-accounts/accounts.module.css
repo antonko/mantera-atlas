@@ -1,0 +1,94 @@
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  min-width: 0;
+}
+.fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 1rem;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 1rem;
+}
+.row > * {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+.row > button {
+  flex: 0 0 auto;
+}
+.entry {
+  border-top: 1px solid var(--atlas-divider);
+  padding-top: 1rem;
+}
+.name {
+  overflow-wrap: anywhere;
+  text-transform: none;
+}
+.list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+.item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  border: 1px solid var(--atlas-divider);
+  border-radius: 0.75rem;
+  padding: 1.25rem;
+  color: var(--atlas-text);
+  text-decoration: none;
+  min-width: 0;
+}
+.item:hover {
+  background: var(--atlas-hover);
+}
+.item strong {
+  font-size: 1.25rem;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.item code {
+  overflow-wrap: anywhere;
+}
+.savebar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  background: var(--atlas-well);
+  border-radius: 0.75rem;
+  padding: 1rem;
+}
+.diff {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+.pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.875rem;
+  margin: 0.5rem 0;
+}
+.filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  align-items: end;
+  gap: 1rem;
+}
+@media (max-width: 48em) {
+  .fields,
+  .list,
+  .diff {
+    grid-template-columns: 1fr;
+  }
+}

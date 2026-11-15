@@ -6,7 +6,11 @@ import styles from '../../components/ui/ui.module.css';
 
 export function generateStaticParams() {
   return navigation
-    .filter((item) => item.href !== '/')
+    .filter(
+      (item) =>
+        item.href !== '/' &&
+        !['/infrastructure', '/changes'].includes(item.href),
+    )
     .map((item) => ({ section: item.href.slice(1) }));
 }
 

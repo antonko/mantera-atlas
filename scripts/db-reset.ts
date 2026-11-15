@@ -13,7 +13,7 @@ async function reset() {
   const pool = new Pool(databaseConfig('TEST_DATABASE_URL'));
   try {
     await applyMigrations(pool);
-    seed();
+    await seed(pool);
   } finally {
     await pool.end();
   }
