@@ -1,7 +1,9 @@
 # Метамодель Atlas P0
 
-Проектная детализация полей, связей и хранения по [ТЗ](Atlas_Development_DevOps_Spec_v02.md)
-v0.21, разделы 3–6 и 9. Требования остаются в ТЗ; здесь — их раскладка в таблицы и ограничения.
+**Версия:** 0.22 · **Дата:** 15 ноября 2026 года · соответствует [ТЗ](Atlas_Development_DevOps_Spec_v02.md) v0.22
+
+Проектная детализация полей, связей и хранения по ТЗ, разделы 3–6 и 9. Требования остаются
+в ТЗ; здесь — их раскладка в таблицы и ограничения.
 При реализации канон — Drizzle-схема `src/server/db` и Zod-схемы `src/server/domain`;
 изменение модели правится в коде и в этом документе вместе. Решения, которых нет в ТЗ,
 собраны в разделе 11.
@@ -10,17 +12,20 @@ v0.21, разделы 3–6 и 9. Требования остаются в ТЗ;
 Связь с одной целью у источника — колонка-ссылка, «многие ко многим» — таблица связей.
 Чтение по всем типам сразу — через SQL-представления (раздел 9).
 
+**Граница:** каталог описывает только production (ТЗ, раздел 1). Колонки окружения нет ни в одной
+таблице; staging, dev и test описываемых систем — только адреса в `links`.
+
 ## 1. Соглашения
 
 | Что | Правило |
 |---|---|
 | Идентификатор | `id uuid`, генерируется при создании, неизменяем, сохраняется при переименовании, импорте и экспорте; уникален во всём каталоге, поэтому ссылку «на любой объект» задаёт пара `(object_type, object_id)` |
-| `object_type` | Перечисление: `Product`, `Service`, `Deployment`, `Repository`, `Host`, `KubernetesCluster`, `DataResource`, `CloudAccount`, `Team`, `ExternalDependency` |
+| `object_type` | Перечисление из девяти типов: `Product`, `Service`, `Repository`, `Host`, `KubernetesCluster`, `DataResource`, `CloudAccount`, `Team`, `ExternalDependency` |
 | Slug | `^[a-z0-9]+(-[a-z0-9]+)*$`, до 100 символов; `UNIQUE` в таблице типа, включая архивные; без `/` — участвует в URL. Генерируется из `name` один раз при создании; при смене `name` не пересчитывается, меняется только явно; старый slug не сохраняется. Конфликт со slug архивного объекта сообщает, что объект в архиве |
 | Имена | Таблицы и колонки — `snake_case`, таблицы во множественном числе |
 | Время | `timestamptz`, UTC |
 | Перечисления | Тип `enum` в таблицах ниже — колонка `text`; список значений — константа в коде, из неё Zod-схема, TS-тип и Drizzle `text(..., { enum })`. Enum-типов и `CHECK` в PostgreSQL нет: новое значение — правка кода без миграции; удаление значения требует переименовать данные |
-| JSONB | Только для списков внутри одного объекта: `links`, `delivery_methods`, `stack`, оформление схем. Строгая Zod-схема, неизвестные ключи отклоняются |
+| JSONB | Только для списков внутри одного объекта: `links`, `stack`, оформление схем. Строгая Zod-схема, неизвестные ключи отклоняются |
 | URL | Только `http`/`https`, без `user:password@` |
 | Внешние ключи | `ON DELETE RESTRICT`; объекты физически не удаляются, только архивируются |
 | Секреты | Колонок под секреты нет; свободный текст секретов не содержит по правилу ТЗ |
@@ -40,22 +45,22 @@ v0.21, разделы 3–6 и 9. Требования остаются в ТЗ;
 - Связь редактируется в форме исходного объекта, REST и MCP — так же; на карточке цели она только для чтения.
 - Удаление связи или binding — удаление строки или `NULL` в колонке; прежнее состояние остаётся в `before` события, вернуть его можно revert.
 - Связь на архивный объект можно сохранить, только если она уже есть в текущей ревизии источника; новую связь на архивный объект поставить нельзя. Существующие связи показываются с пометкой «в архиве».
-- Service нельзя архивировать, пока у него есть неархивные Deployment: `instance_of` — единственная обязательная связь. При архивации объекта с другими входящими связями подтверждение показывает их список.
+- Обязательных связей в модели нет, поэтому архивация не блокируется входящими связями: подтверждение показывает их список, сами связи остаются у источников.
 
 ## 3. Общие колонки таблиц объектов
 
-Есть в каждой из 10 таблиц. В Drizzle — один объект колонок, подставляемый в каждую таблицу; в БД общей таблицы нет.
+Есть в каждой из 9 таблиц. В Drizzle — один объект колонок, подставляемый в каждую таблицу; в БД общей таблицы нет.
 
 | Колонка | Тип | Обяз. | Правило |
 |---|---|---|---|
 | `id` | uuid | да | PK |
 | `slug` | text | да | Раздел 1 |
-| `name` | text | да | До 200 символов; отображаемое имя, например `shop-api/prod` |
+| `name` | text | да | До 200 символов; отображаемое имя, например `SHOP API` |
 | `description` | text | нет | Markdown; пустое попадает в обзор качества |
 | `lifecycle` | enum | да | `planned`, `active` (по умолчанию), `deprecated`; выведенный из работы объект архивируется |
 | `criticality` | enum | нет | `low`, `medium`, `high`, `critical` |
 | `tags` | text[] | да | По умолчанию `{}`; slug-формат, без дублей, до 20 |
-| `links` | jsonb | да | `[{ title, url }]`, по умолчанию `[]`; документация, дашборды. Объекты внешних систем — в `external_bindings` |
+| `links` | jsonb | да | `[{ title, url }]`, по умолчанию `[]`; документация, дашборды, staging-адреса, Swagger, pipeline. Связей и объектов не создаёт. Production-объекты внешних систем — в `external_bindings` |
 | `revision` | int | да | С 1; optimistic locking, ETag = ревизия |
 | `created_at`, `updated_at` | timestamptz | да | `updated_at` — для «давно не обновлявшихся» |
 | `archived_at` | timestamptz | нет | `null` — активен |
@@ -70,10 +75,7 @@ v0.21, разделы 3–6 и 9. Требования остаются в ТЗ;
 |---|---|---|---|---|
 | `products` (`Product`) | — | | | Только общие колонки и ссылки на команды |
 | `services` (`Service`) | `kind` | enum | нет | `api`, `frontend`, `worker`, `job`, `other` |
-| | `stack` | jsonb | да | Целевой стек сервиса: `node 22`, `next 15`; формат ниже |
-| `deployments` (`Deployment`) | `environment` | enum | да | `prod`, `staging`, `dev`, `test`; по нему выводится `depends_on` между Deployment |
-| | `runtime` | enum | нет | `kubernetes`, `docker`, `swarm`, `vm-native`, `other`. Если заполнены и `runtime`, и `runs_on`: `kubernetes` — только кластеры, `docker`, `swarm` и `vm-native` — только хосты |
-| | `delivery_methods` | jsonb | да | `[{ method, status }]`, по умолчанию `[]` — метод неизвестен. `method`: `argocd`, `gitlab-ci`, `ssh-script`, `manual`, `none`; `status`: `active`, `legacy`. Метод не повторяется; `none` — единственный элемент, без `status` |
+| | `stack` | jsonb | да | Стек production-версии сервиса: `node 22`, `next 15`; формат ниже |
 | `repositories` (`Repository`) | `url` | text | да | Web-URL; перед записью нормализуется: хост в нижнем регистре, без `.git` и завершающего `/`. `UNIQUE` — защита от дублей при повторном прогоне агента |
 | | `kind` | enum | нет | `application`, `infrastructure`, `gitops` |
 | | `default_branch` | text | нет | |
@@ -100,7 +102,6 @@ v0.21, разделы 3–6 и 9. Требования остаются в ТЗ;
 | `version` | Обязательно; свободная строка до 50 символов: `22.11.0`, `24.04 LTS`, `16` |
 
 Порядок элементов сохраняется и показывается на карточке. Поиск находит объект по `name` и по паре `name version`.
-У Service стек один на все окружения; `shortcut: версии на время обновления окружений не различаются, перенести stack в Deployment при реальной потребности`.
 
 `shortcut: инфраструктурный Repository (Terraform, Ansible) связи в графе не имеет и указывается в links Host, KubernetesCluster или CloudAccount, ввести связь при реальной потребности`.
 
@@ -110,7 +111,6 @@ v0.21, разделы 3–6 и 9. Требования остаются в ТЗ;
 
 | Связь | Источник → цель | Хранение | У источника |
 |---|---|---|---|
-| `instance_of` | Deployment → Service | `deployments.service_id` NOT NULL | ровно 1 |
 | `part_of` | Service → Product | `services.product_id` | 0..1 |
 | `hosted_in` | Host, KubernetesCluster, DataResource, ExternalDependency → CloudAccount | `cloud_account_id` в `hosts`, `kubernetes_clusters`, `data_resources`, `external_dependencies` | 0..1 |
 | `owned_by` | Product, Service, Host, KubernetesCluster, DataResource, CloudAccount, ExternalDependency → Team | `owner_team_id` в таблицах этих типов | 0..1 |
@@ -118,25 +118,26 @@ v0.21, разделы 3–6 и 9. Требования остаются в ТЗ;
 | `depends_on` | Service → Service | `service_dependencies` | 0..n |
 | `integrates_with` | Service → ExternalDependency | `service_integrations` | 0..n |
 | `source_in` | Service → Repository | `service_repositories` | 0..n |
-| `uses` | Deployment → DataResource | `deployment_data_resources` | 0..n |
-| `runs_on` | Deployment → Host | `deployment_hosts` | 0..n |
-| `runs_on` | Deployment → KubernetesCluster | `deployment_clusters` | 0..n |
+| `runs_on` | Service → Host | `service_hosts` | 0..n |
+| `runs_on` | Service → KubernetesCluster | `service_clusters` | 0..n |
+| `uses` | Service → DataResource | `service_data_resources` | 0..n |
 | `runs_on` | DataResource → Host | `data_resource_hosts` | 0..n |
 | `runs_on` | DataResource → KubernetesCluster | `data_resource_clusters` | 0..n |
 
 `hosted_in` у ExternalDependency — только для сервиса этого аккаунта (Postbox), не для чужой системы вроде OPERA.
 `runs_on` у DataResource — только для самостоятельно развёрнутого ресурса; управляемому достаточно `hosted_in`.
+`runs_on` у Service — только production-площадки; один Service на нескольких Host или в нескольких кластерах — несколько строк, а не несколько объектов.
 
-Таблицы связей: составной PK исключает дубли, обе колонки — внешние ключи.
+Таблицы связей: составной PK исключает дубли, обе колонки — внешние ключи `ON DELETE RESTRICT` (раздел 1). Строки принадлежат агрегату источника: добавляются и удаляются только его записью; архивация цели строку не трогает (раздел 2).
 
 | Таблица | Колонки | Ограничения |
 |---|---|---|
 | `service_dependencies` | `service_id`, `depends_on_service_id`, `required`, `purpose`, `protocol` | PK `(service_id, depends_on_service_id)`; `CHECK (service_id <> depends_on_service_id)`; циклы допустимы |
 | `service_integrations` | `service_id`, `external_dependency_id`, `required`, `purpose`, `protocol` | PK по паре |
 | `service_repositories` | `service_id`, `repository_id` | PK по паре; один Repository может быть у нескольких Service |
-| `deployment_data_resources` | `deployment_id`, `data_resource_id`, `required`, `purpose` | PK по паре |
-| `deployment_hosts` | `deployment_id`, `host_id` | PK по паре |
-| `deployment_clusters` | `deployment_id`, `kubernetes_cluster_id` | PK по паре |
+| `service_hosts` | `service_id`, `host_id`, `runtime` | PK по паре; FK на `services` и `hosts` |
+| `service_clusters` | `service_id`, `kubernetes_cluster_id` | PK по паре; FK на `services` и `kubernetes_clusters`; runtime всегда `kubernetes`, колонки нет |
+| `service_data_resources` | `service_id`, `data_resource_id`, `required`, `purpose` | PK по паре; FK на `services` и `data_resources`; один DataResource может использоваться несколькими Service |
 | `data_resource_hosts` | `data_resource_id`, `host_id` | PK по паре |
 | `data_resource_clusters` | `data_resource_id`, `kubernetes_cluster_id` | PK по паре |
 
@@ -147,10 +148,11 @@ v0.21, разделы 3–6 и 9. Требования остаются в ТЗ;
 | `required` | boolean | `true` — обязательная, `false` — optional, `NULL` — неизвестно; impact различает все три |
 | `purpose` | text | Зачем нужна связь |
 | `protocol` | text | `http`, `grpc`, `amqp`… — свободная строка |
+| `runtime` | enum | Только `service_hosts`, необязательно: `docker`, `swarm`, `vm-native`, `other`; `NULL` — неизвестно. Kubernetes на Host не указывается: самостоятельно развёрнутый кластер — объект `KubernetesCluster` |
 
 ## 6. ExternalBinding
 
-Таблица `external_bindings` — ссылка объекта на объект внешней системы, часть агрегата объекта.
+Таблица `external_bindings` — ссылка объекта на production-объект внешней системы, часть агрегата объекта.
 
 | Колонка | Тип | Обяз. | Правило |
 |---|---|---|---|
@@ -164,7 +166,9 @@ v0.21, разделы 3–6 и 9. Требования остаются в ТЗ;
 
 `UNIQUE NULLS NOT DISTINCT (system, kind, scope, external_id)`: внешний объект привязан не больше чем к одному объекту Atlas — на этом в P1 строится сопоставление Discovery. Попытка занять привязку другого объекта возвращает конфликт со ссылкой на владельца. Индекс по `(object_type, object_id)`.
 
-Примеры: Argo CD — `argocd / Application / argocd-main / shop-api-prod`; Kubernetes — `kubernetes / Deployment / yc-k8s-prod/shop / shop-api`; Yandex Cloud — `yandex-cloud / cloud / — / <cloud_id>` (ресурсы лежат в облаке, платёжный аккаунт — другая сущность); Selectel — `selectel / account / — / <номер аккаунта>`.
+Workload Kubernetes (`Deployment`, `StatefulSet`) и Argo CD Application привязываются к `Service`: сами они объектами Atlas не являются. Service, работающий в нескольких production-кластерах, имеет по привязке на каждый. Staging-объекты внешних систем не привязываются — их адреса хранятся в `links`.
+
+Примеры: Argo CD — `argocd / Application / argocd-main / shop-api` у Service `shop-api`; Kubernetes — `kubernetes / Deployment / yc-k8s-prod/shop / shop-api` у того же Service; GitLab — `gitlab / project / — / shop/shop-api` у Repository; Yandex Cloud — `yandex-cloud / cloud / — / <cloud_id>` у CloudAccount (ресурсы лежат в облаке, платёжный аккаунт — другая сущность); Selectel — `selectel / account / — / <номер аккаунта>`.
 
 ## 7. Схема объекта
 
@@ -200,10 +204,10 @@ v0.21, разделы 3–6 и 9. Требования остаются в ТЗ;
 | Колонка | Тип | Обяз. | Правило |
 |---|---|---|---|
 | `diagram_id` | uuid | да | FK `diagrams` |
-| `edge_key` | text | да | `<relation_type>:<source_id>:<target_id>`, `derived:<source_deployment_id>:<target_deployment_id>`, `note:<uuid>` |
-| `kind` | enum | да | `relation` — связь каталога; `derived` — выведенный `depends_on`; `annotation` — декоративная стрелка |
-| `source_key`, `target_key` | text | для `annotation` | `node_key` концов; у `relation`/`derived` концы берутся из графа |
-| `label` | text | нет | Подпись на полотне, не меняет связь |
+| `edge_key` | text | да | `<relation_type>:<source_id>:<target_id>` — например `runs_on:<service_id>:<host_id>`, `uses:<service_id>:<data_resource_id>`; `note:<uuid>`. UUID уникальны во всём каталоге, поэтому `runs_on` на Host и на KubernetesCluster не пересекаются |
+| `kind` | enum | да | `relation` — связь каталога; `annotation` — декоративная стрелка |
+| `source_key`, `target_key` | text | для `annotation` | `node_key` концов; у `relation` концы берутся из графа |
+| `label` | text | нет | Подпись на полотне, не меняет связь; runtime показывается из графа |
 | `routing` | enum | да | `auto`, `manual` |
 | `waypoints` | jsonb | да | `[{ x, y }]`, по умолчанию `[]` |
 | `style` | jsonb | да | Тип линии, стрелки, цвет |
@@ -230,8 +234,8 @@ v0.21, разделы 3–6 и 9. Требования остаются в ТЗ;
 | `comment` | text | нет | Необязательный комментарий при сохранении |
 | `revision` | int | да | Ревизия объекта или схемы после изменения |
 | `reverted_to_revision` | int | для `revert` | Какую версию вернули. Revert — обновление по общим правилам: проверяет актуальную ревизию, а связь на архивный объект допускает, только если она есть в текущей ревизии (раздел 2) |
-| `changed_fields` | text[] | да | Колонки и виды связей, например `runtime`, `depends_on` |
-| `before`, `after` | jsonb | нет | Полный снимок агрегата: поля, связи, binding; для схемы — с узлами и рёбрами. `before` пуст у `create` |
+| `changed_fields` | text[] | да | Колонки и виды связей, например `stack`, `runs_on`, `depends_on` |
+| `before`, `after` | jsonb | нет | Полный снимок агрегата: поля, связи с атрибутами, binding; для схемы — с узлами и рёбрами. `before` пуст у `create` |
 
 `CHECK`: заполнены либо `object_type` и `object_id`, либо `diagram_id`. Индексы по `seq`, `(object_type, object_id)`, `diagram_id`, `transaction_id`, GIN по `related_object_ids`.
 
@@ -242,59 +246,62 @@ v0.21, разделы 3–6 и 9. Требования остаются в ТЗ;
 | Представление | Колонки | Для чего |
 |---|---|---|
 | `catalog_objects` | `object_type`, общие колонки раздела 3, `search_text` (hostname, IP, URL репозитория, `stack`, `external_id` привязок) | Поиск `Cmd/Ctrl+K`, обзор качества, проверка ссылок «на любой объект», журнал |
-| `graph_edges` | `relation_type`, `source_type`, `source_id`, `target_type`, `target_id`, `required`, `purpose`, `protocol` | Связи в обе стороны на карточке, рецепты схем, impact, выведенный `depends_on`, обзор качества |
+| `graph_edges` | `relation_type`, `source_type`, `source_id`, `target_type`, `target_id`, `required`, `purpose`, `protocol`, `runtime` | Связи в обе стороны на карточке, рецепты схем, impact, обзор качества |
 
-Оба — `UNION ALL` по таблицам объектов и связей; колонки-ссылки попадают в `graph_edges` строками, где ссылка не `NULL`.
+Оба — `UNION ALL` по таблицам объектов и связей; колонки-ссылки попадают в `graph_edges` строками, где ссылка не `NULL`. Атрибут, которого нет у таблицы, — `NULL`; `runtime` берётся из `service_hosts`, у строк `service_clusters` — константа `kubernetes`. Всё содержимое `graph_edges` — исходные связи; выведенных рёбер нет.
 
 ## 10. Вычисляется, не хранится
 
 | Что | Правило |
 |---|---|
-| `depends_on` между Deployment | Участвуют только неархивные Deployment с `lifecycle` `active` или `deprecated`. Deployment D (Service A, окружение E) для каждого `A depends_on B` зависит от Deployment B в E: от единственного — без пометки, от нескольких — от всех с пометкой «неоднозначно». Нет B в E — от всех Deployment B других окружений с пометкой «неоднозначно». Нет Deployment B вовсе — зависимость остаётся на уровне Service. `required` берётся у связи Service |
 | Ответственные Service | Если нет ни своего владельца, ни эксплуатанта — оба берутся у Product |
-| Ответственные Deployment | Ответственные его Service, включая унаследованные от Product |
 | Ответственные Host, KubernetesCluster, DataResource | Если нет ни своего владельца, ни эксплуатанта — оба берутся у CloudAccount |
 | Наследование на карточке | Карточка показывает источник наследования |
 | Эффективный эксплуатант | `operator_team_id`, иначе эффективный владелец |
-| `uses` на карточке Service | Объединение `uses` его Deployment, сгруппированное по `environment` |
-| Impact | Обход от отказавшего объекта по направлениям из таблицы ниже, с путями, optional/неизвестными связями и ответственными |
+| Impact | Обход от отказавшего объекта по направлениям из таблицы ниже, с путями, силой пути, частичным размещением и ответственными |
 | Состав схемы | Рецепт типа центрального объекта |
-| Обзор качества | Без своей и унаследованной команды — только типы с `owner_team_id`/`operator_team_id` и Deployment через его Service; без `description`; Deployment с пустым `delivery_methods` или без `active`-метода (кроме `none`); старый `updated_at`; Host/KubernetesCluster без `cloud_account_id`; DataResource без `cloud_account_id` и без `runs_on`. Строится из `catalog_objects`, `graph_edges` и `deployments.delivery_methods` |
+| Обзор качества | Без своей и унаследованной команды — только типы с `owner_team_id`/`operator_team_id`; без `description`; Service с `lifecycle = active` без `runs_on`; старый `updated_at`; Host/KubernetesCluster без `cloud_account_id`; DataResource без `cloud_account_id` и без `runs_on`. Строится из `catalog_objects` и `graph_edges` |
 
 Направления обхода impact:
 
 | От затронутого | По связи | К |
 |---|---|---|
 | CloudAccount | `hosted_in`, обратно | Host, KubernetesCluster, DataResource, ExternalDependency |
-| Host, KubernetesCluster | `runs_on`, обратно | Deployment, DataResource |
-| DataResource | `uses`, обратно | Deployment |
-| Deployment | выведенный `depends_on`, обратно | Deployment того же окружения; через неоднозначную связь — в группу «возможно затронуто» |
-| Deployment | `instance_of`, вперёд | Service |
-| Service | `part_of`, вперёд | Product |
+| Host, KubernetesCluster | `runs_on`, обратно | Service, DataResource |
+| DataResource | `uses`, обратно | Service |
 | ExternalDependency | `integrates_with`, обратно | Service |
+| Service | `depends_on`, обратно | Service, которые от него зависят |
+| Service | `part_of`, вперёд | Product |
 
-Обход с учётом окружения идёт только по Deployment; Service и Product в нём — итоговые узлы, от них обход не продолжается. Найденное через неоднозначную связь и всё, что достижимо дальше по этому пути, попадает в группу «возможно затронуто»; подтверждённый результат окружений не пересекает. У отказа ExternalDependency окружения нет, поэтому его impact идёт на уровне Service: обратно по `integrates_with`, затем обратно по `depends_on` между Service, затем к Product, без раскрытия до Deployment.
+Правила обхода:
 
-Экспорт JSON: `{ format_version, exported_at, objects: { products, services, … }, relations: { service_dependencies, … }, external_bindings, diagrams }`; ссылки с одной целью — колонками внутри объектов, у `diagrams` вложены `nodes` и `edges`. Аудит не экспортируется.
+- Участвуют только неархивные объекты. Product — итоговый узел, от него обход не продолжается; Team в обход не входит.
+- Каждый объект попадает в результат один раз, поэтому циклы `depends_on` и повторные пути не зацикливают обход. Для объекта сохраняется путь — цепочка связей от отказавшего объекта.
+- **Сила пути:** если на пути есть связь с `required = false` — «через optional»; иначе если есть `required IS NULL` — «неизвестно»; иначе — «обязательная». Связи без атрибута `required` (`hosted_in`, `runs_on`, `part_of`) путь не ослабляют. Объект, достижимый несколькими путями, показывается с самым сильным, при равной силе — с кратчайшим.
+- **Частичное размещение:** Service или DataResource, затронутый по `runs_on`, у которого есть неархивные `runs_on` на площадки вне затронутых, получает пометку «есть площадки вне отказа» с числом затронутых и всех площадок. Это не меняет силу пути и не исключает объект из результата: Atlas показывает потенциальное влияние и не делает вывода о доступности.
+- Ответственные в результате: эффективный эксплуатант отказавшего объекта и эффективные владельцы затронутых Service и Product.
 
-Импорт — только в пустой каталог, иначе ошибка без изменений. Он идёт через доменный сервис с `origin = import`, одной транзакцией, и сохраняет UUID; UUID проверяется на уникальность по всем типам. Ссылки-колонки между типами не образуют циклов, поэтому объекты вставляются сразу со ссылками в порядке Team → CloudAccount → Product, Repository → ExternalDependency, Host, KubernetesCluster, DataResource → Service → Deployment, затем строки таблиц связей и binding, затем схемы. После вставки на каждый агрегат пишется одно событие `create` с полным снимком; `revision` начинается с 1.
+Экспорт JSON: `{ format_version, exported_at, objects: { products, services, repositories, hosts, kubernetes_clusters, data_resources, cloud_accounts, teams, external_dependencies }, relations: { service_dependencies, service_integrations, service_repositories, service_hosts, service_clusters, service_data_resources, data_resource_hosts, data_resource_clusters }, external_bindings, diagrams }`; ссылки с одной целью — колонками внутри объектов, атрибуты связей — полями строк `relations`, у `diagrams` вложены `nodes` и `edges`. Аудит не экспортируется.
 
-P1 добавит миграциями `sources`, `observations`, `discovery_runs`, `discovery_issues`; в P0 их и заготовок под них нет.
+Импорт — только в пустой каталог, иначе ошибка без изменений. Он идёт через доменный сервис с `origin = import`, одной транзакцией, и сохраняет UUID; UUID проверяется на уникальность по всем типам. Ссылки-колонки между типами не образуют циклов, поэтому объекты вставляются сразу со ссылками в порядке Team → CloudAccount → Product, Repository → ExternalDependency, Host, KubernetesCluster, DataResource → Service, затем строки таблиц связей и binding, затем схемы. После вставки на каждый агрегат пишется одно событие `create` с полным снимком; `revision` начинается с 1.
+
+P1 добавит миграциями `sources`, `observations`, `discovery_runs`, `discovery_issues`; в P0 их и заготовок под них нет. Scope источника (кластеры, namespaces, аккаунты, метки) — конфигурация `sources`; объекты вне production-scope в каталог и наблюдения не попадают.
 
 ## 11. Решения вне ТЗ и неоднозначности
 
 | # | Место в ТЗ | Вопрос | Принято здесь |
 |---|---|---|---|
-| 1 | 3.2 | «Необязательный `Service` допускается для технических объектов без продукта» — по смыслу необязателен Product | `services.product_id` может быть `NULL` |
+| 1 | 3.2 | Product у Service необязателен | `services.product_id` может быть `NULL` |
 | 2 | 3.3 | Кардинальность `part_of` не задана | 0..1 — однозначный drill-down и хлебные крошки |
-| 3 | 3.2 | Словарь окружений не задан | Перечисление `prod`, `staging`, `dev`, `test`: выведенный `depends_on` сравнивает окружения на равенство |
-| 4 | 3.2, 9.2 | Примеры `shop-api/prod` | Это `name`; slug — `shop-api-prod`, без `/` |
+| 3 | 3.2 | Где хранить runtime, если площадок несколько | Колонка `service_hosts.runtime`; у `service_clusters` колонки нет — всегда `kubernetes`. Сочетание runtime с типом площадки обеспечивает схема, отдельная проверка не нужна |
+| 4 | 1, 3.2 | Как указать staging, если окружений нет | Только `links`; поля `staging_url` нет; `external_bindings` — только production-объекты внешних систем |
 | 5 | 3.2 | Что значит «без своей команды» при наследовании | Нет ни владельца, ни эксплуатанта; иначе наследования нет |
 | 6 | 3.1 | Значения `lifecycle` и `criticality` не заданы | Раздел 3; отдельного `retired` нет — выведенный из работы объект архивируется |
-| 7 | 3.2 | Списки `runtime` даны с «и др.», значения `kind` у Service, Repository, Host не заданы | Раздел 4; новые значения — правкой константы в коде |
+| 7 | 3.2 | Значения `kind` у Service, Repository, Host не заданы | Раздел 4; новые значения, как и runtime, — правкой константы в коде |
 | 8 | 3.1 | Где хранить ссылку на «любой объект» без общей таблицы | Пара `(object_type, object_id)` без внешнего ключа; существование проверяет доменный сервис, физического удаления нет |
 | 9 | 3.1, 5 | Чем владеет связь при истории без собственного ID | Исходным объектом: связь редактируется его формой и пишется в его событие; цель видит событие через `related_object_ids` |
 | 10 | 3.1 | Пересчитывается ли slug при переименовании | Нет, меняется только явно (раздел 1) |
-| 11 | 4 | Архивация объекта со входящими связями | Раздел 2: запрещена только для Service с неархивными Deployment |
-| 12 | 6 | Направление обхода impact | Таблица раздела 10 |
+| 11 | 4 | Архивация объекта со входящими связями | Не блокируется: обязательных связей нет, подтверждение показывает список (раздел 2) |
+| 12 | 6 | Направление обхода impact, сила пути, частичное размещение, архивные объекты | Раздел 10; у `runs_on` и `hosted_in` атрибута `required` нет |
 | 13 | 6 | Порядок и семантика импорта | Только в пустой каталог, одна транзакция (раздел 10) |
+| 14 | 8 | Что считать «активным Service без `runs_on`» в обзоре качества | `lifecycle = active`, не в архиве, ни одной строки `service_hosts` и `service_clusters` |
