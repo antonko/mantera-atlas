@@ -1,0 +1,33 @@
+import { notFound } from 'next/navigation';
+import { navigation } from '../../components/shell/navigation';
+import { ContentState } from '../../components/ui/content-state';
+import { PageHeader } from '../../components/ui/page-header';
+import styles from '../../components/ui/ui.module.css';
+
+export function generateStaticParams() {
+  return navigation
+    .filter((item) => item.href !== '/')
+    .map((item) => ({ section: item.href.slice(1) }));
+}
+
+export default async function Section({
+  params,
+}: {
+  params: Promise<{ section: string }>;
+}) {
+  const { section } = await params;
+  const item = navigation.find((entry) => entry.href === `/${section}`);
+  if (!item) notFound();
+  return (
+    <>
+      <PageHeader title={item.label} description={item.description} />
+      <section className={styles.card}>
+        <ContentState
+          kind="empty"
+          title="Раздел в разработке"
+          description="Здесь появятся данные каталога. Пока можно изучить схему и форму в разделе «Основа интерфейса»."
+        />
+      </section>
+    </>
+  );
+}

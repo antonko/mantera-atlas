@@ -1,18 +1,115 @@
 'use client';
 
-import { type CSSVariablesResolver, createTheme } from '@mantine/core';
+import {
+  ActionIcon,
+  Badge,
+  Button,
+  Card,
+  type CSSVariablesResolver,
+  createTheme,
+  Drawer,
+  Input,
+  Modal,
+  Notification,
+  Paper,
+} from '@mantine/core';
 
 export const theme = createTheme({
   fontFamily:
     'var(--font-halvar), Bahnschrift, Roboto, "Helvetica Neue", Arial, sans-serif',
   primaryColor: 'red',
+  primaryShade: 6,
+  respectReducedMotion: true,
+  colors: {
+    red: [
+      '#FFF1F0',
+      '#FFDDD7',
+      '#FFB9AE',
+      '#FF9384',
+      '#F86F5B',
+      '#E63621',
+      '#DC3521',
+      '#C02B18',
+      '#A82414',
+      '#7D1A0D',
+    ],
+    gray: [
+      '#F4F6FB',
+      '#EAEEF6',
+      '#D3D8E5',
+      '#CDD3E0',
+      '#B9C0D0',
+      '#8B92A7',
+      '#636A80',
+      '#4F5569',
+      '#3E4252',
+      '#2C313F',
+    ],
+    dark: [
+      '#E4E8F1',
+      '#BAC1D0',
+      '#A7AEC0',
+      '#858B9D',
+      '#434959',
+      '#343948',
+      '#2C303D',
+      '#1D202D',
+      '#13151F',
+      '#0C0D14',
+    ],
+  },
+  fontSizes: { xs: '0.875rem', sm: '0.875rem', md: '1rem' },
+  radius: {
+    xs: '0.25rem',
+    sm: '0.375rem',
+    md: '0.5rem',
+    lg: '0.75rem',
+    xl: '1.5rem',
+  },
+  components: {
+    Button: Button.extend({ defaultProps: { size: 'md', radius: 'xl' } }),
+    ActionIcon: ActionIcon.extend({
+      defaultProps: { size: 'lg', radius: 'xl' },
+    }),
+    Input: Input.extend({ defaultProps: { size: 'md' } }),
+    Badge: Badge.extend({
+      defaultProps: { size: 'lg', radius: 'sm', variant: 'light' },
+    }),
+    Paper: Paper.extend({ defaultProps: { radius: 'xl', p: 'lg' } }),
+    Card: Card.extend({ defaultProps: { radius: 'xl', padding: 'lg' } }),
+    Modal: Modal.extend({
+      defaultProps: {
+        centered: true,
+        radius: 'xl',
+        closeButtonProps: { 'aria-label': 'Закрыть диалог' },
+      },
+    }),
+    Drawer: Drawer.extend({
+      defaultProps: { closeButtonProps: { 'aria-label': 'Закрыть панель' } },
+    }),
+    Notification: Notification.extend({
+      defaultProps: {
+        closeButtonProps: { 'aria-label': 'Закрыть уведомление' },
+      },
+    }),
+  },
   defaultRadius: 'md',
-  headings: { sizes: { h1: { fontSize: '1.875rem', lineHeight: '1.2' } } },
+  headings: {
+    fontWeight: '500',
+    sizes: {
+      h1: { fontSize: '1.875rem', lineHeight: '1.2', fontWeight: '700' },
+      h2: { fontSize: '1.6875rem', lineHeight: '1.18' },
+      h3: { fontSize: '1.25rem', lineHeight: '1.15' },
+    },
+  },
 });
 
 export const cssVariablesResolver: CSSVariablesResolver = () => ({
   variables: {},
   light: {
+    '--atlas-accent-soft': '#FFF1F0',
+    '--mantine-color-dimmed': '#636A80',
+    '--mantine-color-error': '#C02B18',
     '--atlas-ground': '#EAEEF6',
     '--atlas-surface': '#FFFFFF',
     '--atlas-well': '#F4F6FB',
@@ -33,6 +130,9 @@ export const cssVariablesResolver: CSSVariablesResolver = () => ({
     '--mantine-color-text': '#3E4252',
   },
   dark: {
+    '--atlas-accent-soft': 'color-mix(in srgb, #DC3521 18%, #1D202D)',
+    '--mantine-color-dimmed': '#A7AEC0',
+    '--mantine-color-error': '#F37370',
     '--atlas-ground': '#0C0D14',
     '--atlas-surface': '#1D202D',
     '--atlas-well': '#13151F',

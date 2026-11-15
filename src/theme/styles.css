@@ -1,0 +1,110 @@
+.mantine-Button-root {
+  --button-height: 2.5rem;
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+.mantine-Button-root[data-variant="filled"]:not([data-disabled]) {
+  background: var(--atlas-accent);
+  color: var(--atlas-on-accent);
+}
+.mantine-Button-root[data-variant="filled"]:not([data-disabled]):hover {
+  background: var(--atlas-accent-hover);
+}
+.mantine-Button-root[data-variant="default"]:not([data-disabled]),
+.mantine-ActionIcon-root[data-variant="default"] {
+  background: var(--atlas-surface);
+  color: var(--atlas-text);
+  border-color: var(--atlas-border);
+}
+.mantine-Button-root[data-variant="default"]:not([data-disabled]):hover,
+.mantine-ActionIcon-root[data-variant="default"]:hover {
+  background: var(--atlas-hover);
+}
+.mantine-Input-input {
+  --input-bg: var(--atlas-surface);
+  --input-bd: var(--atlas-border);
+  --input-color: var(--atlas-text);
+  --input-height: 2.5rem;
+  font-size: 0.875rem;
+}
+.mantine-Input-input[data-error] {
+  --input-bd: var(--atlas-error);
+}
+.mantine-Input-input::placeholder {
+  color: var(--atlas-muted);
+  opacity: 1;
+}
+.mantine-InputWrapper-label,
+.mantine-InputWrapper-description,
+.mantine-InputWrapper-error {
+  font-size: 0.875rem;
+}
+.mantine-Paper-root,
+.mantine-Modal-content,
+.mantine-Modal-header,
+.mantine-Drawer-content,
+.mantine-Drawer-header,
+.mantine-Popover-dropdown,
+.mantine-Combobox-dropdown {
+  background: var(--atlas-surface);
+  color: var(--atlas-text);
+}
+.mantine-Combobox-option[data-combobox-selected] {
+  background: var(--atlas-selected);
+  color: var(--atlas-on-selected);
+}
+.mantine-Combobox-option:hover,
+.mantine-Spotlight-action:hover,
+.mantine-Spotlight-action[data-selected] {
+  background: var(--atlas-hover);
+}
+.mantine-Spotlight-actionDescription {
+  color: var(--atlas-muted);
+}
+.mantine-Notification-root {
+  background: var(--atlas-selected);
+  color: var(--atlas-on-selected);
+}
+.mantine-Notification-title,
+.mantine-Notification-description,
+.mantine-Notification-closeButton {
+  color: var(--atlas-on-selected);
+}
+.mantine-Badge-root[data-variant="light"] {
+  background: var(--atlas-well);
+  color: var(--atlas-text);
+}
+.mantine-Badge-root[data-variant="light"][data-color="red"] {
+  background: var(--atlas-accent-soft);
+  color: var(--atlas-link);
+}
+.mantine-ActionIcon-root {
+  width: 2.5rem;
+  height: 2.5rem;
+}
+.mantine-Modal-title,
+.mantine-Drawer-title {
+  font-weight: 500;
+  font-size: 1.25rem;
+}
+@media (pointer: coarse) {
+  .mantine-Button-root,
+  .mantine-ActionIcon-root,
+  .mantine-CloseButton-root,
+  .mantine-Combobox-option {
+    min-height: 2.75rem;
+  }
+  .mantine-ActionIcon-root,
+  .mantine-CloseButton-root {
+    min-width: 2.75rem;
+  }
+}
+@media (max-width: 36em) {
+  .mantine-Notifications-root {
+    top: max(1rem, env(safe-area-inset-top));
+    bottom: auto;
+    left: 1rem;
+    right: 1rem;
+    width: auto;
+  }
+}

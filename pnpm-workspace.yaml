@@ -1,5 +1,9 @@
 minimumReleaseAgeExclude:
   - '@mantine/core@9.8.1'
   - '@mantine/hooks@9.8.1'
+  - '@mantine/form@9.8.1'
+  - '@mantine/notifications@9.8.1'
+  - '@mantine/spotlight@9.8.1'
+  - '@mantine/store@9.8.1'
 allowBuilds:
   esbuild: true

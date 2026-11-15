@@ -1,8 +1,12 @@
 import '@mantine/core/styles.css';
+import '@mantine/notifications/styles.css';
+import '@mantine/spotlight/styles.css';
+import '../theme/styles.css';
 import './globals.css';
 import { ColorSchemeScript, mantineHtmlProps } from '@mantine/core';
 import type { Metadata } from 'next';
 import localFont from 'next/font/local';
+import { AppShell } from '../components/shell/app-shell';
 import { ThemeProvider } from '../theme/provider';
 
 const halvar = localFont({
@@ -16,8 +20,8 @@ const halvar = localFont({
 });
 
 export const metadata: Metadata = {
-  title: 'Atlas — подготовка окружения',
-  description: 'Техническое основание каталога разработки Atlas',
+  title: 'Atlas — каталог разработки и DevOps',
+  description: 'Системы, сервисы и инфраструктура в одном пространстве',
 };
 
 export default function RootLayout({
@@ -31,7 +35,9 @@ export default function RootLayout({
         <ColorSchemeScript defaultColorScheme="light" />
       </head>
       <body>
-        <ThemeProvider>{children}</ThemeProvider>
+        <ThemeProvider>
+          <AppShell>{children}</AppShell>
+        </ThemeProvider>
       </body>
     </html>
   );
