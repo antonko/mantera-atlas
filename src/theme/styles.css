@@ -3,12 +3,15 @@
   font-size: 0.875rem;
   font-weight: 400;
 }
+.mantine-Button-root:not([data-variant]):not([data-disabled]),
 .mantine-Button-root[data-variant="filled"]:not([data-disabled]) {
   background: var(--atlas-accent);
   color: var(--atlas-on-accent);
 }
+.mantine-Button-root:not([data-variant]):not([data-disabled]):hover,
 .mantine-Button-root[data-variant="filled"]:not([data-disabled]):hover {
   background: var(--atlas-accent-hover);
+  color: var(--atlas-on-accent);
 }
 .mantine-Button-root[data-variant="default"]:not([data-disabled]),
 .mantine-ActionIcon-root[data-variant="default"] {
