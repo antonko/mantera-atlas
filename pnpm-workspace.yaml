@@ -1,0 +1,5 @@
+minimumReleaseAgeExclude:
+  - '@mantine/core@9.8.1'
+  - '@mantine/hooks@9.8.1'
+allowBuilds:
+  esbuild: true

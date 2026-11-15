@@ -1,0 +1,12 @@
+body {
+  margin: 0;
+  background: var(--atlas-ground);
+  color: var(--atlas-text);
+}
+* {
+  box-sizing: border-box;
+}
+:focus-visible {
+  outline: 2px solid var(--atlas-focus);
+  outline-offset: 2px;
+}

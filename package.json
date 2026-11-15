@@ -1,0 +1,50 @@
+{
+  "name": "atlas",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@12.21.0",
+  "engines": {
+    "node": ">=26.13.1 <27"
+  },
+  "scripts": {
+    "dev": "next dev --hostname 0.0.0.0",
+    "build:db": "node scripts/build-db.mjs",
+    "build": "next build && pnpm build:db",
+    "start": "node --env-file-if-exists=.env scripts/start.mjs",
+    "lint": "biome ci .",
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "pnpm build:db && node --env-file-if-exists=.env --import ./scripts/test-env.mjs ./node_modules/vitest/vitest.mjs run",
+    "check": "pnpm lint && pnpm typecheck && pnpm test",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "pnpm build:db && node --env-file-if-exists=.env dist/db-cli.cjs migrate",
+    "db:seed": "pnpm build:db && node --env-file-if-exists=.env dist/db-cli.cjs seed",
+    "db:reset": "pnpm build:db && node --env-file-if-exists=.env dist/db-reset.cjs",
+    "db:backup": "sh scripts/db-backup.sh",
+    "db:restore": "sh scripts/db-restore.sh"
+  },
+  "dependencies": {
+    "@mantine/core": "9.8.1",
+    "@mantine/hooks": "9.8.1",
+    "drizzle-orm": "0.45.4",
+    "next": "16.4.6",
+    "pg": "8.23.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.7",
+    "@types/node": "26.6.6",
+    "@types/pg": "8.23.1",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "drizzle-kit": "0.31.11",
+    "esbuild": "0.28.2",
+    "postcss": "8.5.33",
+    "postcss-preset-mantine": "1.18.0",
+    "postcss-simple-vars": "7.0.1",
+    "typescript": "7.0.2",
+    "vite": "8.3.8",
+    "vitest": "5.1.0"
+  },
+  "type": "module"
+}

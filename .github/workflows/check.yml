@@ -1,0 +1,52 @@
+name: Проверки Atlas
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      COMPOSE_PROJECT_NAME: atlas-ci
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - name: Установка pnpm
+        run: |
+          npm install -g pnpm@12.21.0 --no-audit --no-fund
+          npm install --prefix "$(npm root -g)/pnpm" --ignore-scripts --no-audit --no-fund "@pnpm/exe.linux-$(node -p 'process.arch')@12.21.0"
+          node "$(npm root -g)/pnpm/install.js"
+      - name: Временные секреты и изолированные базы
+        run: |
+          node --input-type=module <<'JS'
+          import { randomBytes } from 'node:crypto';
+          import { writeFileSync } from 'node:fs';
+          const [admin,app,test]=Array.from({length:3},()=>randomBytes(20).toString('hex'));
+          writeFileSync('.env',`APP_ENV=development\nPOSTGRES_PASSWORD=${admin}\nATLAS_APP_PASSWORD=${app}\nATLAS_TEST_PASSWORD=${test}\nDATABASE_URL=postgresql://atlas_app:${app}@localhost:5432/atlas_dev\nTEST_DATABASE_URL=postgresql://atlas_test_owner:${test}@localhost:5432/atlas_test\n`,{mode:0o600});
+          JS
+          docker compose up -d --wait db
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:migrate
+      - run: pnpm check
+      - name: Сброс, сохранность, backup и restore
+        run: node --env-file=.env scripts/verify-infrastructure.mjs
+      - name: Сборка без переменных БД
+        run: |
+          mv .env .env.saved
+          trap 'mv .env.saved .env' EXIT
+          pnpm build
+          docker build --target runner -t atlas:bootstrap .
+      - name: Миграции и запуск того же финального образа
+        run: node --env-file=.env scripts/verify-runner.mjs
+      - name: Проверка контейнерной разработки
+        run: |
+          docker compose up -d --build --wait app
+          docker compose exec -T app pnpm check
+      - name: Остановка созданных контейнеров без удаления volumes
+        if: always()
+        run: docker compose stop
