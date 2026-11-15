@@ -20,7 +20,7 @@ v0.20, разделы 3–6 и 9. Требования остаются в ТЗ;
 | Имена | Таблицы и колонки — `snake_case`, таблицы во множественном числе |
 | Время | `timestamptz`, UTC |
 | Перечисления | Тип `enum` в таблицах ниже — колонка `text`; список значений — константа в коде, из неё Zod-схема, TS-тип и Drizzle `text(..., { enum })`. Enum-типов и `CHECK` в PostgreSQL нет: новое значение — правка кода без миграции; удаление значения требует переименовать данные |
-| JSONB | Только для списков внутри одного объекта: `links`, `delivery_methods`, оформление схем. Строгая Zod-схема, неизвестные ключи отклоняются |
+| JSONB | Только для списков внутри одного объекта: `links`, `delivery_methods`, `stack`, оформление схем. Строгая Zod-схема, неизвестные ключи отклоняются |
 | URL | Только `http`/`https`, без `user:password@` |
 | Внешние ключи | `ON DELETE RESTRICT`; объекты физически не удаляются, только архивируются |
 | Секреты | Колонок под секреты нет; свободный текст секретов не содержит по правилу ТЗ |
@@ -67,6 +67,7 @@ v0.20, разделы 3–6 и 9. Требования остаются в ТЗ;
 |---|---|---|---|---|
 | `products` (`Product`) | — | | | Только общие колонки и ссылки на команды |
 | `services` (`Service`) | `kind` | enum | нет | `api`, `frontend`, `worker`, `job`, `other` |
+| | `stack` | jsonb | да | Версии платформы и фреймворков: `node 22`, `next 15`; формат ниже |
 | `deployments` (`Deployment`) | `environment` | enum | да | `prod`, `staging`, `dev`, `test`; по нему выводится `depends_on` между Deployment |
 | | `runtime` | enum | нет | `kubernetes`, `docker`, `swarm`, `vm-native`, `other` |
 | | `delivery_methods` | jsonb | да | `[{ method, status }]`, по умолчанию `[]`. `method`: `argocd`, `gitlab-ci`, `ssh-script`, `manual`, `none`, `unknown`; `status`: `active`, `legacy`. Метод не повторяется; `none` и `unknown` только одни. Пусто или `unknown` — в обзор качества |
@@ -76,17 +77,26 @@ v0.20, разделы 3–6 и 9. Требования остаются в ТЗ;
 | `hosts` (`Host`) | `kind` | enum | нет | `vm`, `bare-metal` |
 | | `hostname` | text | нет | Поиск |
 | | `ip_addresses` | inet[] | да | По умолчанию `{}`; без дублей; поиск |
-| | `os` | text | нет | |
+| | `stack` | jsonb | да | ОС и системное ПО: `ubuntu 24.04`, `docker 27` |
 | | `cloud_scope` | text | нет | Папка/проект/VPC/подсеть строкой, если нужно различить ресурсы внутри аккаунта |
 | `kubernetes_clusters` (`KubernetesCluster`) | `management` | enum | нет | `managed`, `self-managed` |
-| | `version` | text | нет | |
+| | `stack` | jsonb | да | Версия Kubernetes и ключевых компонентов: `kubernetes 1.31`, `cilium 1.16` |
 | | `cloud_scope` | text | нет | Как у `hosts` |
 | `data_resources` (`DataResource`) | `kind` | enum | да | `postgres`, `redis`, `queue`, `s3`; вложенных объектов не порождает |
-| | `version` | text | нет | |
+| | `stack` | jsonb | да | Движок и расширения: `postgres 16.4`, `postgis 3.4` |
 | | `cloud_scope` | text | нет | Как у `hosts` |
 | `cloud_accounts` (`CloudAccount`) | `provider` | enum | да | `yandex-cloud`, `selectel`, `timeweb`; внешний ID аккаунта — в `external_bindings` |
 | `teams` (`Team`) | `contact` | text | нет | Канал или адрес команды; состав и роли не моделируются |
 | `external_dependencies` (`ExternalDependency`) | — | | | Только общие колонки и ссылки; внутреннее устройство не моделируется |
+
+`stack` — то, на чём построен объект, списком `[{ name, version }]`, по умолчанию `[]`:
+
+| Поле | Правило |
+|---|---|
+| `name` | Обязательно; slug-формат (`node`, `next`, `ubuntu`, `postgres`); не повторяется в списке. Словаря нет — любое имя |
+| `version` | Обязательно; свободная строка до 50 символов: `22.11.0`, `24.04 LTS`, `16` |
+
+Порядок элементов сохраняется и показывается на карточке. Поиск находит объект по `name` и по паре `name version`.
 
 ## 5. Связи
 
@@ -220,7 +230,7 @@ v0.20, разделы 3–6 и 9. Требования остаются в ТЗ;
 
 | Представление | Колонки | Для чего |
 |---|---|---|
-| `catalog_objects` | `object_type`, общие колонки раздела 3, `search_text` (hostname, IP, URL репозитория) | Поиск `Cmd/Ctrl+K`, обзор качества, проверка ссылок «на любой объект», журнал |
+| `catalog_objects` | `object_type`, общие колонки раздела 3, `search_text` (hostname, IP, URL репозитория, `stack`) | Поиск `Cmd/Ctrl+K`, обзор качества, проверка ссылок «на любой объект», журнал |
 | `graph_edges` | `relation_type`, `source_type`, `source_id`, `target_type`, `target_id`, `required`, `purpose`, `protocol` | Связи в обе стороны на карточке, рецепты схем, impact, выведенный `depends_on` |
 
 Оба — `UNION ALL` по таблицам объектов и связей; колонки-ссылки попадают в `graph_edges` строками, где ссылка не `NULL`.
