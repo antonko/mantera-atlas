@@ -15,4 +15,4 @@
 7. Проверить образцы loading/empty/error/retry/success на `/ui`.
 8. Выполнить `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`,
    `git diff --check`. Тесты требуют явно выделенной test-БД по существующему setup.
-9. Результат и скриншоты записать в verification.md; новые UI-тесты не добавлять.
+9. Результат записать в verification.md, скриншоты не коммитить; новые UI-тесты не добавлять.

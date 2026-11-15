@@ -33,6 +33,9 @@ coverage/
 .turbo/
 *.tsbuildinfo
 
+# Verification screenshots
+screenshots/
+
 # Database backup archives
 *.dump
 *.backup

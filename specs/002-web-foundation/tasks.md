@@ -34,7 +34,7 @@
 ## Phase 6: Проверки и документация
 
 - [X] T009 Обновить DESIGN.md и docs/design/e-coupon-reference.md по фактической реализации (FR-009)
-- [X] T010 Выполнить проверки кода и ручную матрицу браузера, сохранить скриншоты и отчёт в specs/002-web-foundation/verification.md (FR-001–009, SC-001–005)
+- [X] T010 Выполнить проверки кода и ручную матрицу браузера, сохранить отчёт в specs/002-web-foundation/verification.md (FR-001–009, SC-001–005)
 
 ## Dependencies
 

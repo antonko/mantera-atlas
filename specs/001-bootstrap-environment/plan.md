@@ -186,7 +186,7 @@ Phase 0 и Phase 1 завершены. Constitution Check повторно пр�
 
 ## Уточнения при реализации
 
-- Учтён добавленный владельцем DESIGN.md 1.0: общая тема в `src/theme/`, semantic tokens, локальные Halvar 400/500/700 из утверждённого источника e-coupon-next, переключатель темы, CSS Modules. Это оформление только стартовой страницы, не продуктовые экраны. Матрица браузерной проверки и скриншоты — в verification.md.
+- Учтён добавленный владельцем DESIGN.md 1.0: общая тема в `src/theme/`, semantic tokens, локальные Halvar 400/500/700 из утверждённого источника e-coupon-next, переключатель темы, CSS Modules. Это оформление только стартовой страницы, не продуктовые экраны. Матрица браузерной проверки — в verification.md.
 - pnpm 12 требует `pnpm-workspace.yaml` даже в одном проекте для allowBuilds/esbuild и двух точных исключений возраста выбранного Mantine; это конфигурация менеджера пакетов, не monorepo.
 - В slim-контейнере npm пропустил optional native-пакет pnpm, оставив launcher, который падает с signal 11. В tooling явно устанавливается официальный `@pnpm/exe.linux-<arch>@12.21.0`, затем выполняется штатный install.js. Версия pnpm не меняется. Сертификаты доступны в tooling; runner не содержит менеджер пакетов.
 - `pnpm test` сначала собирает CLI для проверок seed/reset с чистого клона. Вспомогательные сценарии `scripts/verify-infrastructure.mjs` и `scripts/verify-runner.mjs` повторно используются локально и CI. Они не вводят framework тестирования UI.
