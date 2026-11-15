@@ -5,7 +5,7 @@ Self-hosted каталог production-архитектуры: продуктов
 и что затронет отказ. Схемы и история изменений строятся вокруг единого каталога.
 
 В первой версии запланированы ручной ввод через формы, чтение и запись через
-REST API/MCP, схемы объектов с сохранением раскладки и анализ влияния отказов.
+MCP, схемы объектов с сохранением раскладки и анализ влияния отказов.
 Автоматическое обнаружение инфраструктуры — следующий этап.
 
 Планируемый стек: Next.js, TypeScript, Mantine, PostgreSQL, Drizzle,
@@ -15,10 +15,11 @@ Zod, React Flow и ELK. Развёртывание — Docker во внутре�
 **Статус:** окружение, UI-основа и первый предметный срез CloudAccount.
 На `/infrastructure` доступны список, создание и редактирование облачных аккаунтов,
 внешние привязки, архив, возврат и откат с историей. `/changes` показывает общий журнал.
-REST — `/api/v1/cloud-accounts`, OpenAPI — `/api/v1/openapi`.
+Агенты работают через MCP `/api/mcp`; каталожного REST нет.
 `db:seed` создаёт четыре демо-аккаунта, существующие slug не перезаписывает.
 Связи с командами отложены до среза Team. Остальные модели, размещённые ресурсы,
-MCP, схемы и impact пока не реализованы. Демо `/ui` по-прежнему изолированы.
+схемы и impact пока не реализованы. MCP сейчас покрывает только CloudAccount.
+Демо `/ui` по-прежнему изолированы.
 
 - [Техническое задание](docs/Atlas_Development_DevOps_Spec_v02.md)
 - [Метамодель](docs/metamodel.md)
@@ -198,21 +199,27 @@ GitHub Actions выполняет тот же check, build и smoke runner/backu
 
 ## Облачные аккаунты
 
-Полный контракт — [REST CloudAccount](specs/003-cloud-accounts/contracts/rest.md),
-проверки — [отчёт фичи](specs/003-cloud-accounts/verification.md).
+Люди правят аккаунты формами на `/infrastructure`. Агенты используют MCP
+`/api/mcp`. Контракт — [MCP CloudAccount](specs/004-infrastructure-mcp/contracts/mcp.md).
+Проверка форм среза 003 остаётся в [отчёте](specs/003-cloud-accounts/verification.md);
+её REST-часть снята.
 
-Создание: `POST /api/v1/cloud-accounts`, JSON `{"name":"YC SHOP","provider":"yandex-cloud"}`.
-Чтение списка: `GET /api/v1/cloud-accounts?q=shop&provider=yandex-cloud&archived=all&page=1&page_size=20`.
-`GET /api/v1/cloud-accounts/{id}` возвращает агрегат и ETag вида `"1"`.
-`PUT /api/v1/cloud-accounts/{id}` заменяет редактируемые поля, передайте актуальный
-`expected_revision` либо `If-Match`. Служебные поля из ответа обратно не отправляются.
+Имя агента — необязательный заголовок `x-atlas-agent` (до 200 символов). Оно
+попадает в историю и не подтверждает личность.
+
+```sh
+curl -s -X POST http://localhost:3000/api/mcp \
+  -H 'content-type: application/json' \
+  -H 'accept: application/json, text/event-stream' \
+  -H 'x-atlas-agent: demo-agent' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_cloud_account","arguments":{"name":"YC SHOP","provider":"yandex-cloud"}}}'
+```
+
+Список принимает только `page` и `page_size` и показывает архивные аккаунты.
+Изменение, архив, возврат и откат требуют актуальную `expected_revision`.
+Устаревшая ревизия не затирает аккаунт. Повтор slug или ExternalBinding
+возвращает UUID и slug владельца. Служебные поля в аргументы не передаются.
 Slug можно не задавать при создании: он получается из имени один раз, включая кириллицу.
-
-Архив/возврат/откат — `POST /{id}/archive`, `/restore`, `/revert`; откат дополнительно
-принимает `target_revision`. История — `GET /{id}/history`, общий журнал — `/api/v1/changes`.
-Запись без ревизии получает 428, устаревшая ревизия — 409 с актуальным агрегатом.
-Конфликт slug или ExternalBinding возвращает UUID и slug владельца.
-Внешние привязки заменяются полным набором, изменение и аудит атомарны.
 
 Ссылки и закрытие вкладки предупреждают о несохранённых правках. Back внутри SPA
 дополнительно защищён через Navigation API там, где браузер его поддерживает;

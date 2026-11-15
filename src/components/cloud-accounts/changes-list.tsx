@@ -2,7 +2,10 @@
 import { Button, Select, Stack, TextInput } from '@mantine/core';
 import { useState } from 'react';
 import { loadChanges } from '@/app/infrastructure/actions';
-import type { AuditEvent } from '@/server/domain/cloud-account-schema';
+import {
+  type AuditEvent,
+  activeOrigins,
+} from '@/server/domain/cloud-account-schema';
 import { ContentState } from '../ui/content-state';
 import styles from './accounts.module.css';
 import { EventList } from './history';
@@ -82,7 +85,7 @@ export function ChangesList({
         <Select
           label="Источник"
           placeholder="Все"
-          data={['web', 'api', 'mcp', 'import']}
+          data={[...activeOrigins]}
           clearable
           value={filters.origin ?? null}
           onChange={(value) => change('origin', value)}

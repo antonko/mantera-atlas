@@ -10,6 +10,7 @@ export const providers = [
 ] as const;
 export const lifecycles = ['planned', 'active', 'deprecated'] as const;
 export const criticalities = ['low', 'medium', 'high', 'critical'] as const;
+export const activeOrigins = ['web', 'mcp', 'import'] as const;
 export const origins = ['web', 'api', 'mcp', 'import'] as const;
 export const actions = [
   'create',

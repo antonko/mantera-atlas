@@ -13,7 +13,7 @@ import {
 import { seed } from '@/server/seed';
 
 const pool = createPool('TEST_DATABASE_URL');
-const context = { origin: 'api' as const };
+const context = { origin: 'mcp' as const };
 const base = { name: 'YC SHOP', provider: 'yandex-cloud' };
 const editable = (account: Awaited<ReturnType<typeof createCloudAccount>>) => ({
   name: account.name,

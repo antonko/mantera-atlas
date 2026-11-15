@@ -5,6 +5,7 @@ import {
   type AccountFields,
   accountFieldsSchema,
   accountSchema,
+  activeOrigins,
   type CloudAccount,
   changesQuerySchema,
   createAccountSchema,
@@ -12,7 +13,6 @@ import {
   historyQuerySchema,
   listQuerySchema,
   operationSchema,
-  origins,
   revertSchema,
   slugSchema,
   updateAccountSchema,
@@ -22,7 +22,7 @@ import { DomainError } from './errors';
 
 type Connection = Pool | PoolClient;
 const contextSchema = z.strictObject({
-  origin: z.enum(origins),
+  origin: z.enum(activeOrigins),
   actor_label: z.string().trim().max(200).nullable().optional(),
 });
 type WriteContext = z.input<typeof contextSchema>;
