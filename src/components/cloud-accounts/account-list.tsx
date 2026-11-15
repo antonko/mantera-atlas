@@ -14,7 +14,7 @@ import type { z } from 'zod';
 import type {
   accountListSchema,
   listQuerySchema,
-} from '../../server/domain/cloud-account-schema';
+} from '@/server/domain/cloud-account-schema';
 import { ContentState } from '../ui/content-state';
 import styles from './accounts.module.css';
 import { lifecycleLabels, options, providerLabels } from './labels';

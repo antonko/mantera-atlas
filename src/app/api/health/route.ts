@@ -1,5 +1,5 @@
 import { Client } from 'pg';
-import { databaseConfig } from '../../../server/env';
+import { databaseConfig } from '@/server/env';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';

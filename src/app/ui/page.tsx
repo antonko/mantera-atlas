@@ -3,9 +3,9 @@
 import { Badge, Button, Group, Text, Title } from '@mantine/core';
 import Link from 'next/link';
 import { useState } from 'react';
-import { ContentState } from '../../components/ui/content-state';
-import { PageHeader } from '../../components/ui/page-header';
-import styles from '../../components/ui/ui.module.css';
+import { ContentState } from '@/components/ui/content-state';
+import { PageHeader } from '@/components/ui/page-header';
+import styles from '@/components/ui/ui.module.css';
 
 export default function Foundation() {
   const [retried, setRetried] = useState(false);

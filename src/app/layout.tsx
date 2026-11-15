@@ -1,13 +1,13 @@
 import '@mantine/core/styles.css';
 import '@mantine/notifications/styles.css';
 import '@mantine/spotlight/styles.css';
-import '../theme/styles.css';
+import '@/theme/styles.css';
 import './globals.css';
 import { ColorSchemeScript, mantineHtmlProps } from '@mantine/core';
 import type { Metadata } from 'next';
 import localFont from 'next/font/local';
-import { AppShell } from '../components/shell/app-shell';
-import { ThemeProvider } from '../theme/provider';
+import { AppShell } from '@/components/shell/app-shell';
+import { ThemeProvider } from '@/theme/provider';
 
 const halvar = localFont({
   src: [

@@ -1,15 +1,15 @@
 'use server';
 
 import { z } from 'zod';
-import { getDatabasePool } from '../../server/db/client';
+import { getDatabasePool } from '@/server/db/client';
 import {
   createCloudAccount,
   getCloudAccountHistory,
   listChanges,
   operateCloudAccount,
   updateCloudAccount,
-} from '../../server/domain/cloud-accounts';
-import { publicError } from '../../server/domain/errors';
+} from '@/server/domain/cloud-accounts';
+import { publicError } from '@/server/domain/errors';
 
 async function run<T>(operation: () => Promise<T>) {
   try {

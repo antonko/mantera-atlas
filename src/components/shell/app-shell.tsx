@@ -7,7 +7,7 @@ import { ListIcon } from '@phosphor-icons/react/dist/ssr/List';
 import { MagnifyingGlassIcon } from '@phosphor-icons/react/dist/ssr/MagnifyingGlass';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { ThemeToggle } from '../../theme/theme-toggle';
+import { ThemeToggle } from '@/theme/theme-toggle';
 import { foundationNavigation, navigation } from './navigation';
 import styles from './shell.module.css';
 

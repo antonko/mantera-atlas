@@ -1,7 +1,7 @@
 import Link from 'next/link';
-import { ContentState } from '../components/ui/content-state';
-import { PageHeader } from '../components/ui/page-header';
-import styles from '../components/ui/ui.module.css';
+import { ContentState } from '@/components/ui/content-state';
+import { PageHeader } from '@/components/ui/page-header';
+import styles from '@/components/ui/ui.module.css';
 
 export default function NotFound() {
   return (

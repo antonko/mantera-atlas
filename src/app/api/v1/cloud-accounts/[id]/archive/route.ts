@@ -1,6 +1,6 @@
-import { getDatabasePool } from '../../../../../../server/db/client';
-import { operateCloudAccount } from '../../../../../../server/domain/cloud-accounts';
-import { accountResponse, handle, revisionBody } from '../../../transport';
+import { accountResponse, handle, revisionBody } from '@/app/api/v1/transport';
+import { getDatabasePool } from '@/server/db/client';
+import { operateCloudAccount } from '@/server/domain/cloud-accounts';
 export async function POST(
   request: Request,
   context: { params: Promise<{ id: string }> },

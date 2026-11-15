@@ -20,10 +20,7 @@ import { notifications } from '@mantine/notifications';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import {
-  accountOperation,
-  saveAccount,
-} from '../../app/infrastructure/actions';
+import { accountOperation, saveAccount } from '@/app/infrastructure/actions';
 import {
   type AccountFields,
   accountFieldsSchema,
@@ -32,7 +29,7 @@ import {
   type DomainErrorBody,
   safeUrlSchema,
   systems,
-} from '../../server/domain/cloud-account-schema';
+} from '@/server/domain/cloud-account-schema';
 import { PageHeader } from '../ui/page-header';
 import ui from '../ui/ui.module.css';
 import styles from './accounts.module.css';

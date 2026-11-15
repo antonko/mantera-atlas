@@ -1,8 +1,8 @@
 'use client';
 import { Button, Select, Stack, TextInput } from '@mantine/core';
 import { useState } from 'react';
-import { loadChanges } from '../../app/infrastructure/actions';
-import type { AuditEvent } from '../../server/domain/cloud-account-schema';
+import { loadChanges } from '@/app/infrastructure/actions';
+import type { AuditEvent } from '@/server/domain/cloud-account-schema';
 import { ContentState } from '../ui/content-state';
 import styles from './accounts.module.css';
 import { EventList } from './history';

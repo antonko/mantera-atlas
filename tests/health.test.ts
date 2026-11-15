@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'vitest';
-import { GET } from '../src/app/api/health/route';
+import { GET } from '@/app/api/health/route';
 
 const original = process.env.DATABASE_URL;
 afterEach(() => {

@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { assertTestDatabase } from '../src/server/db/safety';
-import { databaseConfig } from '../src/server/env';
+import { assertTestDatabase } from '@/server/db/safety';
+import { databaseConfig } from '@/server/env';
 
 export function localSql(sql: string, database = 'postgres') {
   return execFileSync(

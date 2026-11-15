@@ -1,6 +1,6 @@
-import { getDatabasePool } from '../../../../../../server/db/client';
-import { getCloudAccountHistory } from '../../../../../../server/domain/cloud-accounts';
-import { handle, json, queryInput } from '../../../transport';
+import { handle, json, queryInput } from '@/app/api/v1/transport';
+import { getDatabasePool } from '@/server/db/client';
+import { getCloudAccountHistory } from '@/server/domain/cloud-accounts';
 export async function GET(
   request: Request,
   context: { params: Promise<{ id: string }> },

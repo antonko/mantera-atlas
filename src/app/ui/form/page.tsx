@@ -1,5 +1,5 @@
-import { FormDemo } from '../../../components/demos/form-demo';
-import { PageHeader } from '../../../components/ui/page-header';
+import { FormDemo } from '@/components/demos/form-demo';
+import { PageHeader } from '@/components/ui/page-header';
 
 export default function FormPage() {
   return (

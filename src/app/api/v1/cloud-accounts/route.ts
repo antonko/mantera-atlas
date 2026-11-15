@@ -1,8 +1,8 @@
-import { getDatabasePool } from '../../../../server/db/client';
+import { getDatabasePool } from '@/server/db/client';
 import {
   createCloudAccount,
   listCloudAccounts,
-} from '../../../../server/domain/cloud-accounts';
+} from '@/server/domain/cloud-accounts';
 import { accountResponse, handle, json, queryInput } from '../transport';
 export const dynamic = 'force-dynamic';
 export async function GET(request: Request) {

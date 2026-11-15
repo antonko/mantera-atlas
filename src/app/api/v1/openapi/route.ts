@@ -11,7 +11,7 @@ import {
   operationSchema,
   revertSchema,
   updateAccountSchema,
-} from '../../../../server/domain/cloud-account-schema';
+} from '@/server/domain/cloud-account-schema';
 
 const schemas = {
   CloudAccount: accountSchema,

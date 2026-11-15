@@ -1,12 +1,12 @@
 import { Button, Stack } from '@mantine/core';
-import { AccountList } from '../../components/cloud-accounts/account-list';
-import { LoadError } from '../../components/cloud-accounts/load-error';
-import { PageHeader } from '../../components/ui/page-header';
-import styles from '../../components/ui/ui.module.css';
-import { getDatabasePool } from '../../server/db/client';
-import { listQuerySchema } from '../../server/domain/cloud-account-schema';
-import { listCloudAccounts } from '../../server/domain/cloud-accounts';
-import { publicError } from '../../server/domain/errors';
+import { AccountList } from '@/components/cloud-accounts/account-list';
+import { LoadError } from '@/components/cloud-accounts/load-error';
+import { PageHeader } from '@/components/ui/page-header';
+import styles from '@/components/ui/ui.module.css';
+import { getDatabasePool } from '@/server/db/client';
+import { listQuerySchema } from '@/server/domain/cloud-account-schema';
+import { listCloudAccounts } from '@/server/domain/cloud-accounts';
+import { publicError } from '@/server/domain/errors';
 export const dynamic = 'force-dynamic';
 export default async function Infrastructure({
   searchParams,

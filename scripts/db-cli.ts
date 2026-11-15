@@ -1,6 +1,6 @@
-import { createPool } from '../src/server/db/client';
-import { applyMigrations } from '../src/server/db/migrate';
-import { seed } from '../src/server/seed';
+import { createPool } from '@/server/db/client';
+import { applyMigrations } from '@/server/db/migrate';
+import { seed } from '@/server/seed';
 
 async function main() {
   if (!['seed', 'migrate'].includes(process.argv[2]))

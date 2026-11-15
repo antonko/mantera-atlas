@@ -1,21 +1,18 @@
 import { afterAll, afterEach, beforeEach, expect, test } from 'vitest';
-import { GET as changes } from '../src/app/api/v1/changes/route';
-import { POST as archive } from '../src/app/api/v1/cloud-accounts/[id]/archive/route';
-import { GET as history } from '../src/app/api/v1/cloud-accounts/[id]/history/route';
-import { POST as restore } from '../src/app/api/v1/cloud-accounts/[id]/restore/route';
-import { POST as revert } from '../src/app/api/v1/cloud-accounts/[id]/revert/route';
+import { GET as changes } from '@/app/api/v1/changes/route';
+import { POST as archive } from '@/app/api/v1/cloud-accounts/[id]/archive/route';
+import { GET as history } from '@/app/api/v1/cloud-accounts/[id]/history/route';
+import { POST as restore } from '@/app/api/v1/cloud-accounts/[id]/restore/route';
+import { POST as revert } from '@/app/api/v1/cloud-accounts/[id]/revert/route';
 import {
   GET as get,
   PUT as update,
-} from '../src/app/api/v1/cloud-accounts/[id]/route';
-import {
-  POST as create,
-  GET as list,
-} from '../src/app/api/v1/cloud-accounts/route';
-import { GET as openapi } from '../src/app/api/v1/openapi/route';
-import { createPool, getDatabasePool } from '../src/server/db/client';
-import { applyMigrations } from '../src/server/db/migrate';
-import { getCloudAccount } from '../src/server/domain/cloud-accounts';
+} from '@/app/api/v1/cloud-accounts/[id]/route';
+import { POST as create, GET as list } from '@/app/api/v1/cloud-accounts/route';
+import { GET as openapi } from '@/app/api/v1/openapi/route';
+import { createPool, getDatabasePool } from '@/server/db/client';
+import { applyMigrations } from '@/server/db/migrate';
+import { getCloudAccount } from '@/server/domain/cloud-accounts';
 
 const original = process.env.DATABASE_URL;
 afterEach(() => {

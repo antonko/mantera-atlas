@@ -1,9 +1,9 @@
-import { getDatabasePool } from '../../../../../server/db/client';
+import { accountResponse, handle, revisionBody } from '@/app/api/v1/transport';
+import { getDatabasePool } from '@/server/db/client';
 import {
   getCloudAccount,
   updateCloudAccount,
-} from '../../../../../server/domain/cloud-accounts';
-import { accountResponse, handle, revisionBody } from '../../transport';
+} from '@/server/domain/cloud-accounts';
 
 type Context = { params: Promise<{ id: string }> };
 export async function GET(_request: Request, context: Context) {

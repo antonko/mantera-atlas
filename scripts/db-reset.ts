@@ -1,7 +1,7 @@
 import { Pool } from 'pg';
-import { applyMigrations } from '../src/server/db/migrate';
-import { databaseConfig } from '../src/server/env';
-import { seed } from '../src/server/seed';
+import { applyMigrations } from '@/server/db/migrate';
+import { databaseConfig } from '@/server/env';
+import { seed } from '@/server/seed';
 import { localSql, verifyResetTarget } from './local-db';
 
 async function reset() {

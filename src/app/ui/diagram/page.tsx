@@ -1,5 +1,5 @@
-import { DiagramDemo } from '../../../components/demos/diagram-demo';
-import { PageHeader } from '../../../components/ui/page-header';
+import { DiagramDemo } from '@/components/demos/diagram-demo';
+import { PageHeader } from '@/components/ui/page-header';
 
 export default function DiagramPage() {
   return (

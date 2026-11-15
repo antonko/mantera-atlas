@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import type { CloudAccount } from '../../../server/domain/cloud-account-schema';
-import { DomainError, publicError } from '../../../server/domain/errors';
+import type { CloudAccount } from '@/server/domain/cloud-account-schema';
+import { DomainError, publicError } from '@/server/domain/errors';
 
 export function json(
   value: unknown,

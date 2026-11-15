@@ -1,11 +1,11 @@
 'use client';
 import { Accordion, Badge, Button, Group, Stack, Text } from '@mantine/core';
 import { useEffect, useState } from 'react';
-import { loadHistory } from '../../app/infrastructure/actions';
+import { loadHistory } from '@/app/infrastructure/actions';
 import type {
   AuditEvent,
   CloudAccount,
-} from '../../server/domain/cloud-account-schema';
+} from '@/server/domain/cloud-account-schema';
 import { ContentState } from '../ui/content-state';
 import styles from './accounts.module.css';
 import { actionLabels } from './labels';

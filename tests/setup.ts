@@ -1,5 +1,5 @@
 import { beforeEach } from 'vitest';
-import { assertTestDatabase } from '../src/server/db/safety';
+import { assertTestDatabase } from '@/server/db/safety';
 
 beforeEach(async () => {
   await assertTestDatabase();

@@ -6,8 +6,8 @@ import { GitBranchIcon } from '@phosphor-icons/react/dist/ssr/GitBranch';
 import { PaletteIcon } from '@phosphor-icons/react/dist/ssr/Palette';
 import { TextboxIcon } from '@phosphor-icons/react/dist/ssr/Textbox';
 import Link from 'next/link';
-import { PageHeader } from '../components/ui/page-header';
-import styles from '../components/ui/ui.module.css';
+import { PageHeader } from '@/components/ui/page-header';
+import styles from '@/components/ui/ui.module.css';
 
 const demos = [
   {

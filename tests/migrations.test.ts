@@ -3,8 +3,8 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { createPool } from '../src/server/db/client';
-import { applyMigrations } from '../src/server/db/migrate';
+import { createPool } from '@/server/db/client';
+import { applyMigrations } from '@/server/db/migrate';
 
 test('migrations are idempotent and create the cloud account schema', async () => {
   const pool = createPool('TEST_DATABASE_URL');

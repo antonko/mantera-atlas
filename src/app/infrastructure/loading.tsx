@@ -1,4 +1,4 @@
-import { ContentState } from '../../components/ui/content-state';
+import { ContentState } from '@/components/ui/content-state';
 export default function Loading() {
   return (
     <ContentState

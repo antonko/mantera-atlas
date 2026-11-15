@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, expect, test } from 'vitest';
-import { createPool } from '../src/server/db/client';
-import { applyMigrations } from '../src/server/db/migrate';
+import { createPool } from '@/server/db/client';
+import { applyMigrations } from '@/server/db/migrate';
 import {
   createCloudAccount,
   getCloudAccount,
@@ -9,8 +9,8 @@ import {
   listCloudAccounts,
   operateCloudAccount,
   updateCloudAccount,
-} from '../src/server/domain/cloud-accounts';
-import { seed } from '../src/server/seed';
+} from '@/server/domain/cloud-accounts';
+import { seed } from '@/server/seed';
 
 const pool = createPool('TEST_DATABASE_URL');
 const context = { origin: 'api' as const };

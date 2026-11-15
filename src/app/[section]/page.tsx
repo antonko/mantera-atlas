@@ -1,8 +1,8 @@
 import { notFound } from 'next/navigation';
-import { navigation } from '../../components/shell/navigation';
-import { ContentState } from '../../components/ui/content-state';
-import { PageHeader } from '../../components/ui/page-header';
-import styles from '../../components/ui/ui.module.css';
+import { navigation } from '@/components/shell/navigation';
+import { ContentState } from '@/components/ui/content-state';
+import { PageHeader } from '@/components/ui/page-header';
+import styles from '@/components/ui/ui.module.css';
 
 export function generateStaticParams() {
   return navigation
