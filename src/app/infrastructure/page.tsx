@@ -1,4 +1,4 @@
-import { Button, Stack } from '@mantine/core';
+import { Button } from '@mantine/core';
 import { AccountList } from '@/components/cloud-accounts/account-list';
 import { LoadError } from '@/components/cloud-accounts/load-error';
 import { PageHeader } from '@/components/ui/page-header';
@@ -15,34 +15,16 @@ export default async function Infrastructure({
 }) {
   let content: React.ReactNode;
   try {
-    const raw = { ...(await searchParams) };
-    if (raw.provider === '') delete raw.provider;
-    const query = listQuerySchema.parse(raw);
+    const query = listQuerySchema.parse(await searchParams);
     content = (
-      <AccountList
-        data={await listCloudAccounts(getDatabasePool(), query)}
-        query={query}
-      />
+      <AccountList data={await listCloudAccounts(getDatabasePool(), query)} />
     );
   } catch (error) {
-    const failure = publicError(error);
-    content = (
-      <Stack>
-        <LoadError message={failure.error.message} />
-        {failure.status === 400 && (
-          <Button component="a" href="/infrastructure" variant="default">
-            Сбросить фильтры
-          </Button>
-        )}
-      </Stack>
-    );
+    content = <LoadError message={publicError(error).error.message} />;
   }
   return (
     <>
-      <PageHeader
-        title="Инфраструктура"
-        description="Облачные аккаунты и площадки production-каталога. Хосты и кластеры появятся в следующих срезах."
-      >
+      <PageHeader title="Инфраструктура">
         <Button component="a" href="/infrastructure/new">
           Создать аккаунт
         </Button>

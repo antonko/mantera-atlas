@@ -36,8 +36,8 @@ Server Actions, Mantine-формы и история. Team отложена по
 - `src/server/domain/errors.ts`: безопасные предметные ошибки.
 - `src/server/db/schema.ts`, `migrations/`: CloudAccount, ExternalBinding, AuditEvent и SQL-представления catalog_objects/graph_edges.
 - `src/app/api/v1/cloud-accounts/`, `changes/`, `openapi/`: тонкие REST-адаптеры.
-- `src/app/infrastructure/`: список, новая запись и карточка по slug, Server Actions.
-- `src/components/cloud-accounts/`: Mantine список, форма и журнал.
+- `src/app/infrastructure/`: список всех аккаунтов без поиска/фильтров, создание, просмотр по slug и редактор `/edit`, Server Actions.
+- `src/components/cloud-accounts/`: Mantine список, просмотр по блокам, форма и журнал.
 - `src/app/changes/`: общий журнал.
 - `src/server/seed/index.ts`, `scripts/db-cli.ts`: идемпотентный seed.
 - `tests/cloud-accounts.test.ts`, `tests/cloud-accounts-api.test.ts`: критерии и транспорт.
@@ -57,3 +57,14 @@ Server Actions, Mantine-формы и история. Team отложена по
 
 Дополнительные слои репозиториев и фабрики типов не нужны. Единственная новая
 зависимость — обязательный Zod. Подробности контрактов — [contracts/rest.md](contracts/rest.md).
+
+
+Уточнение от 15.11.2026: `listQuerySchema` принимает только page/page_size; доменный
+список без WHERE возвращает активные и архивные аккаунты. OpenAPI генерируется из
+той же схемы (версия API 2.0.0 из-за удаления параметров). БД и миграции не меняются.
+Общий PageHeader без повторных крошек, описание необязательное, имя объекта сохраняет регистр.
+История переиспользуется с необязательным onRevert; просмотр не предоставляет запись.
+
+Уточнение палитры и действий от 15.11.2026: основное действие жёлтое, успех зелёный
+независимо от primaryColor; рамки мягче с отдельным фокусом/ошибкой. Все значения
+централизованы в src/theme и DESIGN.md, кнопки возврата к списку заменены крошками.

@@ -4,7 +4,7 @@
 
 | Метод и путь | Поведение |
 |---|---|
-| GET /cloud-accounts | `{items,total,page,page_size}`; q, provider, archived=active/all/archived, page≥1, page_size=1..100 (20) |
+| GET /cloud-accounts | `{items,total,page,page_size}`; все аккаунты, включая архивные; page≥1, page_size=1..100 (20) |
 | POST /cloud-accounts | Поля аккаунта, необязательный slug; 201, ETag, Location |
 | GET /cloud-accounts/{id} | Полный агрегат с external_bindings; 200 и ETag `"revision"` |
 | PUT /cloud-accounts/{id} | Полная замена редактируемых полей, expected_revision; 200 и новый ETag |
@@ -26,6 +26,11 @@ web для Server Actions, api для REST, import/seed для seed. Подпи�
 не подтверждают личность. Конкретные ограничения полей публикуются генератором схем.
 
 UI: `/infrastructure` — список аккаунтов; `/infrastructure/new` — форма;
-`/infrastructure/{slug}` — карточка с редактированием, привязками и историей.
-`/changes` — общий журнал, пока только CloudAccount. На карточке явно указано,
-что команды и размещённые ресурсы появятся в следующих срезах.
+`/infrastructure/{slug}` — просмотр по блокам и история без отката;
+`/infrastructure/{slug}/edit` — редактор, архив, возврат и откат.
+После создания/сохранения — просмотр по актуальному slug; ошибка оставляет черновик.
+`/changes` — общий журнал, пока только CloudAccount; его фильтры сохраняются.
+
+Несовместимое изменение 15.11.2026 (OpenAPI info.version 2.0.0): q/provider/archived
+удалены из запроса списка и дают 400 как неизвестные поля. Клиентам нужно убрать их.
+Ответ списка и ограничения page/page_size сохранены; список включает архивные.

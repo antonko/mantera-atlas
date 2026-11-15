@@ -79,16 +79,34 @@
   font-size: 0.875rem;
   margin: 0.5rem 0;
 }
-.filters {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
-  align-items: end;
-  gap: 1rem;
-}
 @media (max-width: 48em) {
   .fields,
   .list,
   .diff {
+    grid-template-columns: 1fr;
+  }
+}
+
+.details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  margin: 0;
+}
+.details dt {
+  color: var(--atlas-muted);
+  font-size: 0.875rem;
+}
+.details dd {
+  margin: 0.25rem 0 0;
+  overflow-wrap: anywhere;
+}
+.description {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 48em) {
+  .details {
     grid-template-columns: 1fr;
   }
 }

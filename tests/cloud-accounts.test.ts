@@ -81,18 +81,12 @@ test('CRUD keeps UUID, slug, all fields, binding identity and account isolation'
   });
   expect((await pool.query('SELECT * FROM graph_edges')).rows).toEqual([]);
   expect(await getCloudAccount(pool, second.id)).toEqual(second);
-  expect(
-    (
-      await listCloudAccounts(pool, {
-        q: 'Новое',
-        provider: 'yandex-cloud',
-        page_size: 1,
-      })
-    ).total,
-  ).toBe(1);
-  expect(
-    (await listCloudAccounts(pool, { page_size: 1, page: 2 })).items,
-  ).toHaveLength(1);
+  const firstPage = await listCloudAccounts(pool, { page_size: 1 });
+  const secondPage = await listCloudAccounts(pool, { page_size: 1, page: 2 });
+  expect(firstPage.total).toBe(2);
+  expect(firstPage.items).toHaveLength(1);
+  expect(secondPage.items).toHaveLength(1);
+  expect(secondPage.items[0].id).not.toBe(firstPage.items[0].id);
   expect((await getCloudAccountHistory(pool, first.id)).items[0]).toMatchObject(
     {
       origin: 'web',
@@ -213,11 +207,14 @@ test('slug and binding conflicts include owner, archive retains uniqueness', asy
   await expect(createCloudAccount(pool, base, context)).rejects.toMatchObject({
     body: { code: 'SLUG_CONFLICT', message: expect.stringContaining('архив') },
   });
-  expect((await listCloudAccounts(pool)).total).toBe(1);
-  expect((await listCloudAccounts(pool, { archived: 'archived' })).total).toBe(
-    1,
-  );
-  expect((await listCloudAccounts(pool, { archived: 'all' })).total).toBe(2);
+  const all = await listCloudAccounts(pool);
+  expect(all.total).toBe(2);
+  expect(all.items.find((item) => item.id === account.id)).toMatchObject({
+    archived_at: expect.any(String),
+  });
+  expect(
+    all.items.find((item) => item.id === other.id)?.archived_at,
+  ).toBeNull();
 });
 
 test('concurrent updates allow one writer and return the current version to the other', async () => {
@@ -388,4 +385,14 @@ test('seed is idempotent and preserves manual changes', async () => {
       (event) => event.actor_label === 'seed',
     ),
   ).toBe(true);
+});
+
+test('account list rejects removed search and filter parameters', async () => {
+  for (const input of [
+    { q: 'YC' },
+    { provider: 'yandex-cloud' },
+    { archived: 'all' },
+  ]) {
+    await expect(listCloudAccounts(pool, input)).rejects.toThrow();
+  }
 });

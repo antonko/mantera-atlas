@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation';
-import { AccountEditor } from '@/components/cloud-accounts/account-editor';
+import { AccountDetails } from '@/components/cloud-accounts/account-details';
 import { LoadError } from '@/components/cloud-accounts/load-error';
 import { getDatabasePool } from '@/server/db/client';
 import { getCloudAccountBySlug } from '@/server/domain/cloud-accounts';
@@ -12,8 +12,8 @@ export default async function AccountPage({
 }) {
   try {
     return (
-      <AccountEditor
-        initial={
+      <AccountDetails
+        account={
           await getCloudAccountBySlug(getDatabasePool(), (await params).slug)
         }
       />

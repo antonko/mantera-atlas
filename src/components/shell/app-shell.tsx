@@ -106,10 +106,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </ActionIcon>
             <Brand />
           </div>
-          <span className={styles.context}>
-            Рабочее пространство <span aria-hidden="true">/</span>{' '}
-            <strong>{section?.label ?? 'Atlas'}</strong>
-          </span>
+          <nav className={styles.context} aria-label="Хлебные крошки">
+            <Link href="/">Рабочее пространство</Link>
+            <span aria-hidden="true">/</span>
+            {section && pathname !== section.href ? (
+              <Link href={section.href}>{section.label}</Link>
+            ) : (
+              <strong aria-current="page">{section?.label ?? 'Atlas'}</strong>
+            )}
+          </nav>
           <div className={styles.headerActions}>
             <Button
               variant="default"

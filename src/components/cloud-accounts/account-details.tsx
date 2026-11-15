@@ -1,0 +1,206 @@
+'use client';
+
+import {
+  Anchor,
+  Badge,
+  Button,
+  Group,
+  Stack,
+  Text,
+  Title,
+} from '@mantine/core';
+import Link from 'next/link';
+import type { CloudAccount } from '@/server/domain/cloud-account-schema';
+import { PageHeader } from '../ui/page-header';
+import ui from '../ui/ui.module.css';
+import styles from './accounts.module.css';
+import { AccountHistory } from './history';
+import { criticalityLabels, lifecycleLabels, providerLabels } from './labels';
+
+const date = (value: string) =>
+  new Intl.DateTimeFormat('ru-RU', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: 'Europe/Moscow',
+  }).format(new Date(value));
+
+export function AccountDetails({ account }: { account: CloudAccount }) {
+  return (
+    <>
+      <PageHeader title={account.name} preserveCase>
+        <Group>
+          <Button
+            component={Link}
+            href={`/infrastructure/${account.slug}/edit`}
+          >
+            Редактировать
+          </Button>
+        </Group>
+      </PageHeader>
+      <div className={styles.stack}>
+        <section className={ui.card}>
+          <Group justify="space-between" mb="md">
+            <Title order={2}>Основная информация</Title>
+            {account.archived_at && <Badge color="gray">В архиве</Badge>}
+          </Group>
+          <dl className={styles.details}>
+            <div>
+              <dt>Площадка</dt>
+              <dd>{providerLabels[account.provider]}</dd>
+            </div>
+            <div>
+              <dt>Состояние</dt>
+              <dd>{lifecycleLabels[account.lifecycle]}</dd>
+            </div>
+            <div>
+              <dt>Slug</dt>
+              <dd>
+                <code>{account.slug}</code>
+              </dd>
+            </div>
+            <div>
+              <dt>Критичность</dt>
+              <dd>
+                {account.criticality
+                  ? criticalityLabels[account.criticality]
+                  : 'Не указана'}
+              </dd>
+            </div>
+          </dl>
+        </section>
+        <section className={ui.card}>
+          <Title order={2} mb="md">
+            Описание
+          </Title>
+          <Text className={styles.description}>
+            {account.description || 'Описание не указано'}
+          </Text>
+        </section>
+        <section className={ui.card}>
+          <Stack gap="md">
+            <Title order={2}>Теги и ссылки</Title>
+            <Title order={3}>Теги</Title>
+            {account.tags.length ? (
+              <Group gap="sm">
+                {account.tags.map((tag) => (
+                  <Badge key={tag} color="gray">
+                    {tag}
+                  </Badge>
+                ))}
+              </Group>
+            ) : (
+              <Text c="dimmed">Теги не указаны</Text>
+            )}
+            <Title order={3}>Ссылки</Title>
+            {account.links.length ? (
+              account.links.map((link, index) => (
+                <Anchor
+                  // biome-ignore lint/suspicious/noArrayIndexKey: у ссылок нет ID, список только для чтения и без состояния
+                  key={index}
+                  href={link.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={styles.name}
+                >
+                  {link.title}
+                </Anchor>
+              ))
+            ) : (
+              <Text c="dimmed">Ссылки не указаны</Text>
+            )}
+          </Stack>
+        </section>
+        <section className={ui.card}>
+          <Title order={2} mb="md">
+            Внешние привязки
+          </Title>
+          {account.external_bindings.length ? (
+            <Stack gap="md">
+              {account.external_bindings.map((binding) => (
+                <div key={binding.id} className={styles.entry}>
+                  <dl className={styles.details}>
+                    <div>
+                      <dt>Система</dt>
+                      <dd>{binding.system}</dd>
+                    </div>
+                    <div>
+                      <dt>Вид</dt>
+                      <dd>{binding.kind || 'Не указан'}</dd>
+                    </div>
+                    <div>
+                      <dt>Scope</dt>
+                      <dd>{binding.scope || 'Не указан'}</dd>
+                    </div>
+                    <div>
+                      <dt>Внешний ID</dt>
+                      <dd>
+                        <code>{binding.external_id}</code>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Ссылка</dt>
+                      <dd>
+                        {binding.url ? (
+                          <Anchor
+                            href={binding.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            {binding.url}
+                          </Anchor>
+                        ) : (
+                          'Не указана'
+                        )}
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+              ))}
+            </Stack>
+          ) : (
+            <Text c="dimmed">Внешние привязки не указаны</Text>
+          )}
+        </section>
+        <section className={ui.card}>
+          <Title order={2} mb="md">
+            Служебные сведения
+          </Title>
+          <dl className={styles.details}>
+            <div>
+              <dt>UUID</dt>
+              <dd>
+                <code>{account.id}</code>
+              </dd>
+            </div>
+            <div>
+              <dt>Версия</dt>
+              <dd>{account.revision}</dd>
+            </div>
+            <div>
+              <dt>Создано (МСК)</dt>
+              <dd>{date(account.created_at)}</dd>
+            </div>
+            <div>
+              <dt>Обновлено (МСК)</dt>
+              <dd>{date(account.updated_at)}</dd>
+            </div>
+            <div>
+              <dt>Архив (МСК)</dt>
+              <dd>
+                {account.archived_at
+                  ? date(account.archived_at)
+                  : 'Не в архиве'}
+              </dd>
+            </div>
+          </dl>
+        </section>
+        <section className={ui.card}>
+          <Title order={2} mb="md">
+            История аккаунта
+          </Title>
+          <AccountHistory id={account.id} revision={account.revision} />
+        </section>
+      </div>
+    </>
+  );
+}

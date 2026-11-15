@@ -143,9 +143,6 @@ export const accountSchema = accountFieldsSchema.extend({
   external_bindings: z.array(bindingSchema.extend({ id: uuidSchema })),
 });
 export const listQuerySchema = z.strictObject({
-  q: z.string().trim().max(200).default(''),
-  provider: z.enum(providers).optional(),
-  archived: z.enum(['active', 'all', 'archived']).default('active'),
   page: z.coerce.number().int().min(1).max(100000).default(1),
   page_size: z.coerce.number().int().min(1).max(100).default(20),
 });

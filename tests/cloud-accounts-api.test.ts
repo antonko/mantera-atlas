@@ -92,6 +92,10 @@ test('REST CRUD, ETag, archive, restore, revert and history reach the same domai
   expect(
     (await archive(req('POST', { expected_revision: 2 }), context)).status,
   ).toBe(200);
+  expect((await (await list(read())).json()).items[0]).toMatchObject({
+    id: account.id,
+    archived_at: expect.any(String),
+  });
   expect(
     (await restore(req('POST', { expected_revision: 3 }), context)).status,
   ).toBe(200);
@@ -162,6 +166,23 @@ test('REST errors redact invalid payloads and reject schema violations consisten
     (await list(read('http://atlas/api/v1/cloud-accounts?page=1&page=2')))
       .status,
   ).toBe(400);
+});
+
+test('REST list rejects removed filters and documents only pagination', async () => {
+  for (const query of ['q=API', 'provider=timeweb', 'archived=all']) {
+    expect(
+      (await list(read(`http://atlas/api/v1/cloud-accounts?${query}`))).status,
+    ).toBe(400);
+  }
+  const document = await openapi().json();
+  expect(
+    document.paths['/cloud-accounts'].get.parameters.map(
+      (parameter: { name: string }) => parameter.name,
+    ),
+  ).toEqual(['page', 'page_size']);
+  expect(Object.keys(document.components.schemas.ListQuery.properties)).toEqual(
+    ['page', 'page_size'],
+  );
 });
 
 test('REST rejects cursors outside PostgreSQL bigint range', async () => {

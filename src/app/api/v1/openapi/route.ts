@@ -117,7 +117,7 @@ export function GET() {
     openapi: '3.1.0',
     info: {
       title: 'Atlas CloudAccount API',
-      version: '1.0.0',
+      version: '2.0.0',
       description:
         'Открытый режим P0. PUT — полная замена полей. expected_revision обязателен в теле либо передаётся через If-Match. Внешние привязки заменяются целиком; kind проверяется по system, scope Kubernetes — кластер/namespace, Argo CD — имя инстанса. URL только http/https без credentials. DELETE не поддерживается.',
     },
@@ -125,7 +125,10 @@ export function GET() {
     paths: {
       '/cloud-accounts': {
         get: {
-          ...operation('Список аккаунтов', 'AccountList'),
+          ...operation(
+            'Все аккаунты, включая архивные; только пагинация',
+            'AccountList',
+          ),
           parameters: queryParameters(listQuerySchema),
         },
         post: operation(

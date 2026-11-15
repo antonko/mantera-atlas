@@ -92,6 +92,11 @@
   font-size: 0.875rem;
   color: var(--atlas-muted);
 }
+.context a {
+  color: var(--atlas-link);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
 .context span {
   margin: 0 0.75rem;
 }

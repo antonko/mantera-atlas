@@ -63,6 +63,7 @@ export function FormDemo() {
   const closeResult = () => {
     setResult(null);
     notifications.show({
+      color: 'green',
       title: 'Демо: проверка пройдена',
       message: 'Объект не сохранён в каталоге.',
       icon: <CheckCircleIcon size={20} aria-hidden="true" />,

@@ -169,7 +169,7 @@ export function AccountEditor({ initial }: { initial: CloudAccount | null }) {
         ?.focus(),
     );
   }
-  function accepted(saved: CloudAccount, message: string) {
+  function accepted(saved: CloudAccount, message: string, showDetails = false) {
     setAccount(saved);
     form.setValues(fields(saved));
     form.resetDirty(fields(saved));
@@ -181,11 +181,16 @@ export function AccountEditor({ initial }: { initial: CloudAccount | null }) {
     if (noticeRef.current) notifications.hide(noticeRef.current);
     if (!confirm)
       noticeRef.current = notifications.show({
+        color: 'green',
         title: message,
         message: `${saved.name} · версия ${saved.revision}`,
       });
-    if (!account || account.slug !== saved.slug)
+    if (showDetails) {
       router.replace(`/infrastructure/${saved.slug}`);
+      router.refresh();
+    } else if (account && account.slug !== saved.slug) {
+      router.replace(`/infrastructure/${saved.slug}/edit`);
+    }
   }
   async function save(values: AccountFields) {
     setBusy(true);
@@ -197,8 +202,9 @@ export function AccountEditor({ initial }: { initial: CloudAccount | null }) {
         comment: comment || null,
         ...(account ? { expected_revision: account.revision } : {}),
       });
-      if (result.ok) accepted(result.value, 'Аккаунт сохранён');
-      else failure(result.error);
+      if (result.ok) {
+        accepted(result.value, 'Аккаунт сохранён', true);
+      } else failure(result.error);
     } catch {
       failure({
         code: 'NETWORK_ERROR',
@@ -293,9 +299,17 @@ export function AccountEditor({ initial }: { initial: CloudAccount | null }) {
         title={account ? 'Облачный аккаунт' : 'Новый аккаунт'}
         description="Аккаунт production-площадки. Пароли, токены и ключи здесь не хранятся."
       >
-        <Button component={Link} href="/infrastructure" variant="default">
-          К списку аккаунтов
-        </Button>
+        <Group>
+          {account && (
+            <Button
+              component={Link}
+              href={`/infrastructure/${account.slug}`}
+              variant="default"
+            >
+              К просмотру
+            </Button>
+          )}
+        </Group>
       </PageHeader>
       {account && (
         <section className={ui.card}>

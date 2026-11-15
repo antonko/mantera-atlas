@@ -132,30 +132,12 @@ export async function getCloudAccountBySlug(pool: Pool, slug: unknown) {
 }
 export async function listCloudAccounts(pool: Pool, input: unknown = {}) {
   const query = listQuerySchema.parse(input);
-  const values: unknown[] = [];
-  const conditions: string[] = [];
-  if (query.q) {
-    values.push(query.q);
-    conditions.push(
-      `(strpos(lower(name), lower($${values.length})) > 0 OR strpos(slug, lower($${values.length})) > 0)`,
-    );
-  }
-  if (query.provider) {
-    values.push(query.provider);
-    conditions.push(`provider = $${values.length}`);
-  }
-  if (query.archived !== 'all')
-    conditions.push(
-      `archived_at IS ${query.archived === 'active' ? '' : 'NOT '}NULL`,
-    );
-  const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
   const total = await pool.query(
-    `SELECT count(*)::int AS count FROM cloud_accounts ${where}`,
-    values,
+    'SELECT count(*)::int AS count FROM cloud_accounts',
   );
   const rows = await pool.query(
-    `SELECT id FROM cloud_accounts ${where} ORDER BY name, id LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
-    [...values, query.page_size, (query.page - 1) * query.page_size],
+    'SELECT id FROM cloud_accounts ORDER BY name, id LIMIT $1 OFFSET $2',
+    [query.page_size, (query.page - 1) * query.page_size],
   );
   const items: CloudAccount[] = [];
   for (const row of rows.rows) items.push(await readAccount(pool, row.id));

@@ -1,78 +1,49 @@
 'use client';
-import {
-  Badge,
-  Button,
-  Group,
-  Pagination,
-  Select,
-  Text,
-  TextInput,
-} from '@mantine/core';
+import { Badge, Button, Group, Pagination, Text } from '@mantine/core';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { z } from 'zod';
-import type {
-  accountListSchema,
-  listQuerySchema,
-} from '@/server/domain/cloud-account-schema';
+import type { accountListSchema } from '@/server/domain/cloud-account-schema';
 import { ContentState } from '../ui/content-state';
 import styles from './accounts.module.css';
-import { lifecycleLabels, options, providerLabels } from './labels';
+import { lifecycleLabels, providerLabels } from './labels';
 export function AccountList({
   data,
-  query,
 }: {
   data: z.infer<typeof accountListSchema>;
-  query: z.infer<typeof listQuerySchema>;
 }) {
   const router = useRouter();
   return (
     <div className={styles.stack}>
-      <form action="/infrastructure" method="get" className={styles.filters}>
-        <TextInput
-          name="q"
-          label="Поиск по названию или slug"
-          defaultValue={query.q}
-          maxLength={200}
-        />
-        <Select
-          name="provider"
-          label="Площадка"
-          defaultValue={query.provider ?? ''}
-          data={[
-            { value: '', label: 'Все площадки' },
-            ...options(providerLabels),
-          ]}
-          allowDeselect={false}
-        />
-        <Select
-          name="archived"
-          label="Архив"
-          defaultValue={query.archived}
-          data={[
-            { value: 'active', label: 'Без архива' },
-            { value: 'all', label: 'Все аккаунты' },
-            { value: 'archived', label: 'Только архив' },
-          ]}
-          allowDeselect={false}
-        />
-        <Button variant="default" type="submit">
-          Применить
-        </Button>
-      </form>
       <Text size="sm" c="dimmed">
-        Найдено: {data.total}
+        Всего: {data.total}
       </Text>
       {data.items.length === 0 ? (
-        <ContentState
-          kind="empty"
-          title={
-            data.total
-              ? 'На этой странице нет аккаунтов'
-              : 'Аккаунты не найдены'
-          }
-          description="Создайте аккаунт или измените фильтры."
-        />
+        <>
+          <ContentState
+            kind="empty"
+            title={
+              data.total
+                ? 'На этой странице нет аккаунтов'
+                : 'Аккаунты не найдены'
+            }
+            description={
+              data.total
+                ? 'Вернитесь к первой странице списка.'
+                : 'Создайте аккаунт, чтобы наполнить каталог.'
+            }
+          />
+          {data.total > 0 && (
+            <Button
+              component={Link}
+              href="/infrastructure"
+              variant="default"
+              style={{ alignSelf: 'center' }}
+            >
+              К первой странице
+            </Button>
+          )}
+        </>
       ) : (
         <div className={styles.list}>
           {data.items.map((account) => (
@@ -104,7 +75,8 @@ export function AccountList({
           value={data.page}
           total={Math.ceil(data.total / data.page_size)}
           onChange={(page) => {
-            const params = new URLSearchParams(window.location.search);
+            const params = new URLSearchParams();
+            params.set('page_size', String(data.page_size));
             params.set('page', String(page));
             router.push(`/infrastructure?${params}`);
           }}

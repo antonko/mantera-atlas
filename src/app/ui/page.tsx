@@ -48,7 +48,7 @@ export default function Foundation() {
           </Text>
           <Group mt="md">
             <Badge color="gray">Нейтральное состояние</Badge>
-            <Badge color="red">Демонстрация</Badge>
+            <Badge color="yellow">Демонстрация</Badge>
           </Group>
         </section>
       </div>

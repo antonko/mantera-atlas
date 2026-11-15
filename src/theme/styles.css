@@ -27,6 +27,12 @@
   --input-height: 2.5rem;
   font-size: 0.875rem;
 }
+.mantine-Anchor-root {
+  color: var(--atlas-link);
+}
+.mantine-Input-input:not([data-error]):focus-within {
+  --input-bd: var(--atlas-focus);
+}
 .mantine-Input-input[data-error] {
   --input-bd: var(--atlas-error);
 }
@@ -74,7 +80,7 @@
   background: var(--atlas-well);
   color: var(--atlas-text);
 }
-.mantine-Badge-root[data-variant="light"][data-color="red"] {
+.mantine-Badge-root[data-variant="light"][data-color="yellow"] {
   background: var(--atlas-accent-soft);
   color: var(--atlas-link);
 }

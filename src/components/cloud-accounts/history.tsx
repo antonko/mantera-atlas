@@ -138,7 +138,7 @@ export function AccountHistory({
 }: {
   id: string;
   revision: number;
-  onRevert: (revision: number) => void;
+  onRevert?: (revision: number) => void;
 }) {
   const [items, setItems] = useState<AuditEvent[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
