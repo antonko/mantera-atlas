@@ -83,7 +83,7 @@
   background: var(--atlas-well);
   color: var(--atlas-text);
 }
-.mantine-Badge-root[data-variant="light"][data-color="yellow"] {
+.mantine-Badge-root[data-variant="light"][data-color="teal"] {
   background: var(--atlas-accent-soft);
   color: var(--atlas-link);
 }
