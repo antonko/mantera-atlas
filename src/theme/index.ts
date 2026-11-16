@@ -80,20 +80,20 @@ export const theme = createTheme({
     xl: '1.5rem',
   },
   components: {
-    Button: Button.extend({ defaultProps: { size: 'md', radius: 'xl' } }),
+    Button: Button.extend({ defaultProps: { size: 'md', radius: 'sm' } }),
     ActionIcon: ActionIcon.extend({
-      defaultProps: { size: 'lg', radius: 'xl' },
+      defaultProps: { size: 'lg', radius: 'sm' },
     }),
     Input: Input.extend({ defaultProps: { size: 'md' } }),
     Badge: Badge.extend({
       defaultProps: { size: 'lg', radius: 'sm', variant: 'light' },
     }),
-    Paper: Paper.extend({ defaultProps: { radius: 'xl', p: 'lg' } }),
-    Card: Card.extend({ defaultProps: { radius: 'xl', padding: 'lg' } }),
+    Paper: Paper.extend({ defaultProps: { radius: 'lg', p: 'lg' } }),
+    Card: Card.extend({ defaultProps: { radius: 'lg', padding: 'lg' } }),
     Modal: Modal.extend({
       defaultProps: {
         centered: true,
-        radius: 'xl',
+        radius: 'lg',
         closeButtonProps: { 'aria-label': 'Закрыть диалог' },
       },
     }),

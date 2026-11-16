@@ -44,7 +44,7 @@ export default function Foundation() {
             ))}
           </div>
           <Text c="dimmed" size="sm">
-            Halvar · карточки 24px · поля 40px · иконки Phosphor
+            Halvar · карточки 12px · поля 40px · иконки Phosphor
           </Text>
           <Group mt="md">
             <Badge color="gray">Нейтральное состояние</Badge>

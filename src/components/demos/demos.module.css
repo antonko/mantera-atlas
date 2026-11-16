@@ -7,7 +7,7 @@
 .formCard {
   background: var(--atlas-surface);
   border: 1px solid var(--atlas-divider);
-  border-radius: 1.5rem;
+  border-radius: var(--mantine-radius-lg);
   padding: 1.5rem;
   min-width: 0;
 }
@@ -58,7 +58,7 @@
 .diagramCard {
   background: var(--atlas-surface);
   border: 1px solid var(--atlas-divider);
-  border-radius: 1.5rem;
+  border-radius: var(--mantine-radius-lg);
   overflow: hidden;
   min-width: 0;
 }
