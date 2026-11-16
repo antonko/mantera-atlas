@@ -2,7 +2,6 @@ import { Button } from '@mantine/core';
 import { AccountList } from '@/components/cloud-accounts/account-list';
 import { LoadError } from '@/components/cloud-accounts/load-error';
 import { PageHeader } from '@/components/ui/page-header';
-import styles from '@/components/ui/ui.module.css';
 import { getDatabasePool } from '@/server/db/client';
 import { listQuerySchema } from '@/server/domain/cloud-account-schema';
 import { listCloudAccounts } from '@/server/domain/cloud-accounts';
@@ -29,7 +28,7 @@ export default async function Infrastructure({
           Создать аккаунт
         </Button>
       </PageHeader>
-      <section className={styles.card}>{content}</section>
+      <section>{content}</section>
     </>
   );
 }

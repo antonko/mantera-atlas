@@ -62,6 +62,12 @@ export function AccountList({
               </Group>
               <strong>{account.name}</strong>
               <code>{account.slug}</code>
+              <Text size="sm">
+                ID / логин: {account.account_identifier || 'Не указан'}
+              </Text>
+              <Text size="sm">
+                Юрлицо-плательщик: {account.billing_entity || 'Не указано'}
+              </Text>
               <Text size="sm" c="dimmed">
                 {account.description || 'Без описания'}
               </Text>

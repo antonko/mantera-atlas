@@ -48,6 +48,8 @@ function fields(account: CloudAccount | null): AccountFields {
         slug: account.slug,
         description: account.description,
         provider: account.provider,
+        account_identifier: account.account_identifier,
+        billing_entity: account.billing_entity,
         lifecycle: account.lifecycle,
         criticality: account.criticality,
         tags: account.tags,
@@ -61,6 +63,8 @@ function fields(account: CloudAccount | null): AccountFields {
         slug: undefined,
         description: null,
         provider: 'yandex-cloud',
+        account_identifier: null,
+        billing_entity: null,
         lifecycle: 'active',
         criticality: null,
         tags: [],
@@ -364,6 +368,30 @@ export function AccountEditor({ initial }: { initial: CloudAccount | null }) {
                   {...form.getInputProps('provider')}
                 />
                 <TextInput
+                  label="ID облака / аккаунта или логин"
+                  maxLength={500}
+                  value={form.values.account_identifier ?? ''}
+                  onChange={(event) =>
+                    form.setFieldValue(
+                      'account_identifier',
+                      event.currentTarget.value || null,
+                    )
+                  }
+                  error={form.errors.account_identifier}
+                />
+                <TextInput
+                  label="Юрлицо-плательщик"
+                  maxLength={500}
+                  value={form.values.billing_entity ?? ''}
+                  onChange={(event) =>
+                    form.setFieldValue(
+                      'billing_entity',
+                      event.currentTarget.value || null,
+                    )
+                  }
+                  error={form.errors.billing_entity}
+                />
+                <TextInput
                   label="Slug"
                   description={
                     account
@@ -395,9 +423,15 @@ export function AccountEditor({ initial }: { initial: CloudAccount | null }) {
                 />
                 <TagsInput
                   label="Теги"
-                  description="До 20, латиница, цифры и дефис. Enter добавляет тег."
+                  description="До 20, латиница, цифры и дефис. Пробелы по краям убираются. Enter добавляет тег."
                   maxTags={20}
                   {...form.getInputProps('tags')}
+                  error={
+                    form.errors.tags ??
+                    Object.entries(form.errors).find(([path]) =>
+                      path.startsWith('tags.'),
+                    )?.[1]
+                  }
                 />
               </div>
               <Textarea

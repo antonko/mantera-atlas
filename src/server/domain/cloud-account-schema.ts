@@ -107,10 +107,12 @@ export const accountFieldsSchema = z.strictObject({
   slug: slugSchema.optional(),
   description: nullableText(20000).default(null),
   provider: z.enum(providers),
+  account_identifier: nullableText(500).default(null),
+  billing_entity: nullableText(500).default(null),
   lifecycle: z.enum(lifecycles).default('active'),
   criticality: z.enum(criticalities).nullable().default(null),
   tags: z
-    .array(slugSchema)
+    .array(z.string().trim().pipe(slugSchema))
     .max(20)
     .refine(
       (tags) => new Set(tags).size === tags.length,

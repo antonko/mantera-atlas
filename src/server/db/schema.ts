@@ -42,6 +42,8 @@ const objectColumns = {
 export const cloudAccounts = pgTable('cloud_accounts', {
   ...objectColumns,
   provider: text({ enum: providers }).notNull(),
+  account_identifier: text(),
+  billing_entity: text(),
 });
 export const externalBindings = pgTable(
   'external_bindings',
@@ -97,8 +99,12 @@ export const auditEvents = pgTable(
   ],
 );
 
-const { provider: _provider, ...catalogColumns } =
-  getTableColumns(cloudAccounts);
+const {
+  provider: _provider,
+  account_identifier: _accountIdentifier,
+  billing_entity: _billingEntity,
+  ...catalogColumns
+} = getTableColumns(cloudAccounts);
 export const catalogObjects = pgView('catalog_objects').as((qb) =>
   qb
     .select({

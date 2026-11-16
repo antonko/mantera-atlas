@@ -22,6 +22,13 @@
       "when": 1794769657364,
       "tag": "0002_nice_proemial_gods",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1794847737203,
+      "tag": "0003_new_elektra",
+      "breakpoints": true
     }
   ]
 }

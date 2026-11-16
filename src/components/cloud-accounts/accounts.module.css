@@ -43,6 +43,7 @@
   border: 1px solid var(--atlas-divider);
   border-radius: 0.75rem;
   padding: 1.25rem;
+  background: var(--atlas-surface);
   color: var(--atlas-text);
   text-decoration: none;
   min-width: 0;
@@ -55,7 +56,8 @@
   font-weight: 500;
   overflow-wrap: anywhere;
 }
-.item code {
+.item code,
+.item p {
   overflow-wrap: anywhere;
 }
 .savebar {

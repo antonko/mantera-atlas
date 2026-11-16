@@ -45,6 +45,16 @@ export function AccountDetails({ account }: { account: CloudAccount }) {
           </Group>
           <dl className={styles.details}>
             <div>
+              <dt>ID облака / аккаунта или логин</dt>
+              <dd>
+                <code>{account.account_identifier || 'Не указан'}</code>
+              </dd>
+            </div>
+            <div>
+              <dt>Юрлицо-плательщик</dt>
+              <dd>{account.billing_entity || 'Не указано'}</dd>
+            </div>
+            <div>
               <dt>Площадка</dt>
               <dd>{providerLabels[account.provider]}</dd>
             </div>

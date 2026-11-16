@@ -1,6 +1,6 @@
 # Метамодель Atlas P0
 
-**Версия:** 0.23 · **Дата:** 15 ноября 2026 года · соответствует [ТЗ](Atlas_Development_DevOps_Spec_v02.md) v0.23
+**Версия:** 0.24 · **Дата:** 16 ноября 2026 года · соответствует [ТЗ](Atlas_Development_DevOps_Spec_v02.md) v0.24
 
 Проектная детализация полей, связей и хранения по ТЗ, разделы 3–6 и 9. Требования остаются
 в ТЗ; здесь — их раскладка в таблицы и ограничения.
@@ -68,7 +68,7 @@
 | `description` | text | нет | Markdown; пустое попадает в обзор качества |
 | `lifecycle` | enum | да | `planned`, `active` (по умолчанию), `deprecated`; выведенный из работы объект архивируется |
 | `criticality` | enum | нет | `low`, `medium`, `high`, `critical` |
-| `tags` | text[] | да | По умолчанию `{}`; slug-формат, без дублей, до 20 |
+| `tags` | text[] | да | По умолчанию `{}`; slug-формат, пробелы по краям убираются до проверки, без дублей после нормализации, до 20 |
 | `links` | jsonb | да | `[{ title, url }]`, по умолчанию `[]`; документация, дашборды, staging-адреса, Swagger, pipeline. Связей и объектов не создаёт. Production-объекты внешних систем — в `external_bindings` |
 | `revision` | int | да | С 1; optimistic locking, ETag = ревизия |
 | `created_at`, `updated_at` | timestamptz | да | `updated_at` — для «давно не обновлявшихся» |
@@ -99,7 +99,9 @@
 | `data_resources` (`DataResource`) | `kind` | enum | да | Движок: `postgres`, `mysql`, `clickhouse`, `mongodb`, `redis`, `kafka`, `rabbitmq`, `s3`, `opensearch`, `other`; вложенных объектов не порождает |
 | | `stack` | jsonb | да | Версия движка и расширения: `postgres 16.4`, `postgis 3.4` |
 | | `cloud_scope` | text | нет | Как у `hosts` |
-| `cloud_accounts` (`CloudAccount`) | `provider` | enum | да | `yandex-cloud`, `selectel`, `timeweb`, `other` — собственная серверная, colocation и иные площадки; внешний ID аккаунта — в `external_bindings` |
+| `cloud_accounts` (`CloudAccount`) | `provider` | enum | да | `yandex-cloud`, `selectel`, `timeweb`, `other` — собственная серверная, colocation и иные площадки |
+| | `account_identifier` | text | нет | ID облака / аккаунта или логин; до 500 символов, без уникальности и автоматического создания ExternalBinding |
+| | `billing_entity` | text | нет | Юрлицо-плательщик, свободный текст до 500 символов; отдельной сущности не создаёт |
 | `teams` (`Team`) | `contact` | text | нет | Канал или адрес команды; состав и роли не моделируются |
 | `external_dependencies` (`ExternalDependency`) | — | | | Только общие колонки и ссылки; внутреннее устройство не моделируется |
 

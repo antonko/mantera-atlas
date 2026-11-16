@@ -19,6 +19,8 @@ const editable = (account: Awaited<ReturnType<typeof createCloudAccount>>) => ({
   name: account.name,
   slug: account.slug,
   provider: account.provider,
+  account_identifier: account.account_identifier,
+  billing_entity: account.billing_entity,
   description: account.description,
   lifecycle: account.lifecycle,
   criticality: account.criticality,
@@ -44,6 +46,8 @@ test('CRUD keeps UUID, slug, all fields, binding identity and account isolation'
     pool,
     {
       ...base,
+      account_identifier: 'cloud-shop',
+      billing_entity: 'ООО «Мантера»',
       tags: ['production'],
       links: [{ title: 'Консоль', url: 'https://console.yandex.cloud' }],
       external_bindings: [
@@ -65,9 +69,19 @@ test('CRUD keeps UUID, slug, all fields, binding identity and account isolation'
       name: 'Новое название',
       description: 'Описание',
       criticality: 'high',
+      account_identifier: 'shop@example.com',
+      billing_entity: 'ООО «Новый плательщик»',
     },
     { origin: 'web' },
   );
+  expect(await getCloudAccount(pool, first.id)).toMatchObject({
+    account_identifier: 'shop@example.com',
+    billing_entity: 'ООО «Новый плательщик»',
+  });
+  expect(second).toMatchObject({
+    account_identifier: null,
+    billing_entity: null,
+  });
   expect(changed.id).toBe(first.id);
   expect(changed.slug).toBe('yc-shop');
   expect(changed.external_bindings).toEqual(first.external_bindings);
@@ -96,6 +110,8 @@ test('CRUD keeps UUID, slug, all fields, binding identity and account isolation'
         'name',
         'description',
         'criticality',
+        'account_identifier',
+        'billing_entity',
       ]),
     },
   );
@@ -104,6 +120,8 @@ test('CRUD keeps UUID, slug, all fields, binding identity and account isolation'
 test('strict validation rejects invalid provider, secrets in URLs, duplicate tags, unknown keys and invalid bindings without writes', async () => {
   for (const invalid of [
     { provider: 'aws' },
+    { account_identifier: 'x'.repeat(501) },
+    { billing_entity: 123 },
     {
       external_bindings: [
         { system: 'yandex-cloud', external_id: 'x', scope: '   ' },
@@ -395,4 +413,91 @@ test('account list rejects removed search and filter parameters', async () => {
   ]) {
     await expect(listCloudAccounts(pool, input)).rejects.toThrow();
   }
+});
+
+test('account details clear and revert to snapshots created before the new fields', async () => {
+  const account = await createCloudAccount(pool, base, context);
+  // Снимок прежнего формата: новые поля отсутствуют до миграции.
+  await pool.query(
+    "UPDATE audit_events SET after = after - 'account_identifier' - 'billing_entity' WHERE object_id=$1",
+    [account.id],
+  );
+  const changed = await updateCloudAccount(
+    pool,
+    account.id,
+    {
+      ...editable(account),
+      account_identifier: '  cloud-123  ',
+      billing_entity: '  ООО «Плательщик»  ',
+    },
+    context,
+  );
+  expect(changed).toMatchObject({
+    account_identifier: 'cloud-123',
+    billing_entity: 'ООО «Плательщик»',
+  });
+  const cleared = await updateCloudAccount(
+    pool,
+    account.id,
+    { ...editable(changed), account_identifier: null, billing_entity: null },
+    context,
+  );
+  expect(cleared).toMatchObject({
+    account_identifier: null,
+    billing_entity: null,
+  });
+  const restored = await operateCloudAccount(
+    pool,
+    account.id,
+    'revert',
+    { expected_revision: cleared.revision, target_revision: changed.revision },
+    context,
+  );
+  expect(restored).toMatchObject({
+    account_identifier: changed.account_identifier,
+    billing_entity: changed.billing_entity,
+  });
+  const reverted = await operateCloudAccount(
+    pool,
+    account.id,
+    'revert',
+    { expected_revision: restored.revision, target_revision: 1 },
+    context,
+  );
+  expect(reverted).toMatchObject({
+    account_identifier: null,
+    billing_entity: null,
+  });
+  expect((await getCloudAccountHistory(pool, account.id)).items).toHaveLength(
+    5,
+  );
+});
+
+test('tags trim edge whitespace and reject invalid values and normalized duplicates', async () => {
+  const account = await createCloudAccount(
+    pool,
+    { ...base, tags: [' production ', '\tplatform\n'] },
+    context,
+  );
+  expect(account.tags).toEqual(['production', 'platform']);
+  const changed = await updateCloudAccount(
+    pool,
+    account.id,
+    { ...editable(account), tags: [' new-tag '] },
+    context,
+  );
+  expect((await getCloudAccount(pool, account.id)).tags).toEqual(['new-tag']);
+  for (const tags of [['bad tag'], [' '], ['same', ' same ']]) {
+    await expect(
+      updateCloudAccount(
+        pool,
+        account.id,
+        { ...editable(changed), tags },
+        context,
+      ),
+    ).rejects.toThrow();
+  }
+  expect((await getCloudAccountHistory(pool, account.id)).items).toHaveLength(
+    2,
+  );
 });

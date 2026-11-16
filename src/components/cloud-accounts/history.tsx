@@ -15,6 +15,8 @@ export const fieldLabels: Record<string, string> = {
   slug: 'Slug',
   description: 'Описание',
   provider: 'Площадка',
+  account_identifier: 'ID облака / аккаунта или логин',
+  billing_entity: 'Юрлицо-плательщик',
   lifecycle: 'Состояние',
   criticality: 'Критичность',
   tags: 'Теги',

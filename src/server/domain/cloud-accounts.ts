@@ -319,15 +319,17 @@ async function writeAccount(
       JSON.stringify(fields.links),
       fields.provider,
       archivedAt,
+      fields.account_identifier,
+      fields.billing_entity,
     ];
     if (!before)
       await client.query(
-        'INSERT INTO cloud_accounts (slug,name,description,lifecycle,criticality,tags,links,provider,archived_at,id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+        'INSERT INTO cloud_accounts (slug,name,description,lifecycle,criticality,tags,links,provider,archived_at,account_identifier,billing_entity,id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
         [...parameters, objectId],
       );
     else
       await client.query(
-        'UPDATE cloud_accounts SET slug=$1,name=$2,description=$3,lifecycle=$4,criticality=$5,tags=$6,links=$7,provider=$8,archived_at=$9,revision=revision+1,updated_at=clock_timestamp() WHERE id=$10',
+        'UPDATE cloud_accounts SET slug=$1,name=$2,description=$3,lifecycle=$4,criticality=$5,tags=$6,links=$7,provider=$8,archived_at=$9,account_identifier=$10,billing_entity=$11,revision=revision+1,updated_at=clock_timestamp() WHERE id=$12',
         [...parameters, objectId],
       );
     await client.query(
