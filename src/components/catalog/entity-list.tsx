@@ -29,7 +29,7 @@ import { ContentState } from '@/components/ui/content-state';
 import type { ListSummary, RelationOptions } from '@/server/domain/catalog';
 import { type Entity, entityPaths } from '@/server/domain/catalog-schema';
 import styles from './catalog.module.css';
-import { ListRelations, ListResponsibility, ListStatus } from './list-context';
+import { ListRelations, ListStatus } from './list-context';
 export function EntityList({
   type,
   data,
@@ -94,7 +94,6 @@ export function EntityList({
     'lifecycle',
     'criticality',
     'owner_team_id',
-    'operator_team_id',
   ].filter((key) => filters[key] && filters[key] !== 'all').length;
   const canReset =
     filtered ||
@@ -248,14 +247,10 @@ export function EntityList({
                 value={filters.criticality || null}
                 onChange={(value) => change('criticality', value)}
               />
-              {(['owner_team_id', 'operator_team_id'] as const).map((key) => (
+              {(['owner_team_id'] as const).map((key) => (
                 <Select
                   key={key}
-                  label={
-                    key === 'owner_team_id'
-                      ? 'Собственный владелец'
-                      : 'Собственный эксплуатант'
-                  }
+                  label="Собственный владелец"
                   searchable
                   clearable
                   clearButtonProps={{ 'aria-label': 'Очистить фильтр' }}
@@ -303,7 +298,6 @@ export function EntityList({
                   <>
                     <Table.Th>Сервер</Table.Th>
                     <Table.Th>Размещение</Table.Th>
-                    <Table.Th>Ответственные</Table.Th>
                     <Table.Th>Состояние</Table.Th>
                   </>
                 )}
@@ -319,7 +313,7 @@ export function EntityList({
                     <Text size="sm" c="dimmed">
                       {highlight(item.slug)}
                     </Text>
-                    {item.description && (
+                    {type === 'Team' && item.description && (
                       <Text
                         size="sm"
                         c="dimmed"
@@ -407,11 +401,6 @@ export function EntityList({
                             count={summaries[item.id].relations}
                           />
                         </div>
-                      </Table.Td>
-                      <Table.Td>
-                        <ListResponsibility
-                          value={summaries[item.id].responsibility}
-                        />
                       </Table.Td>
                       <Table.Td>
                         <ListStatus

@@ -16,13 +16,11 @@ export function ListResponsibility({
 }) {
   return (
     <Stack gap={4} className={styles.responsibility}>
-      {(['owner', 'operator'] as const).map((role) => (
+      {(['owner'] as const).map((role) => (
         <div key={role} className={styles.metaLine}>
           <UsersIcon size={16} aria-hidden="true" />
           <span>
-            <span className={styles.muted}>
-              {role === 'owner' ? 'Владелец' : 'Эксплуатант'}:{' '}
-            </span>
+            <span className={styles.muted}>Владелец: </span>
             {value[role] ? (
               <Link href={`/teams/${value[role].slug}`}>
                 {value[role].name}

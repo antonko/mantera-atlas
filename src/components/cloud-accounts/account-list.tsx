@@ -13,7 +13,6 @@ import type { ListSummary } from '@/server/domain/catalog';
 import type { accountListSchema } from '@/server/domain/cloud-account-schema';
 import { ContentState } from '../ui/content-state';
 import styles from './accounts.module.css';
-import { providerLabels } from './labels';
 export function AccountList({
   data,
   summaries,
@@ -62,7 +61,7 @@ export function AccountList({
                   color="gray"
                   leftSection={<CloudIcon size={16} aria-hidden="true" />}
                 >
-                  {providerLabels[account.provider]}
+                  {account.provider}
                 </Badge>
                 <ListStatus
                   lifecycle={account.lifecycle}

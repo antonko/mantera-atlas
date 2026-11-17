@@ -263,10 +263,10 @@ test('combined filters are applied before pagination; literals, contact, hostnam
 
 test('relations, inherited responsibility, related audit, archive restrictions, revert and FK integrity', async () => {
   let team = await createEntity(pool, 'Team', { name: 'Owner' }, context);
-  const operator = await createEntity(
+  const secondOwner = await createEntity(
     pool,
     'Team',
-    { name: 'Operator' },
+    { name: 'Second owner' },
     context,
   );
   const account = await createEntity(
@@ -276,7 +276,6 @@ test('relations, inherited responsibility, related audit, archive restrictions, 
       name: 'Cloud',
       provider: 'other',
       owner_team_id: team.id,
-      operator_team_id: operator.id,
     },
     context,
   );
@@ -290,21 +289,19 @@ test('relations, inherited responsibility, related audit, archive restrictions, 
     (await getRelations(pool, 'Host', host.id)).responsibility,
   ).toMatchObject({
     owner: { id: team.id },
-    operator: { id: operator.id },
     inherited_from: { id: account.id },
   });
   host = await updateEntity(
     pool,
     'Host',
     host.id,
-    { ...editable('Host', host), owner_team_id: operator.id },
+    { ...editable('Host', host), owner_team_id: secondOwner.id },
     context,
   );
   expect(
     (await getRelations(pool, 'Host', host.id)).responsibility,
   ).toMatchObject({
-    owner: { id: operator.id },
-    operator: { id: operator.id },
+    owner: { id: secondOwner.id },
     inherited_from: null,
   });
   host = await updateEntity(
@@ -600,10 +597,10 @@ test('all models reject retired tags and tag filters', async () => {
 
 test('list summaries match detail relations, inheritance, archives and page boundaries', async () => {
   const owner = await createEntity(pool, 'Team', { name: 'Владелец' }, context);
-  const operator = await createEntity(
+  const secondOwner = await createEntity(
     pool,
     'Team',
-    { name: 'Эксплуатант' },
+    { name: 'Другой владелец' },
     context,
   );
   const empty = await createEntity(
@@ -619,7 +616,6 @@ test('list summaries match detail relations, inheritance, archives and page boun
       name: 'Облако',
       provider: 'yandex-cloud',
       owner_team_id: owner.id,
-      operator_team_id: operator.id,
     },
     context,
   );
@@ -627,8 +623,8 @@ test('list summaries match detail relations, inheritance, archives and page boun
   for (const [index, fields] of [
     {},
     { owner_team_id: owner.id },
-    { operator_team_id: operator.id },
-    { owner_team_id: owner.id, operator_team_id: owner.id },
+    { owner_team_id: secondOwner.id },
+    { cloud_account_id: null },
   ].entries()) {
     hosts.push(
       await createEntity(
@@ -668,7 +664,7 @@ test('list summaries match detail relations, inheritance, archives and page boun
   for (const [type, items] of [
     ['Host', [...hosts, unassigned]],
     ['CloudAccount', [account]],
-    ['Team', [owner, operator, empty]],
+    ['Team', [owner, secondOwner, empty]],
   ] as const) {
     const summaries = await getListSummaries(pool, type, [...items]);
     expect(Object.keys(summaries)).toEqual(items.map((item) => item.id));
@@ -679,7 +675,7 @@ test('list summaries match detail relations, inheritance, archives and page boun
       );
       expect(summaries[item.id].responsibility).toEqual(detail.responsibility);
     }
-    if (type === 'CloudAccount') expect(summaries[account.id].hosts).toBe(4);
+    if (type === 'CloudAccount') expect(summaries[account.id].hosts).toBe(3);
     if (type === 'Team') expect(summaries[empty.id].relations).toBe(0);
   }
   const page = await getListSummaries(pool, 'Host', [hosts[0]]);

@@ -206,7 +206,7 @@ test('MCP rejects invalid input, duplicate slug and a legacy api read still work
     expect((await call('list_cloud_accounts', args)).ok).toBe(false);
   }
   for (const args of [
-    { name: 'Bad', provider: 'aws' },
+    { name: 'Bad', provider: '   ' },
     { name: 'Bad', provider: 'other', actor_kind: 'system' },
     {
       name: 'Bad',

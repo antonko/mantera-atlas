@@ -47,23 +47,17 @@ import {
 import { PageHeader } from '../ui/page-header';
 import ui from '../ui/ui.module.css';
 import styles from './accounts.module.css';
-import { AccountHistory, SnapshotDiff } from './history';
-import {
-  criticalityLabels,
-  lifecycleLabels,
-  options,
-  providerLabels,
-} from './labels';
+import { SnapshotDiff } from './history';
+import { criticalityLabels, lifecycleLabels, options } from './labels';
 
 const editorSchema = accountFieldsSchema
   .extend(hostFieldsSchema.shape)
   .extend(teamFieldsSchema.pick({ contact: true }).shape);
 type EditorFields = z.infer<typeof editorSchema>;
 function fields(account: Entity | null): EditorFields {
-  const withoutName = editorSchema.omit({ name: true });
+  const withoutName = editorSchema.omit({ name: true, provider: true });
   return {
     ...withoutName.parse({
-      provider: 'yandex-cloud',
       ...Object.fromEntries(
         Object.entries(account ?? {}).filter(
           ([key]) => key in withoutName.shape,
@@ -74,6 +68,7 @@ function fields(account: Entity | null): EditorFields {
         [],
     }),
     name: account?.name ?? '',
+    provider: account && 'provider' in account ? account.provider : '',
   };
 }
 
@@ -105,8 +100,7 @@ export function AccountEditor({
   const noticeRef = useRef<string | null>(null);
   const [comment, setComment] = useState('');
   const [confirm, setConfirm] = useState<{
-    action: 'archive' | 'restore' | 'revert' | 'discard' | 'reload' | 'leave';
-    target?: number;
+    action: 'archive' | 'restore' | 'discard' | 'reload' | 'leave';
     href?: string;
     navigationKey?: string;
   } | null>(null);
@@ -310,9 +304,6 @@ export function AccountEditor({
       const result = await entityOperation(type, account.id, confirm.action, {
         expected_revision: account.revision,
         comment: comment || null,
-        ...(confirm.action === 'revert'
-          ? { target_revision: confirm.target }
-          : {}),
       });
       if (result.ok) {
         accepted(result.value, 'Изменение сохранено');
@@ -417,11 +408,10 @@ export function AccountEditor({
                   />
                   {type === 'CloudAccount' && (
                     <>
-                      <Select
+                      <TextInput
                         label="Площадка"
                         withAsterisk
-                        data={options(providerLabels)}
-                        allowDeselect={false}
+                        maxLength={200}
                         {...form.getInputProps('provider')}
                       />
                       <TextInput
@@ -551,13 +541,11 @@ export function AccountEditor({
                     (
                       [
                         'owner_team_id',
-                        'operator_team_id',
                         ...(type === 'Host' ? ['cloud_account_id'] : []),
                       ] as const
                     ).map((column) => {
                       const key = column as
                         | 'owner_team_id'
-                        | 'operator_team_id'
                         | 'cloud_account_id';
                       return (
                         <Select
@@ -565,9 +553,7 @@ export function AccountEditor({
                           label={
                             key === 'owner_team_id'
                               ? 'Команда-владелец (собственная)'
-                              : key === 'operator_team_id'
-                                ? 'Эксплуатирующая команда (собственная)'
-                                : 'Облачный аккаунт'
+                              : 'Облачный аккаунт'
                           }
                           placeholder="Не указан"
                           searchable
@@ -713,9 +699,9 @@ export function AccountEditor({
                         onClick={() =>
                           form.insertListItem('external_bindings', {
                             system:
-                              type === 'CloudAccount'
-                                ? form.values.provider
-                                : 'other',
+                              systems.find(
+                                (system) => system === form.values.provider,
+                              ) ?? 'other',
                             kind: null,
                             scope: null,
                             external_id: '',
@@ -921,36 +907,23 @@ export function AccountEditor({
           </form>
         </section>
         {account && (
-          <>
-            <section className={ui.card}>
-              <Group justify="space-between">
-                <div>
-                  <Title order={3}>Архив</Title>
-                  <Text size="sm" c="dimmed">
-                    Архивация сохраняет объект, связи, привязки и историю.
-                  </Text>
-                </div>
-                <Button
-                  variant="default"
-                  disabled={busy}
-                  onClick={requestArchive}
-                >
-                  {account.archived_at ? 'Вернуть из архива' : 'Архивировать'}
-                </Button>
-              </Group>
-            </section>
-            <section className={ui.card}>
-              <Title order={3} mb="md">
-                История объекта
-              </Title>
-              <AccountHistory
-                id={account.id}
-                type={type}
-                revision={account.revision}
-                onRevert={(target) => setConfirm({ action: 'revert', target })}
-              />
-            </section>
-          </>
+          <section className={ui.card}>
+            <Group justify="space-between">
+              <div>
+                <Title order={3}>Архив</Title>
+                <Text size="sm" c="dimmed">
+                  Архивация сохраняет объект, связи, привязки и историю.
+                </Text>
+              </div>
+              <Button
+                variant="default"
+                disabled={busy}
+                onClick={requestArchive}
+              >
+                {account.archived_at ? 'Вернуть из архива' : 'Архивировать'}
+              </Button>
+            </Group>
+          </section>
         )}
       </div>
       <Modal
@@ -965,11 +938,9 @@ export function AccountEditor({
               ? 'Отменить несохранённые правки?'
               : confirm?.action === 'reload'
                 ? 'Загрузить актуальную версию?'
-                : confirm?.action === 'revert'
-                  ? `Откатить к версии ${confirm.target}?`
-                  : confirm?.action === 'archive'
-                    ? 'Архивировать объект?'
-                    : 'Вернуть объект из архива?'
+                : confirm?.action === 'archive'
+                  ? 'Архивировать объект?'
+                  : 'Вернуть объект из архива?'
         }
         closeButtonProps={{ 'aria-label': 'Закрыть подтверждение' }}
         closeOnEscape={!busy}
@@ -979,9 +950,7 @@ export function AccountEditor({
           <Text>
             {confirm && ['discard', 'reload', 'leave'].includes(confirm.action)
               ? 'Несохранённые изменения будут потеряны. Можно отменить действие и вернуться к черновику.'
-              : confirm?.action === 'revert'
-                ? 'Поля и внешние привязки будут восстановлены из выбранной версии. История сохранится.'
-                : 'Данные и существующие связи останутся в каталоге и истории.'}
+              : 'Данные и существующие связи останутся в каталоге и истории.'}
           </Text>
           {confirm?.action === 'archive' && currentRelations && (
             <RelationsList data={currentRelations} incomingOnly />

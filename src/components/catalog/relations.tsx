@@ -13,12 +13,10 @@ import { ObjectIcon } from './object-icon';
 const relationLabels: Record<string, string> = {
   hosted_in: 'Размещён в аккаунте',
   owned_by: 'Владелец',
-  operated_by: 'Эксплуатант',
 };
 const incomingLabels: Record<string, string> = {
   hosted_in: 'Размещён в этом аккаунте',
   owned_by: 'Владелец — эта команда',
-  operated_by: 'Эксплуатант — эта команда',
 };
 
 function RelationRow({

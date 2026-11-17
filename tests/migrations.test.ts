@@ -1,5 +1,12 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import {
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
@@ -12,19 +19,98 @@ test('migrations are idempotent and create the cloud account schema', async () =
     await pool.query('DROP SCHEMA IF EXISTS drizzle CASCADE');
     await pool.query('DROP SCHEMA public CASCADE');
     await pool.query('CREATE SCHEMA public');
+    // Проверяем обновление существующей схемы со старой ролью, а не только пустую БД.
+    const baseline = await mkdtemp(join(tmpdir(), 'atlas-baseline-'));
+    try {
+      await mkdir(join(baseline, 'meta'));
+      const journal = JSON.parse(
+        await readFile('src/server/db/migrations/meta/_journal.json', 'utf8'),
+      );
+      journal.entries = journal.entries.slice(0, 1);
+      await writeFile(
+        join(baseline, 'meta/_journal.json'),
+        JSON.stringify(journal),
+      );
+      await copyFile(
+        'src/server/db/migrations/0000_baseline.sql',
+        join(baseline, '0000_baseline.sql'),
+      );
+      await applyMigrations(pool, baseline);
+    } finally {
+      await rm(baseline, { recursive: true, force: true });
+    }
+    const owner = (
+      await pool.query(
+        "INSERT INTO teams (name,slug) VALUES ('Владелец','owner') RETURNING id",
+      )
+    ).rows[0].id;
+    const retired = (
+      await pool.query(
+        "INSERT INTO teams (name,slug) VALUES ('Старая роль','old-role') RETURNING id",
+      )
+    ).rows[0].id;
+    const account = (
+      await pool.query(
+        "INSERT INTO cloud_accounts (name,slug,provider,owner_team_id,operator_team_id,description) VALUES ('Облако','cloud','Новая площадка',$1,$2,'Сохранить описание') RETURNING *",
+        [owner, retired],
+      )
+    ).rows[0];
+    await pool.query(
+      "INSERT INTO hosts (name,slug,cloud_account_id,operator_team_id) VALUES ('Сервер','host',$1,$2)",
+      [account.id, retired],
+    );
+    await pool.query(
+      `INSERT INTO audit_events
+      (transaction_id,object_type,object_id,action,origin,actor_kind,revision,changed_fields,"after",related_object_ids)
+      VALUES (gen_random_uuid(),'CloudAccount',$1,'create','web','anonymous',1,ARRAY['name','owner_team_id','operator_team_id'],$2,$3)`,
+      [
+        account.id,
+        JSON.stringify({ ...account, external_bindings: [] }),
+        [owner, retired],
+      ],
+    );
     await applyMigrations(pool);
     await applyMigrations(pool);
+    const saved = (
+      await pool.query('SELECT * FROM cloud_accounts WHERE id=$1', [account.id])
+    ).rows[0];
+    expect(saved).not.toHaveProperty('operator_team_id');
+    expect(saved).toMatchObject({
+      owner_team_id: owner,
+      provider: 'Новая площадка',
+      description: 'Сохранить описание',
+    });
+    const event = (
+      await pool.query('SELECT * FROM audit_events WHERE object_id=$1', [
+        account.id,
+      ])
+    ).rows[0];
+    expect(event.after).not.toHaveProperty('operator_team_id');
+    expect(event.after.owner_team_id).toBe(owner);
+    expect(event.changed_fields).toEqual(['name', 'owner_team_id']);
+    expect(event.related_object_ids).toEqual([owner]);
+    expect(
+      (
+        await pool.query(
+          "SELECT * FROM graph_edges WHERE relation_type='operated_by'",
+        )
+      ).rows,
+    ).toEqual([]);
+    expect(
+      (await pool.query('SELECT count(*)::int AS count FROM teams')).rows[0]
+        .count,
+    ).toBe(2);
     expect(
       (
         await pool.query(
           'SELECT count(*)::int AS count FROM drizzle.__drizzle_migrations',
         )
       ).rows[0].count,
-    ).toBe(1);
+    ).toBe(2);
     expect(
       (
         await pool.query(
-          "SELECT table_name FROM information_schema.columns WHERE table_schema='public' AND column_name='tags' AND table_name IN ('cloud_accounts','teams','hosts','catalog_objects')",
+          "SELECT table_name FROM information_schema.columns WHERE table_schema='public' AND column_name IN ('tags','operator_team_id') AND table_name IN ('cloud_accounts','teams','hosts','catalog_objects')",
         )
       ).rows,
     ).toEqual([]);

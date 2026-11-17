@@ -3,12 +3,6 @@ import type { Entity } from './catalog-schema';
 
 z.config(z.locales.ru());
 
-export const providers = [
-  'yandex-cloud',
-  'selectel',
-  'timeweb',
-  'other',
-] as const;
 export const lifecycles = ['planned', 'active', 'deprecated'] as const;
 export const criticalities = ['low', 'medium', 'high', 'critical'] as const;
 export const activeOrigins = ['web', 'mcp', 'import'] as const;
@@ -24,7 +18,10 @@ export const systems = [
   'gitlab',
   'argocd',
   'kubernetes',
-  ...providers,
+  'yandex-cloud',
+  'selectel',
+  'timeweb',
+  'other',
 ] as const;
 export const bindingKinds = [
   'project',
@@ -107,9 +104,8 @@ export const accountFieldsSchema = z.strictObject({
   name: z.string().trim().min(1, 'Укажите название').max(200),
   slug: slugSchema.optional(),
   description: nullableText(20000).default(null),
-  provider: z.enum(providers),
+  provider: z.string().trim().min(1, 'Укажите площадку').max(200),
   owner_team_id: uuidSchema.nullable().default(null),
-  operator_team_id: uuidSchema.nullable().default(null),
   account_identifier: nullableText(500).default(null),
   billing_entity: nullableText(500).default(null),
   lifecycle: z.enum(lifecycles).default('active'),

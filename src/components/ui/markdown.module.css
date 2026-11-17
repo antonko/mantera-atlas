@@ -1,0 +1,109 @@
+.markdown {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
+.markdown > :first-child {
+  margin-top: 0;
+}
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown :is(h1, h2, h3, h4, h5, h6) {
+  line-height: 1.2;
+  font-weight: 500;
+  margin-block: 1.5em 0.5em;
+  text-transform: none;
+}
+
+.markdown h1 {
+  font-size: 1.75rem;
+}
+.markdown h2 {
+  font-size: 1.5rem;
+}
+.markdown h3 {
+  font-size: 1.25rem;
+}
+.markdown :is(h4, h5, h6) {
+  font-size: 1rem;
+}
+.markdown :is(ul, ol) {
+  padding-inline-start: 1.5rem;
+}
+.markdown li + li {
+  margin-top: 0.25rem;
+}
+.markdown a {
+  color: var(--atlas-link);
+  text-decoration: underline;
+}
+.markdown a:focus-visible {
+  outline: 2px solid var(--atlas-focus);
+  outline-offset: 2px;
+}
+
+.markdown blockquote {
+  margin-inline: 0;
+  padding-inline-start: 1rem;
+  border-inline-start: 3px solid var(--atlas-border);
+  color: var(--atlas-muted);
+}
+
+.markdown code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.875em;
+  background: var(--atlas-well);
+  padding: 0.125rem 0.25rem;
+  border-radius: var(--mantine-radius-xs);
+}
+
+.markdown pre {
+  width: max-content;
+  min-width: 100%;
+  margin: 0;
+  padding: 1rem;
+  background: var(--atlas-well);
+  border-radius: var(--mantine-radius-md);
+}
+
+.markdown pre code {
+  display: block;
+  padding: 0;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+.markdown img {
+  max-width: 100%;
+  height: auto;
+}
+.markdown hr {
+  border: 0;
+  border-top: 1px solid var(--atlas-border);
+  margin-block: 1.5rem;
+}
+.tableScroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.tableScroll:focus-visible {
+  outline: 2px solid var(--atlas-focus);
+  outline-offset: 2px;
+}
+
+.markdown table {
+  min-width: 28rem;
+  width: 100%;
+  border-collapse: collapse;
+  overflow-wrap: normal;
+}
+.markdown :is(th, td) {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--atlas-border);
+}
+.markdown th {
+  background: var(--atlas-well);
+}

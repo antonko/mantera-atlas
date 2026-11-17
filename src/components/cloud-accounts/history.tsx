@@ -1,15 +1,18 @@
 'use client';
 import {
   Accordion,
+  Alert,
   Badge,
   Button,
   Group,
+  Modal,
   Stack,
   Text,
   VisuallyHidden,
 } from '@mantine/core';
+import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { loadEntityHistory } from '@/app/catalog/actions';
+import { entityOperation, loadEntityHistory } from '@/app/catalog/actions';
 import {
   type CatalogEvent as AuditEvent,
   entityLabels,
@@ -28,7 +31,6 @@ export const fieldLabels: Record<string, string> = {
   cloud_scope: 'Папка / проект / сеть',
   cloud_account_id: 'Облачный аккаунт',
   owner_team_id: 'Команда-владелец',
-  operator_team_id: 'Эксплуатирующая команда',
   name: 'Название',
   slug: 'Slug',
   description: 'Описание',
@@ -165,13 +167,17 @@ export function AccountHistory({
   id,
   type = 'CloudAccount',
   revision,
-  onRevert,
 }: {
   id: string;
   type?: ObjectType;
   revision: number;
-  onRevert?: (revision: number) => void;
 }) {
+  const router = useRouter();
+  const [savedRevision, setSavedRevision] = useState(revision);
+  const currentRevision = Math.max(revision, savedRevision);
+  const [targetRevision, setTargetRevision] = useState<number | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [operationError, setOperationError] = useState('');
   const [items, setItems] = useState<AuditEvent[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -200,7 +206,7 @@ export function AccountHistory({
     return () => {
       active = false;
     };
-  }, [id, type, revision, retry]);
+  }, [id, type, currentRevision, retry]);
   if (loading)
     return (
       <ContentState
@@ -223,9 +229,76 @@ export function AccountHistory({
       <EventList
         items={items}
         objectId={id}
-        currentRevision={revision}
-        onRevert={onRevert}
+        currentRevision={currentRevision}
+        onRevert={(target) => {
+          setOperationError('');
+          setTargetRevision(target);
+        }}
       />
+      <Modal
+        opened={targetRevision !== null}
+        onClose={() => {
+          if (!saving) setTargetRevision(null);
+        }}
+        title={`Откатить к версии ${targetRevision}?`}
+        closeButtonProps={{ 'aria-label': 'Закрыть подтверждение' }}
+        closeOnEscape={!saving}
+        closeOnClickOutside={!saving}
+      >
+        <Stack>
+          <Text>
+            Поля, связи и внешние привязки будут восстановлены из выбранной
+            версии. История сохранится.
+          </Text>
+          {operationError && (
+            <Alert color="red" role="alert">
+              {operationError}
+            </Alert>
+          )}
+          <Group justify="flex-end">
+            <Button
+              variant="default"
+              disabled={saving}
+              onClick={() => setTargetRevision(null)}
+            >
+              Отмена
+            </Button>
+            <Button
+              loading={saving}
+              onClick={async () => {
+                if (targetRevision === null) return;
+                setSaving(true);
+                setOperationError('');
+                try {
+                  const result = await entityOperation(type, id, 'revert', {
+                    expected_revision: currentRevision,
+                    target_revision: targetRevision,
+                  });
+                  if (result.ok) {
+                    setSavedRevision(result.value.revision);
+                    setTargetRevision(null);
+                    router.refresh();
+                  } else {
+                    setOperationError(result.error.message);
+                    if (result.error.current) {
+                      setSavedRevision(result.error.current.revision);
+                      router.refresh();
+                    }
+                  }
+                } catch {
+                  setOperationError(
+                    'Не удалось откатить версию. Повторите попытку.',
+                  );
+                } finally {
+                  setSaving(false);
+                }
+              }}
+            >
+              Подтвердить
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
       {cursor && (
         <Button
           variant="default"

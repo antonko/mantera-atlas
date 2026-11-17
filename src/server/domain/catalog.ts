@@ -30,11 +30,7 @@ const tables = {
   Team: 'teams',
   Host: 'hosts',
 } as const;
-const relationColumns = [
-  'cloud_account_id',
-  'owner_team_id',
-  'operator_team_id',
-] as const;
+const relationColumns = ['cloud_account_id', 'owner_team_id'] as const;
 
 type Connection = Pool | PoolClient;
 const contextSchema = z.strictObject({
@@ -633,14 +629,11 @@ export async function getRelations(
   let inheritedFrom: { id: string; name: string; slug: string } | null = null;
   let owner: string | null =
     'owner_team_id' in object ? object.owner_team_id : null;
-  let operator: string | null =
-    'operator_team_id' in object ? object.operator_team_id : null;
   if (
     type === 'Host' &&
     'cloud_account_id' in object &&
     object.cloud_account_id &&
-    !owner &&
-    !operator
+    !owner
   ) {
     const account = await getEntity(
       pool,
@@ -649,7 +642,6 @@ export async function getRelations(
     );
     if ('owner_team_id' in account) {
       owner = account.owner_team_id;
-      operator = account.operator_team_id;
       inheritedFrom = {
         id: account.id,
         name: account.name,
@@ -659,7 +651,7 @@ export async function getRelations(
   }
   const responsible = await pool.query(
     'SELECT id,name,slug,archived_at FROM teams WHERE id = ANY($1::uuid[])',
-    [[owner, operator].filter(Boolean)],
+    [[owner].filter(Boolean)],
   );
   const team = (id: string | null) =>
     responsible.rows.find((row) => row.id === id) as
@@ -680,7 +672,6 @@ export async function getRelations(
     ),
     responsibility: {
       owner: describe(owner),
-      operator: describe(operator ?? owner),
       inherited_from: inheritedFrom,
     },
   };
@@ -741,18 +732,15 @@ export async function getListSummaries(
           name: string;
           slug: string;
           owner_team_id: string | null;
-          operator_team_id: string | null;
         }>(
-          'SELECT id,name,slug,owner_team_id,operator_team_id FROM cloud_accounts WHERE id=ANY($1::uuid[])',
+          'SELECT id,name,slug,owner_team_id FROM cloud_accounts WHERE id=ANY($1::uuid[])',
           [accountIds],
         )
       ).rows
     : [];
   const teamIds = [...items, ...accounts].flatMap((item) =>
     'owner_team_id' in item
-      ? [item.owner_team_id, item.operator_team_id].filter(
-          (id): id is string => !!id,
-        )
+      ? [item.owner_team_id].filter((id): id is string => !!id)
       : [],
   );
   const teams = teamIds.length
@@ -781,16 +769,11 @@ export async function getListSummaries(
           ? accounts.find((account) => account.id === item.cloud_account_id)
           : undefined;
       const inherited =
-        account &&
-        'owner_team_id' in item &&
-        !item.owner_team_id &&
-        !item.operator_team_id
+        account && 'owner_team_id' in item && !item.owner_team_id
           ? account
           : null;
       const source = inherited ?? item;
       const owner = 'owner_team_id' in source ? source.owner_team_id : null;
-      const operator =
-        'operator_team_id' in source ? source.operator_team_id : null;
       const count = counts.rows.find((row) => row.id === item.id);
       return [
         item.id,
@@ -799,7 +782,6 @@ export async function getListSummaries(
           hosts: count?.hosts ?? 0,
           responsibility: {
             owner: describe(owner),
-            operator: describe(operator ?? owner),
             inherited_from: inherited
               ? { id: inherited.id, name: inherited.name, slug: inherited.slug }
               : null,

@@ -21,7 +21,6 @@ const common = accountFieldsSchema.omit({
   account_identifier: true,
   billing_entity: true,
   owner_team_id: true,
-  operator_team_id: true,
 });
 export const stackSchema = z
   .array(
@@ -61,7 +60,6 @@ export const hostFieldsSchema = common.extend({
   cloud_scope: z.string().trim().max(2000).nullable().default(null),
   cloud_account_id: uuidSchema.nullable().default(null),
   owner_team_id: uuidSchema.nullable().default(null),
-  operator_team_id: uuidSchema.nullable().default(null),
 });
 const metadata = accountSchema.pick({
   id: true,
@@ -110,7 +108,6 @@ export const hostQuerySchema = filters.extend({
   criticality: z.enum(criticalities).optional(),
   cloud_account_id: uuidSchema.optional(),
   owner_team_id: uuidSchema.optional(),
-  operator_team_id: uuidSchema.optional(),
 });
 export const entityFieldsSchemas = {
   CloudAccount: accountFieldsSchema,

@@ -117,7 +117,7 @@ test('CRUD keeps UUID, slug, all fields, binding identity and account isolation'
 
 test('strict validation rejects invalid provider, secrets in URLs, retired tags, unknown keys and invalid bindings without writes', async () => {
   for (const invalid of [
-    { provider: 'aws' },
+    { provider: '   ' },
     { account_identifier: 'x'.repeat(501) },
     { billing_entity: 123 },
     {
@@ -469,4 +469,23 @@ test('account details clear and revert to snapshots created before the new field
   expect((await getCloudAccountHistory(pool, account.id)).items).toHaveLength(
     5,
   );
+});
+
+test('provider is free text, retired operator fields are rejected without writes', async () => {
+  const account = await createCloudAccount(
+    pool,
+    { ...base, provider: '  Новый провайдер  ' },
+    context,
+  );
+  expect(account.provider).toBe('Новый провайдер');
+  for (const invalid of [
+    { provider: '' },
+    { provider: 'x'.repeat(201) },
+    { operator_team_id: null },
+  ]) {
+    await expect(
+      createCloudAccount(pool, { ...base, ...invalid }, context),
+    ).rejects.toThrow();
+  }
+  expect((await listCloudAccounts(pool)).total).toBe(1);
 });

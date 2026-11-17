@@ -21,7 +21,7 @@
 [004-infrastructure-mcp](../specs/004-infrastructure-mcp/spec.md) и
 [005-teams-hosts](../specs/005-teams-hosts/spec.md) реализуют CloudAccount, Team и Host,
 их ExternalBinding, аудит и SQL-представления. У CloudAccount и Host работают
-owner_team_id/operator_team_id, у Host — hosted_in через cloud_account_id.
+owner_team_id, у Host — hosted_in через cloud_account_id.
 Агенты работают через MCP. Обратные связи и вычисляемое наследование команд доступны
 в карточках; графическая визуализация и impact в текущий срез не входят по решению
 пользователя от 16.11.2026. Целевая модель ниже остаётся полной.
@@ -100,7 +100,7 @@ owner_team_id/operator_team_id, у Host — hosted_in через cloud_account_i
 | `data_resources` (`DataResource`) | `kind` | enum | да | Движок: `postgres`, `mysql`, `clickhouse`, `mongodb`, `redis`, `kafka`, `rabbitmq`, `s3`, `opensearch`, `other`; вложенных объектов не порождает |
 | | `stack` | jsonb | да | Версия движка и расширения: `postgres 16.4`, `postgis 3.4` |
 | | `cloud_scope` | text | нет | Как у `hosts` |
-| `cloud_accounts` (`CloudAccount`) | `provider` | enum | да | `yandex-cloud`, `selectel`, `timeweb`, `other` — собственная серверная, colocation и иные площадки |
+| `cloud_accounts` (`CloudAccount`) | `provider` | text | да | Непустая строка до 200 символов, пробелы по краям удаляются; произвольная площадка |
 | | `account_identifier` | text | нет | ID облака / аккаунта или логин; до 500 символов, без уникальности и автоматического создания ExternalBinding |
 | | `billing_entity` | text | нет | Юрлицо-плательщик, свободный текст до 500 символов; отдельной сущности не создаёт |
 | `teams` (`Team`) | `contact` | text | нет | Канал или адрес команды, до 500 символов; состав и роли не моделируются |
@@ -128,7 +128,6 @@ owner_team_id/operator_team_id, у Host — hosted_in через cloud_account_i
 | `part_of` | Service → Product | `services.product_id` | 0..1 |
 | `hosted_in` | Host, KubernetesCluster, DataResource, ExternalDependency → CloudAccount | `cloud_account_id` в `hosts`, `kubernetes_clusters`, `data_resources`, `external_dependencies` | 0..1 |
 | `owned_by` | Product, Service, Host, KubernetesCluster, DataResource, CloudAccount, ExternalDependency → Team | `owner_team_id` в таблицах этих типов | 0..1 |
-| `operated_by` | Product, Service, Host, KubernetesCluster, DataResource, CloudAccount → Team | `operator_team_id` в таблицах этих типов | 0..1 |
 | `depends_on` | Service → Service | `service_dependencies` | 0..n |
 | `integrates_with` | Service → ExternalDependency | `service_integrations` | 0..n |
 | `source_in` | Service → Repository | `service_repositories` | 0..n |
@@ -172,7 +171,7 @@ owner_team_id/operator_team_id, у Host — hosted_in через cloud_account_i
 |---|---|---|---|
 | `id` | uuid | да | PK |
 | `object_type`, `object_id` | enum, uuid | да | Владелец; существование проверяет доменный сервис (внешнего ключа на «любую» таблицу нет) |
-| `system` | enum | да | `gitlab`, `argocd`, `kubernetes` и значения `provider` (раздел 4), включая `other`; в коде собирается из константы провайдеров |
+| `system` | enum | да | `gitlab`, `argocd`, `kubernetes`, `yandex-cloud`, `selectel`, `timeweb`, `other`; независимый от свободного `provider` код системы, для иной системы — `other` |
 | `kind` | enum | нет | Вид внешнего объекта; список на каждую `system` в коде: `argocd` — `Application`; `kubernetes` — `Deployment`, `StatefulSet`; `gitlab` — `project`; провайдеры — `account`, `cloud`, `vm`, `cluster`, `database`, `bucket` |
 | `scope` | text | нет | Где ID уникален; формат на каждую `system` задан в Zod, значения — имена из внешней системы, а не slug Atlas: `kubernetes` — `<имя кластера>/<namespace>`, `argocd` — имя инстанса |
 | `external_id` | text | да | Стабильный ID или имя во внешней системе; для Kubernetes — имя объекта, а не UID, который меняется при пересоздании |
@@ -268,13 +267,12 @@ Workload Kubernetes (`Deployment`, `StatefulSet`) и Argo CD Application при�
 
 | Что | Правило |
 |---|---|
-| Ответственные Service | Если нет ни своего владельца, ни эксплуатанта — оба берутся у Product |
-| Ответственные Host, KubernetesCluster, DataResource | Если нет ни своего владельца, ни эксплуатанта — оба берутся у CloudAccount |
+| Ответственные Service | Если нет своего владельца — он берётся у Product |
+| Ответственные Host, KubernetesCluster, DataResource | Если нет своего владельца — он берётся у CloudAccount |
 | Наследование на карточке | Карточка показывает источник наследования |
-| Эффективный эксплуатант | `operator_team_id`, иначе эффективный владелец |
 | Impact | Обход от отказавшего объекта по направлениям из таблицы ниже, с путями, силой пути, частичным размещением и ответственными |
 | Состав схемы | Рецепт типа центрального объекта |
-| Обзор качества | Без своей и унаследованной команды — только типы с `owner_team_id`/`operator_team_id`; без `description`; Service с `lifecycle = active` без `runs_on`; старый `updated_at`; Host/KubernetesCluster без `cloud_account_id`; DataResource без `cloud_account_id` и без `runs_on`. Строится из `catalog_objects` и `graph_edges` |
+| Обзор качества | Без своей и унаследованной команды — только типы с `owner_team_id`; без `description`; Service с `lifecycle = active` без `runs_on`; старый `updated_at`; Host/KubernetesCluster без `cloud_account_id`; DataResource без `cloud_account_id` и без `runs_on`. Строится из `catalog_objects` и `graph_edges` |
 
 Направления обхода impact:
 
@@ -293,7 +291,7 @@ Workload Kubernetes (`Deployment`, `StatefulSet`) и Argo CD Application при�
 - Каждый объект попадает в результат один раз, поэтому циклы `depends_on` и повторные пути не зацикливают обход. Для объекта сохраняется путь — цепочка связей от отказавшего объекта.
 - **Сила пути:** если на пути есть связь с `required = false` — «через optional»; иначе если есть `required IS NULL` — «неизвестно»; иначе — «обязательная». Связи без атрибута `required` (`hosted_in`, `runs_on`, `part_of`) путь не ослабляют. Объект, достижимый несколькими путями, показывается с самым сильным, при равной силе — с кратчайшим.
 - **Частичное размещение:** Service или DataResource, затронутый по `runs_on`, у которого есть неархивные `runs_on` на площадки вне затронутых, получает пометку «есть площадки вне отказа» с числом затронутых и всех площадок. Это не меняет силу пути и не исключает объект из результата: Atlas показывает потенциальное влияние и не делает вывода о доступности.
-- Ответственные в результате: эффективный эксплуатант отказавшего объекта и эффективные владельцы затронутых Service и Product.
+- Ответственные в результате: эффективный владелец отказавшего объекта и эффективные владельцы затронутых Service и Product.
 
 Экспорт JSON: `{ format_version, exported_at, objects: { products, services, repositories, hosts, kubernetes_clusters, data_resources, cloud_accounts, teams, external_dependencies }, relations: { service_dependencies, service_integrations, service_repositories, service_hosts, service_clusters, service_data_resources, data_resource_hosts, data_resource_clusters }, external_bindings, diagrams }`; ссылки с одной целью — колонками внутри объектов, атрибуты связей — полями строк `relations`, у `diagrams` вложены `nodes` и `edges`. Аудит не экспортируется.
 
@@ -309,7 +307,7 @@ P1 добавит миграциями `sources`, `observations`, `discovery_run
 | 2 | 3.3 | Кардинальность `part_of` не задана | 0..1 — однозначный drill-down и хлебные крошки |
 | 3 | 3.2 | Где хранить runtime, если площадок несколько | Колонка `service_hosts.runtime`; у `service_clusters` колонки нет — всегда `kubernetes`. Сочетание runtime с типом площадки обеспечивает схема, отдельная проверка не нужна |
 | 4 | 1, 3.2 | Как указать staging, если окружений нет | Только `links`; поля `staging_url` нет; `external_bindings` — только production-объекты внешних систем |
-| 5 | 3.2 | Что значит «без своей команды» при наследовании | Нет ни владельца, ни эксплуатанта; иначе наследования нет |
+| 5 | 3.2 | Что значит «без своей команды» при наследовании | Нет своего владельца; иначе наследования нет |
 | 6 | 3.1 | Значения `lifecycle` и `criticality` не заданы | Раздел 3; отдельного `retired` нет — выведенный из работы объект архивируется |
 | 7 | 3.2 | Значения `kind` у Service, Repository, Host не заданы | Раздел 4; новые значения, как и runtime, — правкой константы в коде |
 | 8 | 3.1 | Где хранить ссылку на «любой объект» без общей таблицы | Пара `(object_type, object_id)` без внешнего ключа; существование проверяет доменный сервис, физического удаления нет |
@@ -330,3 +328,7 @@ P1 добавит миграциями `sources`, `observations`, `discovery_run
 очищен, а цепочка миграций заменена актуальной `0000_baseline.sql`.
 Существующие объекты сохранены; функция истории новых изменений и revision check
 продолжают действовать. Поддержка старых snapshots и прежней цепочки не требуется.
+
+
+Решение владельца от 17.11.2026: роль эксплуатанта полностью удалена; миграция
+удаляет столбцы и соответствующие поля снимков истории, без слоя совместимости.

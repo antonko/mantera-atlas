@@ -1,9 +1,3 @@
-export const providerLabels = {
-  'yandex-cloud': 'Yandex Cloud',
-  selectel: 'Selectel',
-  timeweb: 'Timeweb',
-  other: 'Другая площадка',
-};
 export const lifecycleLabels = {
   planned: 'Планируется',
   active: 'В работе',

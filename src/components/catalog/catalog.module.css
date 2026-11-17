@@ -54,21 +54,18 @@
   }
 }
 .hostTable {
-  min-width: 1024px;
+  min-width: 800px;
   & th:nth-child(1) {
-    width: 22%;
+    width: 24%;
   }
   & th:nth-child(2) {
-    width: 23%;
+    width: 28%;
   }
   & th:nth-child(3) {
-    width: 16%;
+    width: 24%;
   }
   & th:nth-child(4) {
-    width: 21%;
-  }
-  & th:nth-child(5) {
-    width: 18%;
+    width: 24%;
   }
 }
 .technical {

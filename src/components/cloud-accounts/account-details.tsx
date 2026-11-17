@@ -27,6 +27,7 @@ import {
 import presentation from '@/components/catalog/object.module.css';
 import { ObjectIcon } from '@/components/catalog/object-icon';
 import { RelationsList } from '@/components/catalog/relations';
+import { MarkdownContent } from '@/components/ui/markdown';
 import type { Relations } from '@/server/domain/catalog';
 import {
   type Entity,
@@ -38,7 +39,6 @@ import { PageHeader } from '../ui/page-header';
 import ui from '../ui/ui.module.css';
 import styles from './accounts.module.css';
 import { AccountHistory } from './history';
-import { providerLabels } from './labels';
 
 const date = (value: string) =>
   new Intl.DateTimeFormat('ru-RU', {
@@ -74,9 +74,7 @@ export function AccountDetails({
           <div>
             <Text size="sm" c="dimmed">
               {entityLabels[type]}
-              {'provider' in account
-                ? ` · ${providerLabels[account.provider]}`
-                : ''}
+              {'provider' in account ? ` · ${account.provider}` : ''}
             </Text>
             <Title order={2} className={presentation.sectionTitle}>
               Основные сведения
@@ -254,12 +252,11 @@ export function AccountDetails({
         <FileTextIcon size={20} aria-hidden="true" />
         Описание
       </Title>
-      <Text
-        className={styles.description}
-        c={account.description ? undefined : 'dimmed'}
-      >
-        {account.description || 'Описание не указано'}
-      </Text>
+      {account.description ? (
+        <MarkdownContent>{account.description}</MarkdownContent>
+      ) : (
+        <Text c="dimmed">Описание не указано</Text>
+      )}
     </section>
   );
   const links = (
