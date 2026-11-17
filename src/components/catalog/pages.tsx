@@ -53,6 +53,7 @@ export async function CatalogPage({
   type: 'Team' | 'Host';
   query: Record<string, string | string[] | undefined>;
 }) {
+  if (type === 'Team') query = { page: query.page, page_size: query.page_size };
   let content: React.ReactNode;
   try {
     const pool = getDatabasePool();

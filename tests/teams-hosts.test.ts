@@ -29,9 +29,11 @@ function editable(type: ObjectType, entity: Entity) {
         ([key]) => key in entityFieldsSchemas[type].shape,
       ),
     ),
-    external_bindings: entity.external_bindings.map(
-      ({ id: _id, ...value }) => value,
-    ),
+    ...(type !== 'Team' && {
+      external_bindings: entity.external_bindings.map(
+        ({ id: _id, ...value }) => value,
+      ),
+    }),
     expected_revision: entity.revision,
   };
 }
@@ -137,6 +139,10 @@ test('strict fields, IP normalization, ordered unique stack and input validation
     { name: 'Team', lifecycle: 'active' },
     { name: 'Team', criticality: null },
     { name: 'Team', provider: 'other' },
+    {
+      name: 'Team',
+      external_bindings: [{ system: 'other', external_id: 'team' }],
+    },
   ])
     await expect(createEntity(pool, 'Team', input, context)).rejects.toThrow();
   for (const input of [
@@ -381,10 +387,10 @@ test('relations, inherited responsibility, related audit, archive restrictions, 
 
 test('binding identity is global across types and failed audit rolls back the entire aggregate', async () => {
   const binding = { system: 'other', kind: 'vm', external_id: 'global-id' };
-  const team = await createEntity(
+  const account = await createEntity(
     pool,
-    'Team',
-    { name: 'Team', external_bindings: [binding] },
+    'CloudAccount',
+    { name: 'Account', provider: 'other', external_bindings: [binding] },
     context,
   );
   await expect(
@@ -397,7 +403,7 @@ test('binding identity is global across types and failed audit rolls back the en
   ).rejects.toMatchObject({
     body: {
       code: 'BINDING_CONFLICT',
-      existing: { id: team.id, object_type: 'Team' },
+      existing: { id: account.id, object_type: 'CloudAccount' },
     },
   });
   expect((await listEntities(pool, 'Host')).total).toBe(0);
@@ -411,9 +417,9 @@ test('binding identity is global across types and failed audit rolls back the en
     await expect(
       updateEntity(
         pool,
-        'Team',
-        team.id,
-        { ...editable('Team', team), name: 'Must rollback' },
+        'CloudAccount',
+        account.id,
+        { ...editable('CloudAccount', account), name: 'Must rollback' },
         context,
       ),
     ).rejects.toThrow();
@@ -421,8 +427,69 @@ test('binding identity is global across types and failed audit rolls back the en
     await pool.query('DROP TRIGGER reject_catalog_audit ON audit_events');
     await pool.query('DROP FUNCTION reject_catalog_audit()');
   }
-  expect(await getEntity(pool, 'Team', team.id)).toEqual(team);
-  expect((await getEntityHistory(pool, 'Team', team.id)).items).toHaveLength(1);
+  expect(await getEntity(pool, 'CloudAccount', account.id)).toEqual(account);
+  expect(
+    (await getEntityHistory(pool, 'CloudAccount', account.id)).items,
+  ).toHaveLength(1);
+});
+
+test('Team rejects bindings and preserves legacy records through edits and revert', async () => {
+  const team = await createEntity(
+    pool,
+    'Team',
+    { name: 'Legacy team' },
+    context,
+  );
+  await pool.query(
+    "INSERT INTO external_bindings (object_type,object_id,system,external_id) VALUES ('Team',$1,'other','legacy-team')",
+    [team.id],
+  );
+  const original = await getEntity(pool, 'Team', team.id);
+  await expect(
+    updateEntity(
+      pool,
+      'Team',
+      team.id,
+      {
+        ...editable('Team', original),
+        external_bindings: [{ system: 'other', external_id: 'new-team' }],
+      },
+      context,
+    ),
+  ).rejects.toThrow();
+  const changed = await updateEntity(
+    pool,
+    'Team',
+    team.id,
+    {
+      ...editable('Team', original),
+      contact: 'ops@example.com',
+    },
+    context,
+  );
+  const archived = await operateEntity(
+    pool,
+    'Team',
+    team.id,
+    'archive',
+    {
+      expected_revision: changed.revision,
+    },
+    context,
+  );
+  const reverted = await operateEntity(
+    pool,
+    'Team',
+    team.id,
+    'revert',
+    {
+      expected_revision: archived.revision,
+      target_revision: 1,
+    },
+    context,
+  );
+  expect(reverted.external_bindings).toEqual(original.external_bindings);
+  expect((await getEntityHistory(pool, 'Team', team.id)).items).toHaveLength(4);
 });
 
 test('concurrent writes have one winner and one audit event', async () => {

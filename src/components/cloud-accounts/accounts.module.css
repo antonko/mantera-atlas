@@ -112,3 +112,27 @@
     grid-template-columns: 1fr;
   }
 }
+
+.teamLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(18rem, 1fr);
+  align-items: start;
+  gap: 1.5rem;
+}
+.teamSidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  min-width: 0;
+}
+.teamSidebar .details {
+  grid-template-columns: 1fr;
+}
+@media (max-width: 75em) {
+  .teamLayout {
+    grid-template-columns: 1fr;
+  }
+  .teamSidebar {
+    grid-row: 1;
+  }
+}

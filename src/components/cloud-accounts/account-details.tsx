@@ -39,6 +39,244 @@ export function AccountDetails({
   type?: ObjectType;
   relations?: Relations;
 }) {
+  const information = (
+    <section className={ui.card}>
+      <Group justify="space-between" mb="md">
+        <Title order={2}>Основная информация</Title>
+        {account.archived_at && <Badge color="gray">В архиве</Badge>}
+      </Group>
+      <dl className={styles.details}>
+        {'provider' in account && (
+          <>
+            <div>
+              <dt>ID облака / аккаунта или логин</dt>
+              <dd>
+                <code>{account.account_identifier || 'Не указан'}</code>
+              </dd>
+            </div>
+            <div>
+              <dt>Юрлицо-плательщик</dt>
+              <dd>{account.billing_entity || 'Не указано'}</dd>
+            </div>
+            <div>
+              <dt>Площадка</dt>
+              <dd>{providerLabels[account.provider]}</dd>
+            </div>
+          </>
+        )}
+        {'contact' in account && (
+          <div>
+            <dt>Контакт</dt>
+            <dd>{account.contact || 'Не указан'}</dd>
+          </div>
+        )}
+        {'hostname' in account && (
+          <>
+            <div>
+              <dt>Вид сервера</dt>
+              <dd>
+                {account.kind === 'vm'
+                  ? 'Виртуальная машина'
+                  : account.kind === 'bare-metal'
+                    ? 'Физический сервер'
+                    : 'Не указан'}
+              </dd>
+            </div>
+            <div>
+              <dt>Hostname</dt>
+              <dd>
+                <code>{account.hostname || 'Не указан'}</code>
+              </dd>
+            </div>
+            <div>
+              <dt>IP-адреса</dt>
+              <dd>
+                {account.ip_addresses.length
+                  ? account.ip_addresses.join(', ')
+                  : 'Не указаны'}
+              </dd>
+            </div>
+            <div>
+              <dt>Стек</dt>
+              <dd>
+                {account.stack.length
+                  ? account.stack
+                      .map((item) => `${item.name} ${item.version}`)
+                      .join(', ')
+                  : 'Не указан'}
+              </dd>
+            </div>
+            <div>
+              <dt>Папка / проект / сеть</dt>
+              <dd>{account.cloud_scope || 'Не указана'}</dd>
+            </div>
+          </>
+        )}
+        {type !== 'Team' && (
+          <div>
+            <dt>Состояние</dt>
+            <dd>{lifecycleLabels[account.lifecycle]}</dd>
+          </div>
+        )}
+        <div>
+          <dt>Slug</dt>
+          <dd>
+            <code>{account.slug}</code>
+          </dd>
+        </div>
+        {type !== 'Team' && (
+          <div>
+            <dt>Критичность</dt>
+            <dd>
+              {account.criticality
+                ? criticalityLabels[account.criticality]
+                : 'Не указана'}
+            </dd>
+          </div>
+        )}
+      </dl>
+    </section>
+  );
+  const description = (
+    <section className={ui.card}>
+      <Title order={2} mb="md">
+        Описание
+      </Title>
+      <Text className={styles.description}>
+        {account.description || 'Описание не указано'}
+      </Text>
+    </section>
+  );
+  const tagsAndLinks = (
+    <section className={ui.card}>
+      <Stack gap="md">
+        <Title order={2}>Теги и ссылки</Title>
+        <Title order={3}>Теги</Title>
+        {account.tags.length ? (
+          <Group gap="sm">
+            {account.tags.map((tag) => (
+              <Badge key={tag} color="gray">
+                {tag}
+              </Badge>
+            ))}
+          </Group>
+        ) : (
+          <Text c="dimmed">Теги не указаны</Text>
+        )}
+        <Title order={3}>Ссылки</Title>
+        {account.links.length ? (
+          account.links.map((link, index) => (
+            <Anchor
+              // biome-ignore lint/suspicious/noArrayIndexKey: у ссылок нет ID, список только для чтения и без состояния
+              key={index}
+              href={link.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={styles.name}
+            >
+              {link.title}
+            </Anchor>
+          ))
+        ) : (
+          <Text c="dimmed">Ссылки не указаны</Text>
+        )}
+      </Stack>
+    </section>
+  );
+  const bindings = (
+    <section className={ui.card}>
+      <Title order={2} mb="md">
+        Внешние привязки
+      </Title>
+      {account.external_bindings.length ? (
+        <Stack gap="md">
+          {account.external_bindings.map((binding) => (
+            <div key={binding.id} className={styles.entry}>
+              <dl className={styles.details}>
+                <div>
+                  <dt>Система</dt>
+                  <dd>{binding.system}</dd>
+                </div>
+                <div>
+                  <dt>Вид</dt>
+                  <dd>{binding.kind || 'Не указан'}</dd>
+                </div>
+                <div>
+                  <dt>Scope</dt>
+                  <dd>{binding.scope || 'Не указан'}</dd>
+                </div>
+                <div>
+                  <dt>Внешний ID</dt>
+                  <dd>
+                    <code>{binding.external_id}</code>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Ссылка</dt>
+                  <dd>
+                    {binding.url ? (
+                      <Anchor
+                        href={binding.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        {binding.url}
+                      </Anchor>
+                    ) : (
+                      'Не указана'
+                    )}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          ))}
+        </Stack>
+      ) : (
+        <Text c="dimmed">Внешние привязки не указаны</Text>
+      )}
+    </section>
+  );
+  const metadata = (
+    <section className={ui.card}>
+      <Title order={2} mb="md">
+        Служебные сведения
+      </Title>
+      <dl className={styles.details}>
+        <div>
+          <dt>UUID</dt>
+          <dd>
+            <code>{account.id}</code>
+          </dd>
+        </div>
+        <div>
+          <dt>Версия</dt>
+          <dd>{account.revision}</dd>
+        </div>
+        <div>
+          <dt>Создано (МСК)</dt>
+          <dd>{date(account.created_at)}</dd>
+        </div>
+        <div>
+          <dt>Обновлено (МСК)</dt>
+          <dd>{date(account.updated_at)}</dd>
+        </div>
+        <div>
+          <dt>Архив (МСК)</dt>
+          <dd>
+            {account.archived_at ? date(account.archived_at) : 'Не в архиве'}
+          </dd>
+        </div>
+      </dl>
+    </section>
+  );
+  const history = (
+    <section className={ui.card}>
+      <Title order={2} mb="md">
+        История объекта
+      </Title>
+      <AccountHistory type={type} id={account.id} revision={account.revision} />
+    </section>
+  );
   return (
     <>
       <PageHeader title={account.name} preserveCase>
@@ -51,241 +289,30 @@ export function AccountDetails({
           </Button>
         </Group>
       </PageHeader>
-      <div className={styles.stack}>
-        <section className={ui.card}>
-          <Group justify="space-between" mb="md">
-            <Title order={2}>Основная информация</Title>
-            {account.archived_at && <Badge color="gray">В архиве</Badge>}
-          </Group>
-          <dl className={styles.details}>
-            {'provider' in account && (
-              <>
-                <div>
-                  <dt>ID облака / аккаунта или логин</dt>
-                  <dd>
-                    <code>{account.account_identifier || 'Не указан'}</code>
-                  </dd>
-                </div>
-                <div>
-                  <dt>Юрлицо-плательщик</dt>
-                  <dd>{account.billing_entity || 'Не указано'}</dd>
-                </div>
-                <div>
-                  <dt>Площадка</dt>
-                  <dd>{providerLabels[account.provider]}</dd>
-                </div>
-              </>
-            )}
-            {'contact' in account && (
-              <div>
-                <dt>Контакт</dt>
-                <dd>{account.contact || 'Не указан'}</dd>
-              </div>
-            )}
-            {'hostname' in account && (
-              <>
-                <div>
-                  <dt>Вид сервера</dt>
-                  <dd>
-                    {account.kind === 'vm'
-                      ? 'Виртуальная машина'
-                      : account.kind === 'bare-metal'
-                        ? 'Физический сервер'
-                        : 'Не указан'}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Hostname</dt>
-                  <dd>
-                    <code>{account.hostname || 'Не указан'}</code>
-                  </dd>
-                </div>
-                <div>
-                  <dt>IP-адреса</dt>
-                  <dd>
-                    {account.ip_addresses.length
-                      ? account.ip_addresses.join(', ')
-                      : 'Не указаны'}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Стек</dt>
-                  <dd>
-                    {account.stack.length
-                      ? account.stack
-                          .map((item) => `${item.name} ${item.version}`)
-                          .join(', ')
-                      : 'Не указан'}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Папка / проект / сеть</dt>
-                  <dd>{account.cloud_scope || 'Не указана'}</dd>
-                </div>
-              </>
-            )}
-            {type !== 'Team' && (
-              <div>
-                <dt>Состояние</dt>
-                <dd>{lifecycleLabels[account.lifecycle]}</dd>
-              </div>
-            )}
-            <div>
-              <dt>Slug</dt>
-              <dd>
-                <code>{account.slug}</code>
-              </dd>
-            </div>
-            {type !== 'Team' && (
-              <div>
-                <dt>Критичность</dt>
-                <dd>
-                  {account.criticality
-                    ? criticalityLabels[account.criticality]
-                    : 'Не указана'}
-                </dd>
-              </div>
-            )}
-          </dl>
-        </section>
-        {relations && <RelationsList data={relations} />}
-        <section className={ui.card}>
-          <Title order={2} mb="md">
-            Описание
-          </Title>
-          <Text className={styles.description}>
-            {account.description || 'Описание не указано'}
-          </Text>
-        </section>
-        <section className={ui.card}>
-          <Stack gap="md">
-            <Title order={2}>Теги и ссылки</Title>
-            <Title order={3}>Теги</Title>
-            {account.tags.length ? (
-              <Group gap="sm">
-                {account.tags.map((tag) => (
-                  <Badge key={tag} color="gray">
-                    {tag}
-                  </Badge>
-                ))}
-              </Group>
-            ) : (
-              <Text c="dimmed">Теги не указаны</Text>
-            )}
-            <Title order={3}>Ссылки</Title>
-            {account.links.length ? (
-              account.links.map((link, index) => (
-                <Anchor
-                  // biome-ignore lint/suspicious/noArrayIndexKey: у ссылок нет ID, список только для чтения и без состояния
-                  key={index}
-                  href={link.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={styles.name}
-                >
-                  {link.title}
-                </Anchor>
-              ))
-            ) : (
-              <Text c="dimmed">Ссылки не указаны</Text>
-            )}
-          </Stack>
-        </section>
-        <section className={ui.card}>
-          <Title order={2} mb="md">
-            Внешние привязки
-          </Title>
-          {account.external_bindings.length ? (
-            <Stack gap="md">
-              {account.external_bindings.map((binding) => (
-                <div key={binding.id} className={styles.entry}>
-                  <dl className={styles.details}>
-                    <div>
-                      <dt>Система</dt>
-                      <dd>{binding.system}</dd>
-                    </div>
-                    <div>
-                      <dt>Вид</dt>
-                      <dd>{binding.kind || 'Не указан'}</dd>
-                    </div>
-                    <div>
-                      <dt>Scope</dt>
-                      <dd>{binding.scope || 'Не указан'}</dd>
-                    </div>
-                    <div>
-                      <dt>Внешний ID</dt>
-                      <dd>
-                        <code>{binding.external_id}</code>
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Ссылка</dt>
-                      <dd>
-                        {binding.url ? (
-                          <Anchor
-                            href={binding.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                          >
-                            {binding.url}
-                          </Anchor>
-                        ) : (
-                          'Не указана'
-                        )}
-                      </dd>
-                    </div>
-                  </dl>
-                </div>
-              ))}
-            </Stack>
-          ) : (
-            <Text c="dimmed">Внешние привязки не указаны</Text>
-          )}
-        </section>
-        <section className={ui.card}>
-          <Title order={2} mb="md">
-            Служебные сведения
-          </Title>
-          <dl className={styles.details}>
-            <div>
-              <dt>UUID</dt>
-              <dd>
-                <code>{account.id}</code>
-              </dd>
-            </div>
-            <div>
-              <dt>Версия</dt>
-              <dd>{account.revision}</dd>
-            </div>
-            <div>
-              <dt>Создано (МСК)</dt>
-              <dd>{date(account.created_at)}</dd>
-            </div>
-            <div>
-              <dt>Обновлено (МСК)</dt>
-              <dd>{date(account.updated_at)}</dd>
-            </div>
-            <div>
-              <dt>Архив (МСК)</dt>
-              <dd>
-                {account.archived_at
-                  ? date(account.archived_at)
-                  : 'Не в архиве'}
-              </dd>
-            </div>
-          </dl>
-        </section>
-        <section className={ui.card}>
-          <Title order={2} mb="md">
-            История объекта
-          </Title>
-          <AccountHistory
-            type={type}
-            id={account.id}
-            revision={account.revision}
-          />
-        </section>
-      </div>
+      {type === 'Team' ? (
+        <div className={styles.teamLayout}>
+          <div className={styles.stack}>
+            {description}
+            {relations && <RelationsList data={relations} incomingOnly />}
+            {history}
+          </div>
+          <aside className={styles.teamSidebar} aria-label="Сведения о команде">
+            {information}
+            {tagsAndLinks}
+            {metadata}
+          </aside>
+        </div>
+      ) : (
+        <div className={styles.stack}>
+          {information}
+          {relations && <RelationsList data={relations} />}
+          {description}
+          {tagsAndLinks}
+          {bindings}
+          {metadata}
+          {history}
+        </div>
+      )}
     </>
   );
 }

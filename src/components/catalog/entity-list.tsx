@@ -62,112 +62,118 @@ export function EntityList({
   );
   return (
     <Stack gap="lg">
-      <form
-        className={styles.filters}
-        onSubmit={(event) => {
-          event.preventDefault();
-          router.push(url(filters));
-        }}
-      >
-        <TextInput
-          label="Поиск"
-          placeholder={
-            type === 'Host'
-              ? 'Название, hostname, IP, стек'
-              : 'Название, контакт'
-          }
-          value={filters.q ?? ''}
-          onChange={(event) => change('q', event.currentTarget.value)}
-          maxLength={500}
-        />
-        <TextInput
-          label="Тег"
-          value={filters.tag ?? ''}
-          onChange={(event) => change('tag', event.currentTarget.value)}
-        />
-        <Select
-          label="Архив"
-          data={[
-            { value: 'all', label: 'Все записи' },
-            { value: 'active', label: 'Без архивных' },
-            { value: 'archived', label: 'Только архивные' },
-          ]}
-          value={filters.archive ?? 'all'}
-          onChange={(value) => change('archive', value)}
-          allowDeselect={false}
-        />
-        {type === 'Host' && (
-          <>
-            <Select
-              label="Вид сервера"
-              data={[
-                { value: 'vm', label: 'Виртуальная машина' },
-                { value: 'bare-metal', label: 'Физический сервер' },
-              ]}
-              clearable
-              value={filters.kind ?? null}
-              onChange={(value) => change('kind', value)}
-            />
-            <Select
-              label="Состояние"
-              data={options(lifecycleLabels)}
-              clearable
-              value={filters.lifecycle ?? null}
-              onChange={(value) => change('lifecycle', value)}
-            />
-            <Select
-              label="Критичность"
-              data={options(criticalityLabels)}
-              clearable
-              value={filters.criticality ?? null}
-              onChange={(value) => change('criticality', value)}
-            />
-            {(
-              ['cloud_account_id', 'owner_team_id', 'operator_team_id'] as const
-            ).map((key) => (
+      {type === 'Host' && (
+        <form
+          className={styles.filters}
+          onSubmit={(event) => {
+            event.preventDefault();
+            router.push(url(filters));
+          }}
+        >
+          <TextInput
+            label="Поиск"
+            placeholder={
+              type === 'Host'
+                ? 'Название, hostname, IP, стек'
+                : 'Название, контакт'
+            }
+            value={filters.q ?? ''}
+            onChange={(event) => change('q', event.currentTarget.value)}
+            maxLength={500}
+          />
+          <TextInput
+            label="Тег"
+            value={filters.tag ?? ''}
+            onChange={(event) => change('tag', event.currentTarget.value)}
+          />
+          <Select
+            label="Архив"
+            data={[
+              { value: 'all', label: 'Все записи' },
+              { value: 'active', label: 'Без архивных' },
+              { value: 'archived', label: 'Только архивные' },
+            ]}
+            value={filters.archive ?? 'all'}
+            onChange={(value) => change('archive', value)}
+            allowDeselect={false}
+          />
+          {type === 'Host' && (
+            <>
               <Select
-                key={key}
-                label={
-                  key === 'cloud_account_id'
-                    ? 'Облачный аккаунт'
-                    : key === 'owner_team_id'
-                      ? 'Собственный владелец'
-                      : 'Собственный эксплуатант'
-                }
-                searchable
+                label="Вид сервера"
+                data={[
+                  { value: 'vm', label: 'Виртуальная машина' },
+                  { value: 'bare-metal', label: 'Физический сервер' },
+                ]}
                 clearable
-                value={filters[key] ?? null}
-                onChange={(value) => change(key, value)}
-                data={choices
-                  .filter(
-                    (choice) =>
-                      choice.object_type ===
-                      (key === 'cloud_account_id' ? 'CloudAccount' : 'Team'),
-                  )
-                  .map((choice) => ({
-                    value: choice.id,
-                    label:
-                      choice.name + (choice.archived_at ? ' (в архиве)' : ''),
-                  }))}
+                value={filters.kind ?? null}
+                onChange={(value) => change('kind', value)}
               />
-            ))}
-          </>
-        )}
-        <Group className={styles.filterActions}>
-          <Button type="submit" variant="default">
-            Применить
-          </Button>
-          <Button
-            variant="subtle"
-            onClick={() => {
-              setFilters({});
-              router.push(url({}));
-            }}
-          >
-            Сбросить
-          </Button>
-        </Group>
-      </form>
+              <Select
+                label="Состояние"
+                data={options(lifecycleLabels)}
+                clearable
+                value={filters.lifecycle ?? null}
+                onChange={(value) => change('lifecycle', value)}
+              />
+              <Select
+                label="Критичность"
+                data={options(criticalityLabels)}
+                clearable
+                value={filters.criticality ?? null}
+                onChange={(value) => change('criticality', value)}
+              />
+              {(
+                [
+                  'cloud_account_id',
+                  'owner_team_id',
+                  'operator_team_id',
+                ] as const
+              ).map((key) => (
+                <Select
+                  key={key}
+                  label={
+                    key === 'cloud_account_id'
+                      ? 'Облачный аккаунт'
+                      : key === 'owner_team_id'
+                        ? 'Собственный владелец'
+                        : 'Собственный эксплуатант'
+                  }
+                  searchable
+                  clearable
+                  value={filters[key] ?? null}
+                  onChange={(value) => change(key, value)}
+                  data={choices
+                    .filter(
+                      (choice) =>
+                        choice.object_type ===
+                        (key === 'cloud_account_id' ? 'CloudAccount' : 'Team'),
+                    )
+                    .map((choice) => ({
+                      value: choice.id,
+                      label:
+                        choice.name + (choice.archived_at ? ' (в архиве)' : ''),
+                    }))}
+                />
+              ))}
+            </>
+          )}
+          <Group className={styles.filterActions}>
+            <Button type="submit" variant="default">
+              Применить
+            </Button>
+            <Button
+              variant="subtle"
+              onClick={() => {
+                setFilters({});
+                router.push(url({}));
+              }}
+            >
+              Сбросить
+            </Button>
+          </Group>
+        </form>
+      )}
       <Text size="sm" c="dimmed">
         Найдено: {data.total}
       </Text>

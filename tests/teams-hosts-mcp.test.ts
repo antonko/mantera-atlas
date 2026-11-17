@@ -326,4 +326,8 @@ test('MCP tool discovery publishes usable schemas for both models and relations'
   expect(
     tools.find((tool) => tool.name === 'create_team')?.inputSchema.properties,
   ).not.toHaveProperty('lifecycle');
+  for (const name of ['create_team', 'update_team'])
+    expect(
+      tools.find((tool) => tool.name === name)?.inputSchema.properties,
+    ).not.toHaveProperty('external_bindings');
 });

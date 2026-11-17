@@ -11,3 +11,6 @@
 Для суффиксов team/host: list_teams/list_hosts; get_team/get_host {id}; create_* с полями типа; update_* с id и expected_revision; archive_*, restore_*, revert_* с id, expected_revision и для revert target_revision; list_team_history/list_host_history с id, cursor?, limit?. `get_object_relations` принимает object_type=Team|Host|CloudAccount и id и возвращает входящие/исходящие исходные связи и вычисленные ответственные отдельно.
 
 list_changes расширяет object_type на все три типа. Existing account tools сохраняются. Ошибка — isError и JSON {error:{code,message,issues?,current?,existing?}}. existing включает object_type для ссылки на владельца binding другого типа. Неподтверждённое имя агента в X-Atlas-Agent; аудит origin=mcp. Доменная валидация едина с Actions; неизвестные поля запрещены. Tool list не обещает impact или графики.
+
+
+Уточнение владельца от 17.11.2026 (заменяет прежние указания о Team): веб-список команд без фильтров, с пагинацией и архивными метками; фильтры MCP остаются. Ввод external_bindings у Team запрещён в общем доменном слое, формы и карточка их не показывают. Старые записи и история сохраняются без перезаписи. Двухколоночная карточка команды — по DESIGN.md и актуальной spec.md.

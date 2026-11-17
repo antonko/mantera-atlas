@@ -193,7 +193,10 @@ export function createInfrastructureServer(
     server.registerTool(
       `create_${singular}`,
       {
-        description: `Создать ${type}; занятый slug и внешняя идентичность возвращают конфликт.`,
+        description:
+          type === 'Team'
+            ? 'Создать Team; занятый slug возвращает конфликт, внешние привязки недоступны.'
+            : 'Создать Host; занятый slug и внешняя идентичность возвращают конфликт.',
         inputSchema: createSchemas[type],
       },
       async (input: unknown) =>

@@ -367,9 +367,11 @@ async function writeAccount(
             ([key]) => key in entityFieldsSchemas[type].shape,
           ),
         ),
-        external_bindings: editable.external_bindings.map(
-          ({ id: _bindingId, ...binding }) => binding,
-        ),
+        ...(type !== 'Team' && {
+          external_bindings: editable.external_bindings.map(
+            ({ id: _bindingId, ...binding }) => binding,
+          ),
+        }),
       });
       if (action === 'archive') archivedAt = new Date().toISOString();
       if (action === 'restore') archivedAt = null;
@@ -395,14 +397,17 @@ async function writeAccount(
               ([key]) => key in entityFieldsSchemas[type].shape,
             ),
           ),
-          external_bindings: pastFields.external_bindings.map(
-            ({ id: _bindingId, ...binding }) => binding,
-          ),
+          ...(type !== 'Team' && {
+            external_bindings: pastFields.external_bindings.map(
+              ({ id: _bindingId, ...binding }) => binding,
+            ),
+          }),
         });
         archivedAt = archived_at;
       }
     }
-    const bindings = fields.external_bindings as Entity['external_bindings'];
+    const bindings = (fields.external_bindings ??
+      []) as Entity['external_bindings'];
     const keys = bindings.map(bindingKey);
     if (new Set(keys).size !== keys.length)
       throw new DomainError(409, {
@@ -465,28 +470,30 @@ async function writeAccount(
         parameters,
       );
     }
-    await client.query(
-      'DELETE FROM external_bindings WHERE object_type=$1 AND object_id=$2',
-      [type, objectId],
-    );
-    for (const binding of bindings) {
-      const bindingId =
-        before?.external_bindings.find(
-          (entry) => bindingKey(entry) === bindingKey(binding),
-        )?.id ?? randomUUID();
+    if (type !== 'Team') {
       await client.query(
-        'INSERT INTO external_bindings (id,object_type,object_id,system,kind,scope,external_id,url) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
-        [
-          bindingId,
-          type,
-          objectId,
-          binding.system,
-          binding.kind,
-          binding.scope,
-          binding.external_id,
-          binding.url,
-        ],
+        'DELETE FROM external_bindings WHERE object_type=$1 AND object_id=$2',
+        [type, objectId],
       );
+      for (const binding of bindings) {
+        const bindingId =
+          before?.external_bindings.find(
+            (entry) => bindingKey(entry) === bindingKey(binding),
+          )?.id ?? randomUUID();
+        await client.query(
+          'INSERT INTO external_bindings (id,object_type,object_id,system,kind,scope,external_id,url) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+          [
+            bindingId,
+            type,
+            objectId,
+            binding.system,
+            binding.kind,
+            binding.scope,
+            binding.external_id,
+            binding.url,
+          ],
+        );
+      }
     }
     const after = await readAccount(client, type, objectId);
     const changed = Object.keys(after).filter(

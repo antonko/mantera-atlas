@@ -49,7 +49,7 @@ export const ipAddressesSchema = z
     'IP-адреса не должны повторяться',
   );
 export const teamFieldsSchema = common
-  .omit({ lifecycle: true, criticality: true })
+  .omit({ lifecycle: true, criticality: true, external_bindings: true })
   .extend({
     contact: z.string().trim().max(500).nullable().default(null),
   });
