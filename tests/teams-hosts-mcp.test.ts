@@ -104,7 +104,7 @@ const call = async (
 test('MCP exposes Team and Host lifecycle, filters, relations and shared history', async () => {
   const teamResult = await call(
     'create_team',
-    { name: 'MCP Team', contact: 'ops@example.com', tags: ['platform'] },
+    { name: 'MCP Team', contact: 'ops@example.com' },
     'catalog-agent',
   );
   expect(teamResult.ok).toBe(true);
@@ -142,10 +142,9 @@ test('MCP exposes Team and Host lifecycle, filters, relations and shared history
       })
     ).data.total,
   ).toBe(1);
-  expect(
-    (await call('list_teams', { q: 'ops@example.com', tag: 'platform' })).data
-      .total,
-  ).toBe(1);
+  expect((await call('list_teams', { q: 'ops@example.com' })).data.total).toBe(
+    1,
+  );
   const relations = await call('get_object_relations', {
     object_type: 'Host',
     id: host.id,
@@ -330,4 +329,20 @@ test('MCP tool discovery publishes usable schemas for both models and relations'
     expect(
       tools.find((tool) => tool.name === name)?.inputSchema.properties,
     ).not.toHaveProperty('external_bindings');
+  for (const tool of tools) {
+    expect(tool.inputSchema.properties).not.toHaveProperty('tags');
+    expect(tool.inputSchema.properties).not.toHaveProperty('tag');
+  }
+  for (const name of ['create_team', 'create_host', 'create_cloud_account'])
+    expect(
+      (
+        await call(name, {
+          name: 'Retired',
+          ...(name === 'create_cloud_account' ? { provider: 'other' } : {}),
+          tags: [],
+        })
+      ).ok,
+    ).toBe(false);
+  for (const name of ['list_teams', 'list_hosts'])
+    expect((await call(name, { tag: 'retired' })).ok).toBe(false);
 });

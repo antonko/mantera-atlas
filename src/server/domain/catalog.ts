@@ -198,7 +198,6 @@ export async function listEntities(
     const parameter = `$${values.length}`;
     if (key === 'q')
       conditions.push(`strpos(lower(c.search_text), lower(${parameter})) > 0`);
-    else if (key === 'tag') conditions.push(`${parameter} = ANY(c.tags)`);
     else conditions.push(`o.${key} = ${parameter}`);
   }
   const from = `FROM catalog_objects c JOIN ${tables[type]} o ON o.id=c.id WHERE ${conditions.join(' AND ')}`;

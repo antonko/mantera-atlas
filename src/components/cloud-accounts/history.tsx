@@ -29,7 +29,6 @@ export const fieldLabels: Record<string, string> = {
   billing_entity: 'Юрлицо-плательщик',
   lifecycle: 'Состояние',
   criticality: 'Критичность',
-  tags: 'Теги',
   links: 'Ссылки',
   external_bindings: 'Внешние привязки',
   archived_at: 'Архив',

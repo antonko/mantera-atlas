@@ -24,7 +24,6 @@ const editable = (account: Awaited<ReturnType<typeof createCloudAccount>>) => ({
   description: account.description,
   lifecycle: account.lifecycle,
   criticality: account.criticality,
-  tags: account.tags,
   links: account.links,
   external_bindings: account.external_bindings.map(
     ({ id: _id, ...binding }) => binding,
@@ -48,7 +47,6 @@ test('CRUD keeps UUID, slug, all fields, binding identity and account isolation'
       ...base,
       account_identifier: 'cloud-shop',
       billing_entity: 'ООО «Мантера»',
-      tags: ['production'],
       links: [{ title: 'Консоль', url: 'https://console.yandex.cloud' }],
       external_bindings: [
         { system: 'yandex-cloud', kind: 'cloud', external_id: 'cloud-one' },
@@ -117,7 +115,7 @@ test('CRUD keeps UUID, slug, all fields, binding identity and account isolation'
   );
 });
 
-test('strict validation rejects invalid provider, secrets in URLs, duplicate tags, unknown keys and invalid bindings without writes', async () => {
+test('strict validation rejects invalid provider, secrets in URLs, retired tags, unknown keys and invalid bindings without writes', async () => {
   for (const invalid of [
     { provider: 'aws' },
     { account_identifier: 'x'.repeat(501) },
@@ -470,34 +468,5 @@ test('account details clear and revert to snapshots created before the new field
   });
   expect((await getCloudAccountHistory(pool, account.id)).items).toHaveLength(
     5,
-  );
-});
-
-test('tags trim edge whitespace and reject invalid values and normalized duplicates', async () => {
-  const account = await createCloudAccount(
-    pool,
-    { ...base, tags: [' production ', '\tplatform\n'] },
-    context,
-  );
-  expect(account.tags).toEqual(['production', 'platform']);
-  const changed = await updateCloudAccount(
-    pool,
-    account.id,
-    { ...editable(account), tags: [' new-tag '] },
-    context,
-  );
-  expect((await getCloudAccount(pool, account.id)).tags).toEqual(['new-tag']);
-  for (const tags of [['bad tag'], [' '], ['same', ' same ']]) {
-    await expect(
-      updateCloudAccount(
-        pool,
-        account.id,
-        { ...editable(changed), tags },
-        context,
-      ),
-    ).rejects.toThrow();
-  }
-  expect((await getCloudAccountHistory(pool, account.id)).items).toHaveLength(
-    2,
   );
 });

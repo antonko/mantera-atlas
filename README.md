@@ -101,11 +101,14 @@ Init не повторяется на существующем volume. Изме�
 | `pnpm db:backup -- /tmp/atlas-test.dump` | Custom backup локальной atlas_test, без перезаписи существующего файла |
 | `pnpm db:restore -- /tmp/atlas-test.dump` | Restore только в заранее созданную пустую локальную atlas_restore |
 
-Bootstrap `SELECT 1` сохранён; следующие миграции создают cloud_accounts, external_bindings,
-audit_events и read-only catalog_objects/graph_edges. История
-ведётся штатно в `drizzle.__drizzle_migrations`. Будущие схемы добавляются новыми
-миграциями, существующие применённые файлы не редактируются. Миграции перед стартом
-запускает один процесс. В production они выполняются отдельной командой.
+На этапе разработки по решению владельца от 17.11.2026 прежняя цепочка схлопнута
+в одну начальную миграцию `0000_baseline.sql`: таблицы cloud_accounts, teams, hosts,
+external_bindings, audit_events и read-only catalog_objects/graph_edges, без тегов.
+Она предназначена для новой базы; автоматического обновления старой dev-схемы нет.
+Текущая локальная atlas_dev уже приведена к ней без удаления объектов; старый аудит
+очищен по разрешению владельца. Функция истории новых изменений сохранена.
+Применение ведётся штатно в `drizzle.__drizzle_migrations`; повторный запуск безопасен.
+Миграции перед стартом запускает один процесс. В production — отдельная команда.
 
 Тесты требуют отдельный TEST_DATABASE_URL; fallback на DATABASE_URL отсутствует.
 Перед DDL guard проверяет назначение, фактические базу/роль и отдельность от primary.

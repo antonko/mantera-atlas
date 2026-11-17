@@ -4,7 +4,7 @@
 
 `cloud_accounts`: id UUID, slug UNIQUE (включая архив), name (1–200), description nullable,
 lifecycle planned/active/deprecated (active по умолчанию), criticality nullable low/medium/high/critical,
-tags (до 20, slug-формат, без дублей), links [{title,url}], provider yandex-cloud/selectel/timeweb/other,
+links [{title,url}], provider yandex-cloud/selectel/timeweb/other,
 revision с 1, created_at/updated_at/archived_at timestamptz. Общие колонки определены один раз.
 Ссылки owner_team_id/operator_team_id отложены решением пользователя, не принимаются в DTO.
 

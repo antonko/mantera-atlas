@@ -147,23 +147,10 @@ export function AccountDetails({
       </Text>
     </section>
   );
-  const tagsAndLinks = (
+  const links = (
     <section className={ui.card}>
       <Stack gap="md">
-        <Title order={2}>Теги и ссылки</Title>
-        <Title order={3}>Теги</Title>
-        {account.tags.length ? (
-          <Group gap="sm">
-            {account.tags.map((tag) => (
-              <Badge key={tag} color="gray">
-                {tag}
-              </Badge>
-            ))}
-          </Group>
-        ) : (
-          <Text c="dimmed">Теги не указаны</Text>
-        )}
-        <Title order={3}>Ссылки</Title>
+        <Title order={2}>Ссылки</Title>
         {account.links.length ? (
           account.links.map((link, index) => (
             <Anchor
@@ -307,7 +294,7 @@ export function AccountDetails({
           aria-label="Сведения об объекте"
         >
           {information}
-          {tagsAndLinks}
+          {links}
           {metadata}
         </aside>
       </div>

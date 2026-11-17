@@ -101,7 +101,6 @@ export const catalogEventSchema = eventSchema.extend({
 export type CatalogEvent = z.infer<typeof catalogEventSchema>;
 const filters = listQuerySchema.extend({
   q: z.string().trim().max(500).optional(),
-  tag: slugSchema.optional(),
   archive: z.enum(['all', 'active', 'archived']).default('all'),
 });
 export const teamQuerySchema = filters;

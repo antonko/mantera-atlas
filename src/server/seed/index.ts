@@ -10,7 +10,6 @@ export async function seed(pool: Pool) {
       name: 'Платформа',
       slug: 'platform',
       contact: 'platform@example.com',
-      tags: ['platform'],
     },
     { name: 'Команда SHOP', slug: 'shop-team', contact: 'shop@example.com' },
   ]) {
@@ -30,7 +29,6 @@ export async function seed(pool: Pool) {
       slug: 'yc-shop',
       provider: 'yandex-cloud',
       description: 'Production-аккаунт продукта SHOP',
-      tags: ['production'],
       external_bindings: [
         {
           system: 'yandex-cloud',
@@ -45,7 +43,6 @@ export async function seed(pool: Pool) {
       slug: 'yc-platform',
       provider: 'yandex-cloud',
       description: 'Общая production-платформа',
-      tags: ['platform'],
     },
     {
       name: 'Selectel Production',
@@ -89,7 +86,6 @@ export async function seed(pool: Pool) {
         { name: 'ubuntu', version: '24.04 LTS' },
         { name: 'docker', version: '27' },
       ],
-      tags: ['production'],
       cloud_account_id: account.id,
     },
     {

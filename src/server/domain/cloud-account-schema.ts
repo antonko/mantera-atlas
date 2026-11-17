@@ -114,14 +114,6 @@ export const accountFieldsSchema = z.strictObject({
   billing_entity: nullableText(500).default(null),
   lifecycle: z.enum(lifecycles).default('active'),
   criticality: z.enum(criticalities).nullable().default(null),
-  tags: z
-    .array(z.string().trim().pipe(slugSchema))
-    .max(20)
-    .refine(
-      (tags) => new Set(tags).size === tags.length,
-      'Теги не должны повторяться',
-    )
-    .default([]),
   links: z.array(linkSchema).max(50).default([]),
   external_bindings: z.array(bindingSchema).max(50).default([]),
 });

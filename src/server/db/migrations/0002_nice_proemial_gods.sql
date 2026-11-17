@@ -1,4 +1,0 @@
-CREATE VIEW "public"."catalog_objects" AS (select "id", "slug", "name", "description", "lifecycle", "criticality", "tags", "links", "revision", "created_at", "updated_at", "archived_at", 'CloudAccount' as "object_type", concat_ws(' ', "name", "slug", "description", array_to_string("tags", ' '), (SELECT string_agg(external_id, ' ') FROM external_bindings WHERE object_type = 'CloudAccount' AND object_id = "cloud_accounts"."id")) as "search_text" from "cloud_accounts");--> statement-breakpoint
-CREATE VIEW "public"."graph_edges" AS (SELECT NULL::text AS relation_type, NULL::text AS source_type, NULL::uuid AS source_id,
-  NULL::text AS target_type, NULL::uuid AS target_id, NULL::boolean AS required,
-  NULL::text AS purpose, NULL::text AS protocol, NULL::text AS runtime WHERE false);

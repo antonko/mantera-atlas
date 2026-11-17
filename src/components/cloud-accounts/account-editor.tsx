@@ -592,18 +592,6 @@ export function AccountEditor({
                         />
                       );
                     })}
-                  <TagsInput
-                    label="Теги"
-                    description="До 20, латиница, цифры и дефис. Пробелы по краям убираются. Enter добавляет тег."
-                    maxTags={20}
-                    {...form.getInputProps('tags')}
-                    error={
-                      form.errors.tags ??
-                      Object.entries(form.errors).find(([path]) =>
-                        path.startsWith('tags.'),
-                      )?.[1]
-                    }
-                  />
                 </div>
                 {type === 'Host' && (
                   <Stack gap="sm">

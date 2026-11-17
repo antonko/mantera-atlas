@@ -188,7 +188,7 @@ test('combined filters are applied before pagination; literals, contact, hostnam
   const owner = await createEntity(
     pool,
     'Team',
-    { name: 'DevOps', contact: 'ops@example.com', tags: ['platform'] },
+    { name: 'DevOps', contact: 'ops@example.com' },
     context,
   );
   const account = await createEntity(
@@ -205,7 +205,6 @@ test('combined filters are applied before pagination; literals, contact, hostnam
         name: `Node ${index}`,
         kind: 'vm',
         hostname: `node-${index}`,
-        tags: ['prod'],
         criticality: 'high',
         owner_team_id: owner.id,
         cloud_account_id: account.id,
@@ -219,7 +218,6 @@ test('combined filters are applied before pagination; literals, contact, hostnam
     );
   const filter = {
     q: 'ubuntu 24.04',
-    tag: 'prod',
     kind: 'vm',
     criticality: 'high',
     lifecycle: 'active',
@@ -238,13 +236,11 @@ test('combined filters are applied before pagination; literals, contact, hostnam
     (
       await listEntities(pool, 'Team', {
         q: 'ops@example.com',
-        tag: 'platform',
       })
     ).total,
   ).toBe(1);
   expect((await listEntities(pool, 'Host', { q: '%' })).total).toBe(0);
   expect((await listEntities(pool, 'Host', { q: 'all' })).total).toBe(0);
-  expect((await listEntities(pool, 'Host', { tag: 'all' })).total).toBe(0);
   const archive = await operateEntity(
     pool,
     'Host',
@@ -537,4 +533,37 @@ test('seed preserves manually edited hosts and teams on repeat', async () => {
   expect(await listChanges(pool, { limit: 100 })).toEqual(before);
   expect((await listEntities(pool, 'Host')).total).toBe(2);
   expect((await listEntities(pool, 'Team')).total).toBe(2);
+});
+
+test('all models reject retired tags and tag filters', async () => {
+  for (const type of ['CloudAccount', 'Team', 'Host'] as const) {
+    const input = {
+      name: 'Without labels',
+      ...(type === 'CloudAccount' ? { provider: 'other' } : {}),
+    };
+    await expect(
+      createEntity(pool, type, { ...input, tags: [] }, context),
+    ).rejects.toThrow();
+    const entity = await createEntity(pool, type, input, context);
+    expect(entity).not.toHaveProperty('tags');
+    expect((await listEntities(pool, type)).items[0]).not.toHaveProperty(
+      'tags',
+    );
+    await expect(
+      listEntities(pool, type, { tag: 'removed' }),
+    ).rejects.toThrow();
+    await expect(
+      updateEntity(
+        pool,
+        type,
+        entity.id,
+        { ...editable(type, entity), tags: [] },
+        context,
+      ),
+    ).rejects.toThrow();
+    const events = (await getEntityHistory(pool, type, entity.id)).items;
+    expect(events).toHaveLength(1);
+    expect(events[0].after).not.toHaveProperty('tags');
+    expect(events[0].changed_fields).not.toContain('tags');
+  }
 });

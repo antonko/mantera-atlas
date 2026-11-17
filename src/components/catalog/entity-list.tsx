@@ -81,11 +81,6 @@ export function EntityList({
             onChange={(event) => change('q', event.currentTarget.value)}
             maxLength={500}
           />
-          <TextInput
-            label="Тег"
-            value={filters.tag ?? ''}
-            onChange={(event) => change('tag', event.currentTarget.value)}
-          />
           <Select
             label="Архив"
             data={[
@@ -202,7 +197,6 @@ export function EntityList({
                     <Table.Th>Состояние</Table.Th>
                   </>
                 )}
-                <Table.Th>Теги</Table.Th>
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
@@ -277,9 +271,6 @@ export function EntityList({
                       </Table.Td>
                     </>
                   ) : null}
-                  <Table.Td>
-                    {item.tags.length ? item.tags.join(', ') : 'Не указаны'}
-                  </Table.Td>
                 </Table.Tr>
               ))}
             </Table.Tbody>
