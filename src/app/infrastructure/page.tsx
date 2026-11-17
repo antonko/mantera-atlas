@@ -23,7 +23,7 @@ export default async function Infrastructure({
   }
   return (
     <>
-      <PageHeader title="Инфраструктура">
+      <PageHeader title="Облачные аккаунты">
         <Button component="a" href="/infrastructure/new">
           Создать аккаунт
         </Button>

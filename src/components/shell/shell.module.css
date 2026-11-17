@@ -40,6 +40,10 @@
   color: var(--atlas-muted);
   font-size: 0.875rem;
 }
+.navChildren {
+  padding-left: 0.75rem;
+  margin-bottom: 0.5rem;
+}
 .navLink {
   display: flex;
   align-items: center;

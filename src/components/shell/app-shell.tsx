@@ -1,6 +1,6 @@
 'use client';
 
-import { ActionIcon, Badge, Button, Drawer, Kbd, Text } from '@mantine/core';
+import { ActionIcon, Button, Drawer, Kbd, Text } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import { Spotlight, spotlight } from '@mantine/spotlight';
 import { ListIcon } from '@phosphor-icons/react/dist/ssr/List';
@@ -8,7 +8,11 @@ import { MagnifyingGlassIcon } from '@phosphor-icons/react/dist/ssr/MagnifyingGl
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { ThemeToggle } from '@/theme/theme-toggle';
-import { foundationNavigation, navigation } from './navigation';
+import {
+  foundationNavigation,
+  navigation,
+  navigationLinks,
+} from './navigation';
 import styles from './shell.module.css';
 
 function Brand() {
@@ -23,48 +27,58 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [opened, { open, close }] = useDisclosure(false);
-  const section = [...navigation, ...foundationNavigation].find(
+  const section = [...navigationLinks, ...foundationNavigation].find(
     (item) =>
       item.href === pathname ||
       (item.href !== '/' && pathname.startsWith(`${item.href}/`)),
   );
 
-  const FoundationIcon = foundationNavigation[0].icon;
+  const renderLink = ({
+    href,
+    label,
+    icon: Icon,
+  }: (typeof navigationLinks)[number]) => (
+    <Link
+      key={href}
+      href={href}
+      className={styles.navLink}
+      aria-current={
+        pathname === href || (href !== '/' && pathname.startsWith(`${href}/`))
+          ? 'page'
+          : undefined
+      }
+      onClick={close}
+    >
+      <Icon size={20} aria-hidden="true" />
+      <span>{label}</span>
+    </Link>
+  );
   const links = (mobile = false) => (
     <nav
       aria-label={mobile ? 'Мобильная навигация' : 'Основная навигация'}
       className={styles.nav}
     >
       <Text className={styles.navLabel}>Каталог</Text>
-      {navigation.map(({ href, label, icon: Icon }) => (
-        <Link
-          key={href}
-          href={href}
-          className={styles.navLink}
-          aria-current={
-            pathname === href ||
-            (href !== '/' && pathname.startsWith(`${href}/`))
-              ? 'page'
-              : undefined
-          }
-          onClick={close}
-        >
-          <Icon size={20} aria-hidden="true" />
-          <span>{label}</span>
-        </Link>
-      ))}
-      <Text className={styles.navLabel} mt="lg">
-        Рабочая среда
-      </Text>
-      <Link
-        href="/ui"
-        className={styles.navLink}
-        aria-current={pathname.startsWith('/ui') ? 'page' : undefined}
-        onClick={close}
-      >
-        <FoundationIcon size={20} aria-hidden="true" />
-        <span>Основа интерфейса</span>
-      </Link>
+      {navigation.map((item) =>
+        'children' in item ? (
+          <section key={item.label} aria-label={item.label}>
+            <Text
+              component="h2"
+              className={styles.navLabel}
+              mt="sm"
+              mb={0}
+              fw={400}
+            >
+              {item.label}
+            </Text>
+            <div className={styles.navChildren}>
+              {item.children.map(renderLink)}
+            </div>
+          </section>
+        ) : (
+          renderLink(item)
+        ),
+      )}
     </nav>
   );
 
@@ -82,9 +96,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
         {links()}
         <div className={styles.sideFoot}>
-          <Badge variant="light" color="gray">
-            UI-основа
-          </Badge>
           <Text size="sm" c="dimmed">
             Единое пространство
             <br />
@@ -149,7 +160,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {links(true)}
       </Drawer>
       <Spotlight
-        actions={[...navigation, ...foundationNavigation].map(
+        actions={[...navigationLinks, ...foundationNavigation].map(
           ({ href, label, description, icon: Icon }) => ({
             id: href,
             label,

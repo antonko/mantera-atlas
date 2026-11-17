@@ -1,12 +1,15 @@
-import { BuildingsIcon } from '@phosphor-icons/react/dist/ssr/Buildings';
 import { ChartPieSliceIcon } from '@phosphor-icons/react/dist/ssr/ChartPieSlice';
 import { ClockCounterClockwiseIcon } from '@phosphor-icons/react/dist/ssr/ClockCounterClockwise';
+import { CloudIcon } from '@phosphor-icons/react/dist/ssr/Cloud';
 import { CubeIcon } from '@phosphor-icons/react/dist/ssr/Cube';
 import { DatabaseIcon } from '@phosphor-icons/react/dist/ssr/Database';
 import { DiamondsFourIcon } from '@phosphor-icons/react/dist/ssr/DiamondsFour';
 import { GitBranchIcon } from '@phosphor-icons/react/dist/ssr/GitBranch';
+import { GitForkIcon } from '@phosphor-icons/react/dist/ssr/GitFork';
+import { GraphIcon } from '@phosphor-icons/react/dist/ssr/Graph';
+import { HardDrivesIcon } from '@phosphor-icons/react/dist/ssr/HardDrives';
+import { LinkIcon } from '@phosphor-icons/react/dist/ssr/Link';
 import { PaletteIcon } from '@phosphor-icons/react/dist/ssr/Palette';
-import { RocketLaunchIcon } from '@phosphor-icons/react/dist/ssr/RocketLaunch';
 import { UsersThreeIcon } from '@phosphor-icons/react/dist/ssr/UsersThree';
 
 export const navigation = [
@@ -29,28 +32,45 @@ export const navigation = [
     description: 'Сервисы и их зависимости',
   },
   {
-    href: '/deployments',
-    label: 'Развёртывания',
-    icon: RocketLaunchIcon,
-    description: 'Окружения и методы деплоя',
+    href: '/repositories',
+    label: 'Репозитории',
+    icon: GitForkIcon,
+    description: 'Исходный код и инфраструктурные конфигурации',
   },
   {
-    href: '/infrastructure',
     label: 'Инфраструктура',
-    icon: BuildingsIcon,
-    description: 'Хосты, кластеры и облачные площадки',
-  },
-  {
-    href: '/hosts',
-    label: 'Серверы',
-    icon: BuildingsIcon,
-    description: 'Production-серверы',
+    children: [
+      {
+        href: '/infrastructure',
+        label: 'Облачные аккаунты',
+        icon: CloudIcon,
+        description: 'Аккаунты на облачных площадках',
+      },
+      {
+        href: '/hosts',
+        label: 'Серверы',
+        icon: HardDrivesIcon,
+        description: 'Production-серверы',
+      },
+      {
+        href: '/kubernetes-clusters',
+        label: 'Kubernetes-кластеры',
+        icon: GraphIcon,
+        description: 'Собственные и managed-кластеры Kubernetes',
+      },
+    ],
   },
   {
     href: '/data',
     label: 'Данные',
     icon: DatabaseIcon,
     description: 'Ресурсы данных',
+  },
+  {
+    href: '/external-dependencies',
+    label: 'Внешние зависимости',
+    icon: LinkIcon,
+    description: 'Внешние системы и API, используемые сервисами',
   },
   {
     href: '/teams',
@@ -71,6 +91,17 @@ export const navigation = [
     description: 'Общий журнал изменений',
   },
 ] as const;
+
+type NavigationLink = {
+  href: string;
+  label: string;
+  icon: typeof CubeIcon;
+  description: string;
+};
+
+export const navigationLinks = navigation.flatMap<NavigationLink>((item) =>
+  'children' in item ? [...item.children] : [item],
+);
 
 export const foundationNavigation = [
   {

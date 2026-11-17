@@ -1,11 +1,11 @@
 import { notFound } from 'next/navigation';
-import { navigation } from '@/components/shell/navigation';
+import { navigationLinks } from '@/components/shell/navigation';
 import { ContentState } from '@/components/ui/content-state';
 import { PageHeader } from '@/components/ui/page-header';
 import styles from '@/components/ui/ui.module.css';
 
 export function generateStaticParams() {
-  return navigation
+  return navigationLinks
     .filter(
       (item) =>
         item.href !== '/' &&
@@ -22,7 +22,7 @@ export default async function Section({
   params: Promise<{ section: string }>;
 }) {
   const { section } = await params;
-  const item = navigation.find((entry) => entry.href === `/${section}`);
+  const item = navigationLinks.find((entry) => entry.href === `/${section}`);
   if (!item) notFound();
   return (
     <>
