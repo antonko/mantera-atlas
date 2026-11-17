@@ -122,10 +122,20 @@
 }
 
 .filterToggle {
-  min-height: 32px;
   color: var(--atlas-link);
+}
+.filterToggle,
+.filterReset {
+  min-height: 32px;
 
   @media (pointer: coarse), (max-width: 36em) {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 36em) {
+  .filters :global(.mantine-CloseButton-root) {
+    min-width: 44px;
     min-height: 44px;
   }
 }

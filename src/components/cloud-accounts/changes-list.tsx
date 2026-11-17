@@ -1,10 +1,18 @@
 'use client';
-import { Button, Select, Stack, TextInput } from '@mantine/core';
-import { useState } from 'react';
+import {
+  Button,
+  CloseButton,
+  Select,
+  Stack,
+  Text,
+  TextInput,
+} from '@mantine/core';
+import { useDebouncedCallback } from '@mantine/hooks';
+import { useRef, useState } from 'react';
 import { loadChanges } from '@/app/infrastructure/actions';
+import { ContentState } from '@/components/ui/content-state';
 import type { CatalogEvent as AuditEvent } from '@/server/domain/catalog-schema';
 import { activeOrigins } from '@/server/domain/cloud-account-schema';
-import { ContentState } from '../ui/content-state';
 import styles from './accounts.module.css';
 import { EventList } from './history';
 import { actionLabels, options } from './labels';
@@ -20,19 +28,22 @@ export function ChangesList({
   const [activeFilters, setActiveFilters] = useState<Record<string, string>>(
     {},
   );
-  async function load(more = false) {
+  const requestId = useRef(0);
+  async function load(more = false, values = filters) {
+    const request = ++requestId.current;
     setLoading(true);
     setError('');
     const query = more
       ? activeFilters
-      : Object.fromEntries(
-          Object.entries(filters).filter(([, value]) => value),
-        );
+      : Object.fromEntries(Object.entries(values).filter(([, value]) => value));
     try {
       const result = await loadChanges({
         ...query,
+        ...(query.from ? { from: new Date(query.from).toISOString() } : {}),
+        ...(query.to ? { to: new Date(query.to).toISOString() } : {}),
         ...(more && data.next_cursor ? { cursor: data.next_cursor } : {}),
       });
+      if (request !== requestId.current) return;
       if (result.ok) {
         setData({
           items: more
@@ -43,24 +54,45 @@ export function ChangesList({
         if (!more) setActiveFilters(query);
       } else setError(result.error.message);
     } catch {
-      setError('Не удалось загрузить журнал. Повторите попытку.');
+      if (request === requestId.current)
+        setError('Не удалось загрузить журнал. Повторите попытку.');
     } finally {
-      setLoading(false);
+      if (request === requestId.current) setLoading(false);
     }
   }
-  const change = (key: string, value: string | null) =>
-    setFilters({ ...filters, [key]: value ?? '' });
+  const search = useDebouncedCallback((values: Record<string, string>) => {
+    void load(false, values);
+  }, 350);
+  const change = (key: string, value: string | null, immediate = false) => {
+    const next = { ...filters, [key]: value ?? '' };
+    setFilters(next);
+    ++requestId.current;
+    search.cancel();
+    if (immediate || !value) void load(false, next);
+    else search(next);
+  };
   return (
     <Stack gap="lg">
       <form
         onSubmit={(event) => {
           event.preventDefault();
+          search.cancel();
           void load();
         }}
-        className={styles.filters}
+        className={`${styles.fields} ${styles.changeFilters}`}
       >
         <TextInput
           label="UUID объекта"
+          rightSectionPointerEvents="all"
+          rightSection={
+            filters.object_id ? (
+              <CloseButton
+                aria-label="Очистить: UUID объекта"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => change('object_id', '')}
+              />
+            ) : null
+          }
           value={filters.object_id ?? ''}
           onChange={(event) => change('object_id', event.currentTarget.value)}
         />
@@ -69,56 +101,69 @@ export function ChangesList({
           placeholder="Все"
           data={['CloudAccount', 'Team', 'Host']}
           value={filters.object_type ?? null}
-          onChange={(value) => change('object_type', value)}
+          onChange={(value) => change('object_type', value, true)}
           clearable
+          clearButtonProps={{ 'aria-label': 'Очистить фильтр' }}
         />
         <Select
           label="Операция"
           placeholder="Все"
           data={options(actionLabels)}
           clearable
+          clearButtonProps={{ 'aria-label': 'Очистить фильтр' }}
           value={filters.action ?? null}
-          onChange={(value) => change('action', value)}
+          onChange={(value) => change('action', value, true)}
         />
         <Select
           label="Источник"
           placeholder="Все"
           data={[...activeOrigins]}
           clearable
+          clearButtonProps={{ 'aria-label': 'Очистить фильтр' }}
           value={filters.origin ?? null}
-          onChange={(value) => change('origin', value)}
+          onChange={(value) => change('origin', value, true)}
         />
         <TextInput
           label="Подпись инициатора"
+          rightSectionPointerEvents="all"
+          rightSection={
+            filters.actor_label ? (
+              <CloseButton
+                aria-label="Очистить: Подпись инициатора"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => change('actor_label', '')}
+              />
+            ) : null
+          }
           value={filters.actor_label ?? ''}
           onChange={(event) => change('actor_label', event.currentTarget.value)}
         />
         <TextInput
           type="datetime-local"
           label="С"
-          onChange={(event) =>
-            change(
-              'from',
-              event.currentTarget.value
-                ? new Date(event.currentTarget.value).toISOString()
-                : '',
-            )
-          }
+          value={filters.from ?? ''}
+          onChange={(event) => change('from', event.currentTarget.value)}
         />
         <TextInput
           type="datetime-local"
           label="По"
-          onChange={(event) =>
-            change(
-              'to',
-              event.currentTarget.value
-                ? new Date(event.currentTarget.value).toISOString()
-                : '',
-            )
-          }
+          value={filters.to ?? ''}
+          onChange={(event) => change('to', event.currentTarget.value)}
         />
-        <Button type="submit" variant="default" loading={loading}>
-          Применить фильтры
+        <Button
+          variant="subtle"
+          color="gray"
+          size="compact-sm"
+          justify="flex-start"
+          className={styles.filterReset}
+          disabled={!Object.values(filters).some(Boolean)}
+          onClick={() => {
+            search.cancel();
+            setFilters({});
+            void load(false, {});
+          }}
+        >
+          Сбросить
         </Button>
       </form>
       {error && (
@@ -131,18 +176,24 @@ export function ChangesList({
           }}
         />
       )}
-      {loading && (
-        <ContentState
-          kind="loading"
-          title="Загружаем изменения"
-          description="Читаем журнал"
-        />
-      )}
-      <EventList items={data.items} />
+      <Text size="sm" c="dimmed" role="status" aria-live="polite">
+        {loading ? 'Обновляем журнал…' : `Событий: ${data.items.length}`}
+      </Text>
+      <div aria-busy={loading}>
+        {!data.items.length && Object.values(activeFilters).some(Boolean) ? (
+          <ContentState
+            kind="empty"
+            title="Ничего не найдено"
+            description="Измените или сбросьте фильтры журнала."
+          />
+        ) : (
+          <EventList items={data.items} />
+        )}
+      </div>
       {data.next_cursor && (
         <Button
           variant="default"
-          disabled={loading}
+          disabled={loading || search.isPending()}
           onClick={() => {
             void load(true);
           }}

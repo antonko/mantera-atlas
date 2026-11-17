@@ -61,7 +61,7 @@ export async function CatalogPage({
     const data = await listEntities(pool, type, query);
     content = (
       <EntityList
-        key={JSON.stringify(query)}
+        key={type}
         type={type}
         data={data}
         summaries={await getListSummaries(pool, type, data.items)}

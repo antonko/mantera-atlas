@@ -123,8 +123,10 @@ export function EventList({
               <Badge color="gray">{event.origin}</Badge>
             </Group>
             <Text size="sm" c="dimmed">
-              {new Date(event.occurred_at).toLocaleString('ru-RU')} ·{' '}
-              {event.actor_label ?? 'anonymous'} ·{' '}
+              {new Date(event.occurred_at).toLocaleString('ru-RU', {
+                timeZone: 'Europe/Moscow',
+              })}{' '}
+              · {event.actor_label ?? 'anonymous'} ·{' '}
               {entityLabels[event.object_type]} · {event.after.name}
             </Text>
           </Accordion.Control>

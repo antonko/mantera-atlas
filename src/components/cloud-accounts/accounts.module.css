@@ -178,3 +178,15 @@
   color: var(--atlas-diff-after);
   background: var(--atlas-diff-after-bg);
 }
+
+.filterReset {
+  justify-self: start;
+  min-height: 32px;
+}
+@media (max-width: 36em) {
+  .filterReset,
+  .changeFilters :global(.mantine-CloseButton-root) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}

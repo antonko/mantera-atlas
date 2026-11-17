@@ -2,7 +2,9 @@
 import {
   Badge,
   Button,
+  CloseButton,
   Group,
+  Highlight,
   Pagination,
   Select,
   Stack,
@@ -10,13 +12,14 @@ import {
   Text,
   TextInput,
 } from '@mantine/core';
+import { useDebouncedCallback } from '@mantine/hooks';
 import { CaretDownIcon } from '@phosphor-icons/react/dist/ssr/CaretDown';
 import { CaretUpIcon } from '@phosphor-icons/react/dist/ssr/CaretUp';
 import { CloudIcon } from '@phosphor-icons/react/dist/ssr/Cloud';
 import { StackIcon } from '@phosphor-icons/react/dist/ssr/Stack';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState, useTransition } from 'react';
 import {
   criticalityLabels,
   lifecycleLabels,
@@ -49,8 +52,25 @@ export function EntityList({
       ),
     ),
   );
-  const change = (key: string, value: string | null) =>
-    setFilters({ ...filters, [key]: value ?? '' });
+  const [pending, startTransition] = useTransition();
+  const requestedQuery = useRef('');
+  const searchRef = useRef<HTMLInputElement>(null);
+  function apply(values: Record<string, string>, page = 1, replace = true) {
+    const target = url(values, page);
+    requestedQuery.current = target.split('?')[1];
+    startTransition(() => {
+      if (replace) router.replace(target, { scroll: false });
+      else router.push(target, { scroll: false });
+    });
+  }
+  const search = useDebouncedCallback(apply, 350);
+  const change = (key: string, value: string | null) => {
+    const next = { ...filters, [key]: value ?? '' };
+    setFilters(next);
+    search.cancel();
+    if (key === 'q' && value) search(next);
+    else apply(next);
+  };
   function url(values: Record<string, string>, page = 1) {
     const params = new URLSearchParams(
       Object.entries(values).filter(([key, value]) => value && key !== 'page'),
@@ -82,45 +102,67 @@ export function EntityList({
       ([key, value]) =>
         !['page', 'page_size'].includes(key) && value && value !== 'all',
     );
-  const actions = (
-    <>
-      <Button type="submit">Применить</Button>
-      {canReset && (
-        <Button
-          variant="subtle"
-          onClick={() => {
-            setFilters({});
-            router.push(url({}));
-          }}
-        >
-          Сбросить
-        </Button>
-      )}
-    </>
+  const queryString = new URLSearchParams(active).toString();
+  useLayoutEffect(() => {
+    // Ответ своего запроса не должен затирать текст, набранный во время загрузки.
+    if (queryString === requestedQuery.current) return;
+    search.cancel();
+    requestedQuery.current = queryString;
+    setFilters(Object.fromEntries(new URLSearchParams(queryString)));
+  }, [queryString, search]);
+  const highlight = (value: string) => (
+    <Highlight
+      component="span"
+      inherit
+      highlight={active.q?.trim() || []}
+      highlightStyles={{
+        background: 'var(--atlas-accent-soft)',
+        color: 'var(--atlas-text)',
+        fontWeight: 700,
+      }}
+    >
+      {value}
+    </Highlight>
   );
   return (
-    <Stack gap="lg">
+    <Stack gap="lg" aria-busy={pending}>
       {type === 'Host' && (
         <form
           className={styles.filters}
           onSubmit={(event) => {
             event.preventDefault();
-            router.push(url(filters));
+            search.cancel();
+            apply(filters);
           }}
         >
           <div className={styles.primaryFilters}>
             <TextInput
+              ref={searchRef}
               label="Поиск"
               placeholder="Название, hostname, IP, стек"
               value={filters.q ?? ''}
               onChange={(event) => change('q', event.currentTarget.value)}
               maxLength={500}
+              rightSectionPointerEvents="all"
+              rightSection={
+                filters.q ? (
+                  <CloseButton
+                    aria-label="Очистить поиск"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => {
+                      change('q', '');
+                      searchRef.current?.focus();
+                    }}
+                  />
+                ) : null
+              }
             />
             <Select
               label="Облачный аккаунт"
               placeholder="Все аккаунты"
               searchable
               clearable
+              clearButtonProps={{ 'aria-label': 'Очистить фильтр' }}
               value={filters.cloud_account_id || null}
               onChange={(value) => change('cloud_account_id', value)}
               data={choices
@@ -150,7 +192,20 @@ export function EntityList({
                 Фильтры
                 {advancedCount > 0 && ` · ${advancedCount}`}
               </Button>
-              {!advancedOpen && actions}
+              <Button
+                variant="subtle"
+                color="gray"
+                size="compact-sm"
+                className={styles.filterReset}
+                disabled={!canReset}
+                onClick={() => {
+                  search.cancel();
+                  setFilters({});
+                  apply({});
+                }}
+              >
+                Сбросить
+              </Button>
             </Group>
           </div>
           <div id="host-advanced-filters" hidden={!advancedOpen}>
@@ -173,6 +228,7 @@ export function EntityList({
                   { value: 'bare-metal', label: 'Физический сервер' },
                 ]}
                 clearable
+                clearButtonProps={{ 'aria-label': 'Очистить фильтр' }}
                 value={filters.kind || null}
                 onChange={(value) => change('kind', value)}
               />
@@ -180,6 +236,7 @@ export function EntityList({
                 label="Состояние"
                 data={options(lifecycleLabels)}
                 clearable
+                clearButtonProps={{ 'aria-label': 'Очистить фильтр' }}
                 value={filters.lifecycle || null}
                 onChange={(value) => change('lifecycle', value)}
               />
@@ -187,6 +244,7 @@ export function EntityList({
                 label="Критичность"
                 data={options(criticalityLabels)}
                 clearable
+                clearButtonProps={{ 'aria-label': 'Очистить фильтр' }}
                 value={filters.criticality || null}
                 onChange={(value) => change('criticality', value)}
               />
@@ -200,6 +258,7 @@ export function EntityList({
                   }
                   searchable
                   clearable
+                  clearButtonProps={{ 'aria-label': 'Очистить фильтр' }}
                   value={filters[key] || null}
                   onChange={(value) => change(key, value)}
                   data={choices
@@ -212,14 +271,11 @@ export function EntityList({
                 />
               ))}
             </div>
-            <Group gap="xs" mt="sm">
-              {actions}
-            </Group>
           </div>
         </form>
       )}
-      <Text size="sm" c="dimmed">
-        Найдено: {data.total}
+      <Text size="sm" c="dimmed" role="status" aria-live="polite">
+        {pending ? 'Обновляем список…' : `Найдено: ${data.total}`}
       </Text>
       {data.items.length ? (
         <section
@@ -258,10 +314,10 @@ export function EntityList({
                 <Table.Tr key={item.id}>
                   <Table.Td>
                     <Link href={`${entityPaths[type]}/${item.slug}`}>
-                      {item.name}
+                      {highlight(item.name)}
                     </Link>
                     <Text size="sm" c="dimmed">
-                      {item.slug}
+                      {highlight(item.slug)}
                     </Text>
                     {item.description && (
                       <Text
@@ -271,7 +327,7 @@ export function EntityList({
                         title={item.description}
                         mt={4}
                       >
-                        {item.description}
+                        {highlight(item.description)}
                       </Text>
                     )}
                     {'contact' in item && item.archived_at && (
@@ -297,10 +353,12 @@ export function EntityList({
                     <>
                       <Table.Td>
                         <Text size="sm" className={styles.technical}>
-                          {item.hostname || 'Hostname не указан'}
+                          {highlight(item.hostname || 'Hostname не указан')}
                         </Text>
                         <Text size="sm" c="dimmed" className={styles.technical}>
-                          {item.ip_addresses.join(', ') || 'IP не указаны'}
+                          {highlight(
+                            item.ip_addresses.join(', ') || 'IP не указаны',
+                          )}
                         </Text>
                         <Text size="sm">
                           {item.kind === 'vm'
@@ -375,9 +433,11 @@ export function EntityList({
                                 .map((part) => `${part.name} ${part.version}`)
                                 .join(', ')}
                             >
-                              {item.stack
-                                .map((part) => `${part.name} ${part.version}`)
-                                .join(' · ')}
+                              {highlight(
+                                item.stack
+                                  .map((part) => `${part.name} ${part.version}`)
+                                  .join(' · '),
+                              )}
                             </Text>
                           </div>
                         )}
@@ -417,7 +477,10 @@ export function EntityList({
             aria-label="Страницы каталога"
             value={data.page}
             total={Math.ceil(data.total / data.page_size)}
-            onChange={(page) => router.push(url(active, page))}
+            onChange={(page) => {
+              search.cancel();
+              apply(filters, page, false);
+            }}
           />
         </Group>
       )}
