@@ -11,12 +11,14 @@ export const relationLabels: Record<string, string> = {
 export function RelationsList({
   data,
   incomingOnly = false,
+  grouped = false,
 }: {
   data: Relations;
   incomingOnly?: boolean;
+  grouped?: boolean;
 }) {
   return (
-    <Stack gap="lg">
+    <Stack gap={grouped ? 0 : 'lg'}>
       {!incomingOnly && (
         <section className={ui.card}>
           <Title order={2} mb="md">
@@ -77,7 +79,7 @@ export function RelationsList({
         </section>
       )}
       <section className={ui.card}>
-        <Title order={incomingOnly ? 3 : 2} mb="md">
+        <Title order={2} mb="md">
           Входящие связи
         </Title>
         <Stack gap="sm">

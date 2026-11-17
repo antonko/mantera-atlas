@@ -289,30 +289,28 @@ export function AccountDetails({
           </Button>
         </Group>
       </PageHeader>
-      {type === 'Team' ? (
-        <div className={styles.teamLayout}>
-          <div className={styles.stack}>
-            {description}
-            {relations && <RelationsList data={relations} incomingOnly />}
-            {history}
-          </div>
-          <aside className={styles.teamSidebar} aria-label="Сведения о команде">
-            {information}
-            {tagsAndLinks}
-            {metadata}
-          </aside>
-        </div>
-      ) : (
-        <div className={styles.stack}>
-          {information}
-          {relations && <RelationsList data={relations} />}
+      <div className={styles.detailLayout}>
+        <div className={ui.surfaceStack}>
           {description}
-          {tagsAndLinks}
-          {bindings}
-          {metadata}
+          {relations && (
+            <RelationsList
+              data={relations}
+              incomingOnly={type === 'Team'}
+              grouped
+            />
+          )}
+          {type !== 'Team' && bindings}
           {history}
         </div>
-      )}
+        <aside
+          className={`${ui.surfaceStack} ${styles.detailSidebar}`}
+          aria-label="Сведения об объекте"
+        >
+          {information}
+          {tagsAndLinks}
+          {metadata}
+        </aside>
+      </div>
     </>
   );
 }

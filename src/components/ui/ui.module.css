@@ -30,6 +30,23 @@
   padding: 1.5rem;
   min-width: 0;
 }
+.surfaceStack {
+  min-width: 0;
+  padding-inline: 1.5rem;
+  background: var(--atlas-surface);
+  border: 1px solid var(--atlas-divider);
+  border-radius: var(--mantine-radius-lg);
+}
+.surfaceStack .card {
+  padding: 1.5rem 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+.surfaceStack > :not(:first-child),
+.surfaceStack .card + .card {
+  border-top: 1px solid var(--atlas-divider);
+}
 .cardLink {
   display: flex;
   flex-direction: column;
@@ -128,6 +145,12 @@
   }
   .pageHeader {
     margin-bottom: 1.5rem;
+  }
+  .surfaceStack {
+    padding-inline: 1rem;
+  }
+  .surfaceStack .card {
+    padding-block: 1rem;
   }
 }
 @media (prefers-reduced-motion: reduce) {

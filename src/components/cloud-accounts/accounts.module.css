@@ -113,26 +113,28 @@
   }
 }
 
-.teamLayout {
+.detailLayout {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(18rem, 1fr);
   align-items: start;
   gap: 1.5rem;
 }
-.teamSidebar {
-  display: flex;
-  flex-direction: column;
-  gap: 1.5rem;
-  min-width: 0;
+.detailSidebar h2 {
+  font-size: 1.25rem;
+  font-weight: 500;
 }
-.teamSidebar .details {
+.detailSidebar h3 {
+  font-size: 0.875rem;
+  color: var(--atlas-muted);
+}
+.detailSidebar .details {
   grid-template-columns: 1fr;
 }
 @media (max-width: 75em) {
-  .teamLayout {
+  .detailLayout {
     grid-template-columns: 1fr;
   }
-  .teamSidebar {
+  .detailSidebar {
     grid-row: 1;
   }
 }
