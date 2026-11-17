@@ -34,6 +34,7 @@ export function EntityList({
   query: Record<string, string | string[] | undefined>;
 }) {
   const router = useRouter();
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [filters, setFilters] = useState<Record<string, string>>(() =>
     Object.fromEntries(
       Object.entries(query).filter(
@@ -60,6 +61,36 @@ export function EntityList({
     ([key, value]) =>
       !['page', 'page_size'].includes(key) && value && value !== 'all',
   );
+  const advancedCount = [
+    'archive',
+    'kind',
+    'lifecycle',
+    'criticality',
+    'owner_team_id',
+    'operator_team_id',
+  ].filter((key) => filters[key] && filters[key] !== 'all').length;
+  const canReset =
+    filtered ||
+    Object.entries(filters).some(
+      ([key, value]) =>
+        !['page', 'page_size'].includes(key) && value && value !== 'all',
+    );
+  const actions = (
+    <>
+      <Button type="submit">Применить</Button>
+      {canReset && (
+        <Button
+          variant="subtle"
+          onClick={() => {
+            setFilters({});
+            router.push(url({}));
+          }}
+        >
+          Сбросить
+        </Button>
+      )}
+    </>
+  );
   return (
     <Stack gap="lg">
       {type === 'Host' && (
@@ -70,30 +101,55 @@ export function EntityList({
             router.push(url(filters));
           }}
         >
-          <TextInput
-            label="Поиск"
-            placeholder={
-              type === 'Host'
-                ? 'Название, hostname, IP, стек'
-                : 'Название, контакт'
-            }
-            value={filters.q ?? ''}
-            onChange={(event) => change('q', event.currentTarget.value)}
-            maxLength={500}
-          />
-          <Select
-            label="Архив"
-            data={[
-              { value: 'all', label: 'Все записи' },
-              { value: 'active', label: 'Без архивных' },
-              { value: 'archived', label: 'Только архивные' },
-            ]}
-            value={filters.archive ?? 'all'}
-            onChange={(value) => change('archive', value)}
-            allowDeselect={false}
-          />
-          {type === 'Host' && (
-            <>
+          <div className={styles.primaryFilters}>
+            <TextInput
+              label="Поиск"
+              placeholder="Название, hostname, IP, стек"
+              value={filters.q ?? ''}
+              onChange={(event) => change('q', event.currentTarget.value)}
+              maxLength={500}
+            />
+            <Select
+              label="Облачный аккаунт"
+              placeholder="Все аккаунты"
+              searchable
+              clearable
+              value={filters.cloud_account_id || null}
+              onChange={(value) => change('cloud_account_id', value)}
+              data={choices
+                .filter((choice) => choice.object_type === 'CloudAccount')
+                .map((choice) => ({
+                  value: choice.id,
+                  label:
+                    choice.name + (choice.archived_at ? ' (в архиве)' : ''),
+                }))}
+            />
+            <Group className={styles.filterActions} gap="xs">
+              <Button
+                variant="default"
+                aria-expanded={advancedOpen}
+                aria-controls="host-advanced-filters"
+                onClick={() => setAdvancedOpen(!advancedOpen)}
+              >
+                {advancedOpen ? 'Скрыть фильтры' : 'Ещё фильтры'}
+                {advancedCount > 0 && ` · ${advancedCount}`}
+              </Button>
+              {!advancedOpen && actions}
+            </Group>
+          </div>
+          <div id="host-advanced-filters" hidden={!advancedOpen}>
+            <div className={styles.advancedFilters}>
+              <Select
+                label="Архив"
+                data={[
+                  { value: 'all', label: 'Все записи' },
+                  { value: 'active', label: 'Без архивных' },
+                  { value: 'archived', label: 'Только архивные' },
+                ]}
+                value={filters.archive ?? 'all'}
+                onChange={(value) => change('archive', value)}
+                allowDeselect={false}
+              />
               <Select
                 label="Вид сервера"
                 data={[
@@ -101,49 +157,37 @@ export function EntityList({
                   { value: 'bare-metal', label: 'Физический сервер' },
                 ]}
                 clearable
-                value={filters.kind ?? null}
+                value={filters.kind || null}
                 onChange={(value) => change('kind', value)}
               />
               <Select
                 label="Состояние"
                 data={options(lifecycleLabels)}
                 clearable
-                value={filters.lifecycle ?? null}
+                value={filters.lifecycle || null}
                 onChange={(value) => change('lifecycle', value)}
               />
               <Select
                 label="Критичность"
                 data={options(criticalityLabels)}
                 clearable
-                value={filters.criticality ?? null}
+                value={filters.criticality || null}
                 onChange={(value) => change('criticality', value)}
               />
-              {(
-                [
-                  'cloud_account_id',
-                  'owner_team_id',
-                  'operator_team_id',
-                ] as const
-              ).map((key) => (
+              {(['owner_team_id', 'operator_team_id'] as const).map((key) => (
                 <Select
                   key={key}
                   label={
-                    key === 'cloud_account_id'
-                      ? 'Облачный аккаунт'
-                      : key === 'owner_team_id'
-                        ? 'Собственный владелец'
-                        : 'Собственный эксплуатант'
+                    key === 'owner_team_id'
+                      ? 'Собственный владелец'
+                      : 'Собственный эксплуатант'
                   }
                   searchable
                   clearable
-                  value={filters[key] ?? null}
+                  value={filters[key] || null}
                   onChange={(value) => change(key, value)}
                   data={choices
-                    .filter(
-                      (choice) =>
-                        choice.object_type ===
-                        (key === 'cloud_account_id' ? 'CloudAccount' : 'Team'),
-                    )
+                    .filter((choice) => choice.object_type === 'Team')
                     .map((choice) => ({
                       value: choice.id,
                       label:
@@ -151,22 +195,11 @@ export function EntityList({
                     }))}
                 />
               ))}
-            </>
-          )}
-          <Group className={styles.filterActions}>
-            <Button type="submit" variant="default">
-              Применить
-            </Button>
-            <Button
-              variant="subtle"
-              onClick={() => {
-                setFilters({});
-                router.push(url({}));
-              }}
-            >
-              Сбросить
-            </Button>
-          </Group>
+            </div>
+            <Group gap="xs" mt="sm">
+              {actions}
+            </Group>
+          </div>
         </form>
       )}
       <Text size="sm" c="dimmed">
@@ -294,12 +327,19 @@ export function EntityList({
         />
       )}
       {data.total > data.page_size && (
-        <Pagination
-          aria-label="Страницы каталога"
-          value={data.page}
-          total={Math.ceil(data.total / data.page_size)}
-          onChange={(page) => router.push(url(active, page))}
-        />
+        <Group justify="space-between" gap="sm">
+          <Text size="sm" c="dimmed">
+            {data.items.length
+              ? `${(data.page - 1) * data.page_size + 1}–${(data.page - 1) * data.page_size + data.items.length} из ${data.total}`
+              : `0 из ${data.total}`}
+          </Text>
+          <Pagination
+            aria-label="Страницы каталога"
+            value={data.page}
+            total={Math.ceil(data.total / data.page_size)}
+            onChange={(page) => router.push(url(active, page))}
+          />
+        </Group>
       )}
     </Stack>
   );

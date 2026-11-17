@@ -75,6 +75,9 @@ export async function seed(pool: Pool) {
     }
   }
   const account = await getEntityBySlug(pool, 'CloudAccount', 'yc-platform');
+  const hostAccounts = await Promise.all(
+    accounts.map(({ slug }) => getEntityBySlug(pool, 'CloudAccount', slug)),
+  );
   for (const input of [
     {
       name: 'SHOP API 01',
@@ -97,6 +100,26 @@ export async function seed(pool: Pool) {
       stack: [{ name: 'debian', version: '12' }],
       owner_team_id: team.id,
     },
+    ...Array.from({ length: 178 }, (_, index) => {
+      const number = String(index + 1).padStart(3, '0');
+      const role = ['API SHOP', 'Веб SHOP', 'База данных', 'Мониторинг'][
+        index % 4
+      ];
+      return {
+        name: `Демо ${role} ${number}`,
+        slug: `demo-host-${number}`,
+        description:
+          'Демонстрационный сервер для проверки фильтров и пагинации',
+        kind: index % 5 === 0 ? 'bare-metal' : 'vm',
+        hostname: `demo-host-${number}.prod.example.com`,
+        ip_addresses: [`10.30.0.${index + 1}`],
+        lifecycle: ['active', 'planned', 'deprecated'][index % 3],
+        criticality: ['low', 'medium', 'high', 'critical'][index % 4],
+        stack: [{ name: 'ubuntu', version: '24.04 LTS' }],
+        cloud_account_id: hostAccounts[index % hostAccounts.length].id,
+        owner_team_id: index % 2 === 0 ? team.id : null,
+      };
+    }),
   ]) {
     try {
       await createEntity(pool, 'Host', input, context);

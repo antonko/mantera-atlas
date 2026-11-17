@@ -142,7 +142,7 @@ export const accountSchema = accountFieldsSchema.extend({
 });
 export const listQuerySchema = z.strictObject({
   page: z.coerce.number().int().min(1).max(100000).default(1),
-  page_size: z.coerce.number().int().min(1).max(100).default(20),
+  page_size: z.coerce.number().int().min(1).max(100).default(50),
 });
 export const historyQuerySchema = z.strictObject({
   cursor: z

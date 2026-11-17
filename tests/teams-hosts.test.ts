@@ -531,8 +531,37 @@ test('seed preserves manually edited hosts and teams on repeat', async () => {
   const before = await listChanges(pool, { limit: 100 });
   await seed(pool);
   expect(await listChanges(pool, { limit: 100 })).toEqual(before);
-  expect((await listEntities(pool, 'Host')).total).toBe(2);
+  expect((await listEntities(pool, 'Host')).total).toBe(180);
   expect((await listEntities(pool, 'Team')).total).toBe(2);
+});
+
+test('catalog defaults to 50 rows and paginates seeded hosts without loss', async () => {
+  await seed(pool);
+  const ids: string[] = [];
+  for (let page = 1; page <= 4; page++) {
+    const result = await listEntities(pool, 'Host', { page });
+    expect(result).toMatchObject({ page, page_size: 50, total: 180 });
+    expect(result.items).toHaveLength(page === 4 ? 30 : 50);
+    ids.push(...result.items.map((host) => host.id));
+  }
+  expect(new Set(ids).size).toBe(180);
+  for (const type of ['Team', 'CloudAccount'] as const)
+    expect((await listEntities(pool, type)).page_size).toBe(50);
+  expect(
+    (await listEntities(pool, 'Host', { page_size: 20 })).items,
+  ).toHaveLength(20);
+
+  const query = { kind: 'vm', lifecycle: 'active' };
+  const first = await listEntities(pool, 'Host', { ...query, page_size: 10 });
+  const second = await listEntities(pool, 'Host', {
+    ...query,
+    page_size: 10,
+    page: 2,
+  });
+  const all = await listEntities(pool, 'Host', { ...query, page_size: 100 });
+  expect(first.total).toBe(all.total);
+  expect(second.total).toBe(all.total);
+  expect([...first.items, ...second.items]).toEqual(all.items.slice(0, 20));
 });
 
 test('all models reject retired tags and tag filters', async () => {
