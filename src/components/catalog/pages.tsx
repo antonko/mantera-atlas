@@ -1,0 +1,90 @@
+import { Button } from '@mantine/core';
+import { notFound } from 'next/navigation';
+import { AccountDetails } from '@/components/cloud-accounts/account-details';
+import { AccountEditor } from '@/components/cloud-accounts/account-editor';
+import { LoadError } from '@/components/cloud-accounts/load-error';
+import { PageHeader } from '@/components/ui/page-header';
+import { getDatabasePool } from '@/server/db/client';
+import {
+  getEntityBySlug,
+  getRelations,
+  listEntities,
+  relationOptions,
+} from '@/server/domain/catalog';
+import { entityPaths, type ObjectType } from '@/server/domain/catalog-schema';
+import { DomainError, publicError } from '@/server/domain/errors';
+import { EntityList } from './entity-list';
+export async function EntityPage({
+  type,
+  slug,
+  edit = false,
+}: {
+  type: ObjectType;
+  slug?: string;
+  edit?: boolean;
+}) {
+  try {
+    const pool = getDatabasePool();
+    const object = slug ? await getEntityBySlug(pool, type, slug) : null;
+    const relations = object
+      ? await getRelations(pool, type, object.id)
+      : undefined;
+    if (edit || !object)
+      return (
+        <AccountEditor
+          initial={object}
+          type={type}
+          choices={await relationOptions(pool)}
+          relations={relations}
+        />
+      );
+    return (
+      <AccountDetails account={object} type={type} relations={relations} />
+    );
+  } catch (error) {
+    if (error instanceof DomainError && error.status === 404) notFound();
+    return <LoadError message={publicError(error).error.message} />;
+  }
+}
+export async function CatalogPage({
+  type,
+  query,
+}: {
+  type: 'Team' | 'Host';
+  query: Record<string, string | string[] | undefined>;
+}) {
+  let content: React.ReactNode;
+  try {
+    const pool = getDatabasePool();
+    content = (
+      <EntityList
+        key={JSON.stringify(query)}
+        type={type}
+        data={await listEntities(pool, type, query)}
+        choices={await relationOptions(pool)}
+        query={query}
+      />
+    );
+  } catch (error) {
+    content = (
+      <>
+        <LoadError message={publicError(error).error.message} />
+        {Object.keys(query).length > 0 && (
+          <Button component="a" variant="default" href={entityPaths[type]}>
+            Сбросить фильтры
+          </Button>
+        )}
+      </>
+    );
+  }
+  return (
+    <>
+      <PageHeader title={type === 'Team' ? 'Команды' : 'Серверы'}>
+        <Button component="a" href={`${entityPaths[type]}/new`}>
+          {type === 'Team' ? 'Создать команду' : 'Создать сервер'}
+        </Button>
+      </PageHeader>
+      {content}
+    </>
+  );
+}

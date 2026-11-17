@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { Entity } from './catalog-schema';
 
 z.config(z.locales.ru());
 
@@ -107,6 +108,8 @@ export const accountFieldsSchema = z.strictObject({
   slug: slugSchema.optional(),
   description: nullableText(20000).default(null),
   provider: z.enum(providers),
+  owner_team_id: uuidSchema.nullable().default(null),
+  operator_team_id: uuidSchema.nullable().default(null),
   account_identifier: nullableText(500).default(null),
   billing_entity: nullableText(500).default(null),
   lifecycle: z.enum(lifecycles).default('active'),
@@ -166,7 +169,7 @@ export const historyQuerySchema = z.strictObject({
 export const changesQuerySchema = historyQuerySchema
   .extend({
     object_id: uuidSchema.optional(),
-    object_type: z.literal('CloudAccount').optional(),
+    object_type: z.enum(['CloudAccount', 'Team', 'Host']).optional(),
     action: z.enum(actions).optional(),
     origin: z.enum(origins).optional(),
     actor_label: z.string().max(200).optional(),
@@ -226,6 +229,7 @@ export const errorSchema = z.strictObject({
     existing: z
       .strictObject({
         id: uuidSchema,
+        object_type: z.enum(['CloudAccount', 'Team', 'Host']).optional(),
         slug: slugSchema,
         archived_at: z.iso.datetime().nullable(),
       })
@@ -235,4 +239,7 @@ export const errorSchema = z.strictObject({
 export type CloudAccount = z.infer<typeof accountSchema>;
 export type AccountFields = z.infer<typeof accountFieldsSchema>;
 export type AuditEvent = z.infer<typeof eventSchema>;
-export type DomainErrorBody = z.infer<typeof errorSchema>['error'];
+export type DomainErrorBody = Omit<
+  z.infer<typeof errorSchema>['error'],
+  'current'
+> & { current?: Entity };

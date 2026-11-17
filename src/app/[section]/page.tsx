@@ -9,7 +9,9 @@ export function generateStaticParams() {
     .filter(
       (item) =>
         item.href !== '/' &&
-        !['/infrastructure', '/changes'].includes(item.href),
+        !['/infrastructure', '/changes', '/hosts', '/teams'].includes(
+          item.href,
+        ),
     )
     .map((item) => ({ section: item.href.slice(1) }));
 }

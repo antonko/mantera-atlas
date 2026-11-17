@@ -1,0 +1,696 @@
+import { randomUUID } from 'node:crypto';
+import type { Pool, PoolClient } from 'pg';
+import { z } from 'zod';
+import {
+  catalogEventSchema,
+  createSchemas,
+  type Entity,
+  entityFieldsSchemas,
+  entitySchemas,
+  hostQuerySchema,
+  type ObjectType,
+  objectTypeSchema,
+  teamQuerySchema,
+  updateSchemas,
+} from './catalog-schema';
+import {
+  activeOrigins,
+  changesQuerySchema,
+  historyQuerySchema,
+  listQuerySchema,
+  operationSchema,
+  revertSchema,
+  slugSchema,
+  uuidSchema,
+} from './cloud-account-schema';
+import { DomainError } from './errors';
+
+const tables = {
+  CloudAccount: 'cloud_accounts',
+  Team: 'teams',
+  Host: 'hosts',
+} as const;
+const relationColumns = [
+  'cloud_account_id',
+  'owner_team_id',
+  'operator_team_id',
+] as const;
+
+type Connection = Pool | PoolClient;
+const contextSchema = z.strictObject({
+  origin: z.enum(activeOrigins),
+  actor_label: z.string().trim().max(200).nullable().optional(),
+});
+type WriteContext = z.input<typeof contextSchema>;
+const missing = () =>
+  new DomainError(404, {
+    code: 'NOT_FOUND',
+    message: 'Объект или версия не найдены',
+  });
+const bindingKey = (
+  binding:
+    | Entity['external_bindings'][number]
+    | {
+        system: string;
+        kind: string | null;
+        scope: string | null;
+        external_id: string;
+      },
+) =>
+  JSON.stringify([
+    binding.system,
+    binding.kind,
+    binding.scope,
+    binding.external_id,
+  ]);
+
+function generatedSlug(name: string) {
+  const letters: Record<string, string> = {
+    а: 'a',
+    б: 'b',
+    в: 'v',
+    г: 'g',
+    д: 'd',
+    е: 'e',
+    ё: 'yo',
+    ж: 'zh',
+    з: 'z',
+    и: 'i',
+    й: 'y',
+    к: 'k',
+    л: 'l',
+    м: 'm',
+    н: 'n',
+    о: 'o',
+    п: 'p',
+    р: 'r',
+    с: 's',
+    т: 't',
+    у: 'u',
+    ф: 'f',
+    х: 'kh',
+    ц: 'ts',
+    ч: 'ch',
+    ш: 'sh',
+    щ: 'shch',
+    ъ: '',
+    ы: 'y',
+    ь: '',
+    э: 'e',
+    ю: 'yu',
+    я: 'ya',
+  };
+  const value = [...name.toLowerCase()]
+    .map((letter) => letters[letter] ?? letter)
+    .join('')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 100)
+    .replace(/-$/g, '');
+  if (!value)
+    throw new DomainError(400, {
+      code: 'SLUG_REQUIRED',
+      message: 'Укажите slug латиницей',
+      issues: [
+        { path: ['slug'], message: 'Не удалось получить slug из названия' },
+      ],
+    });
+  return slugSchema.parse(value);
+}
+
+async function readAccount(
+  connection: Connection,
+  type: ObjectType,
+  id: string,
+  lock = false,
+): Promise<Entity> {
+  if (lock)
+    await connection.query(
+      `SELECT id FROM ${tables[type]} WHERE id=$1 FOR UPDATE`,
+      [id],
+    );
+  const result = await connection.query(
+    `SELECT c.*, COALESCE((SELECT jsonb_agg(jsonb_build_object('id', b.id, 'system', b.system, 'kind', b.kind, 'scope', b.scope, 'external_id', b.external_id, 'url', b.url) ORDER BY b.id) FROM external_bindings b WHERE b.object_type = '${type}' AND b.object_id = c.id), '[]'::jsonb) AS external_bindings FROM ${tables[type]} c WHERE c.id = $1 `,
+    [id],
+  );
+  const row = result.rows[0];
+  if (!row) throw missing();
+  return entitySchemas[type].parse({
+    ...row,
+    created_at: row.created_at.toISOString(),
+    updated_at: row.updated_at.toISOString(),
+    archived_at: row.archived_at?.toISOString() ?? null,
+    external_bindings: row.external_bindings,
+  });
+}
+export async function getEntity(pool: Pool, type: ObjectType, id: unknown) {
+  objectTypeSchema.parse(type);
+  return readAccount(pool, type, uuidSchema.parse(id));
+}
+export async function getEntityBySlug(
+  pool: Pool,
+  type: ObjectType,
+  slug: unknown,
+) {
+  objectTypeSchema.parse(type);
+  const result = await pool.query(
+    `SELECT id FROM ${tables[type]} WHERE slug = $1`,
+    [slugSchema.parse(slug)],
+  );
+  if (!result.rows[0]) throw missing();
+  return getEntity(pool, type, result.rows[0].id);
+}
+export async function listEntities(
+  pool: Pool,
+  type: ObjectType,
+  input: unknown = {},
+) {
+  objectTypeSchema.parse(type);
+  const query = (
+    type === 'Host'
+      ? hostQuerySchema
+      : type === 'Team'
+        ? teamQuerySchema
+        : listQuerySchema
+  ).parse(input);
+  const values: unknown[] = [];
+  const conditions = ['c.object_type = $1'];
+  values.push(type);
+  for (const [key, value] of Object.entries(
+    query as Record<string, string | number | undefined>,
+  )) {
+    if (
+      ['page', 'page_size'].includes(key) ||
+      value === undefined ||
+      value === ''
+    )
+      continue;
+    if (key === 'archive') {
+      if (value === 'all') continue;
+      conditions.push(
+        `c.archived_at IS ${value === 'active' ? '' : 'NOT '}NULL`,
+      );
+      continue;
+    }
+    values.push(value);
+    const parameter = `$${values.length}`;
+    if (key === 'q')
+      conditions.push(`strpos(lower(c.search_text), lower(${parameter})) > 0`);
+    else if (key === 'tag') conditions.push(`${parameter} = ANY(c.tags)`);
+    else conditions.push(`o.${key} = ${parameter}`);
+  }
+  const from = `FROM catalog_objects c JOIN ${tables[type]} o ON o.id=c.id WHERE ${conditions.join(' AND ')}`;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const total = (
+      await client.query(`SELECT count(*)::int AS count ${from}`, values)
+    ).rows[0].count as number;
+    const rows = await client.query(
+      `SELECT c.id ${from} ORDER BY c.name, c.id LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+      [...values, query.page_size, (query.page - 1) * query.page_size],
+    );
+    const items: Entity[] = [];
+    for (const row of rows.rows)
+      items.push(await readAccount(client, type, row.id));
+    await client.query('COMMIT');
+    return { items, total, page: query.page, page_size: query.page_size };
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function uniqueConflict(
+  pool: Connection,
+  type: ObjectType,
+  fields: Record<string, unknown> | undefined,
+  currentId: string | null,
+) {
+  if (fields?.slug) {
+    const found = await pool.query(
+      `SELECT id, slug, archived_at FROM ${tables[type]} WHERE slug = $1 AND id IS DISTINCT FROM $2::uuid`,
+      [fields.slug, currentId],
+    );
+    if (found.rows[0])
+      return new DomainError(409, {
+        code: 'SLUG_CONFLICT',
+        message: found.rows[0].archived_at
+          ? 'Этот slug занят объектом в архиве'
+          : 'Этот slug уже занят',
+        existing: {
+          ...found.rows[0],
+          object_type: found.rows[0].object_type ?? type,
+          archived_at: found.rows[0].archived_at?.toISOString() ?? null,
+        },
+      });
+  }
+  for (const binding of (fields?.external_bindings ??
+    []) as Entity['external_bindings']) {
+    const found = await pool.query(
+      `SELECT c.id, c.slug, c.archived_at, c.object_type FROM external_bindings b JOIN catalog_objects c ON c.id = b.object_id AND c.object_type = b.object_type WHERE b.system = $1 AND b.kind IS NOT DISTINCT FROM $2 AND b.scope IS NOT DISTINCT FROM $3 AND b.external_id = $4`,
+      [binding.system, binding.kind, binding.scope, binding.external_id],
+    );
+    if (found.rows[0])
+      return new DomainError(409, {
+        code: 'BINDING_CONFLICT',
+        message: 'Внешний объект уже привязан к объекту',
+        existing: {
+          ...found.rows[0],
+          object_type: found.rows[0].object_type ?? type,
+          archived_at: found.rows[0].archived_at?.toISOString() ?? null,
+        },
+      });
+  }
+  return new DomainError(409, {
+    code: 'BINDING_CONFLICT',
+    message: 'Внешняя привязка повторяется в запросе',
+  });
+}
+
+export async function createEntity(
+  pool: Pool,
+  type: ObjectType,
+  input: unknown,
+  context: WriteContext,
+) {
+  return writeAccount(pool, type, null, 'create', input, context);
+}
+export async function updateEntity(
+  pool: Pool,
+  type: ObjectType,
+  id: unknown,
+  input: unknown,
+  context: WriteContext,
+) {
+  return writeAccount(
+    pool,
+    type,
+    uuidSchema.parse(id),
+    'update',
+    input,
+    context,
+  );
+}
+export async function operateEntity(
+  pool: Pool,
+  type: ObjectType,
+  id: unknown,
+  action: 'archive' | 'restore' | 'revert',
+  input: unknown,
+  context: WriteContext,
+) {
+  return writeAccount(pool, type, uuidSchema.parse(id), action, input, context);
+}
+
+async function writeAccount(
+  pool: Pool,
+  type: ObjectType,
+  id: string | null,
+  action: 'create' | 'update' | 'archive' | 'restore' | 'revert',
+  input: unknown,
+  rawContext: WriteContext,
+) {
+  objectTypeSchema.parse(type);
+  const context = contextSchema.parse(rawContext);
+  const parsed =
+    action === 'create'
+      ? createSchemas[type].parse(input)
+      : action === 'update'
+        ? updateSchemas[type].parse(input)
+        : action === 'revert'
+          ? revertSchema.parse(input)
+          : operationSchema.parse(input);
+  const client = await pool.connect();
+  let fields: Record<string, unknown> | undefined;
+  try {
+    await client.query('BEGIN');
+    const before = id ? await readAccount(client, type, id, true) : null;
+    if (
+      before &&
+      'expected_revision' in parsed &&
+      before.revision !== parsed.expected_revision
+    )
+      throw new DomainError(409, {
+        code: 'REVISION_CONFLICT',
+        message: 'Объект изменён другим посетителем. Сравните версии.',
+        current: before,
+      });
+    let archivedAt = before?.archived_at ?? null;
+    let targetRevision: number | null = null;
+    if (action === 'create' || action === 'update') {
+      fields = entityFieldsSchemas[type].parse(
+        Object.fromEntries(
+          Object.entries(parsed).filter(
+            ([key]) => key !== 'comment' && key !== 'expected_revision',
+          ),
+        ),
+      );
+      fields.slug ??= before?.slug ?? generatedSlug(String(fields.name));
+    } else {
+      if (!before) throw missing();
+      const {
+        id: _id,
+        revision: _revision,
+        created_at: _created,
+        updated_at: _updated,
+        archived_at: _archived,
+        ...editable
+      } = before;
+      fields = entityFieldsSchemas[type].parse({
+        ...Object.fromEntries(
+          Object.entries(editable).filter(
+            ([key]) => key in entityFieldsSchemas[type].shape,
+          ),
+        ),
+        external_bindings: editable.external_bindings.map(
+          ({ id: _bindingId, ...binding }) => binding,
+        ),
+      });
+      if (action === 'archive') archivedAt = new Date().toISOString();
+      if (action === 'restore') archivedAt = null;
+      if (action === 'revert' && 'target_revision' in parsed) {
+        targetRevision = revertSchema.parse(parsed).target_revision;
+        const past = await client.query(
+          'SELECT after FROM audit_events WHERE object_type = $1 AND object_id = $2 AND revision = $3',
+          [type, id, targetRevision],
+        );
+        if (!past.rows[0]) throw missing();
+        const snapshot = entitySchemas[type].parse(past.rows[0].after);
+        const {
+          id: _pastId,
+          revision: _pastRevision,
+          created_at: _pastCreated,
+          updated_at: _pastUpdated,
+          archived_at,
+          ...pastFields
+        } = snapshot;
+        fields = entityFieldsSchemas[type].parse({
+          ...Object.fromEntries(
+            Object.entries(pastFields).filter(
+              ([key]) => key in entityFieldsSchemas[type].shape,
+            ),
+          ),
+          external_bindings: pastFields.external_bindings.map(
+            ({ id: _bindingId, ...binding }) => binding,
+          ),
+        });
+        archivedAt = archived_at;
+      }
+    }
+    const bindings = fields.external_bindings as Entity['external_bindings'];
+    const keys = bindings.map(bindingKey);
+    if (new Set(keys).size !== keys.length)
+      throw new DomainError(409, {
+        code: 'BINDING_CONFLICT',
+        message: 'Внешняя привязка повторяется в запросе',
+      });
+    const objectId = id ?? randomUUID();
+    const references: string[] = [];
+    for (const column of relationColumns) {
+      const target = fields[column];
+      const previous =
+        before && column in before ? before[column as keyof Entity] : null;
+      if (target) {
+        const targetTable =
+          column === 'cloud_account_id' ? 'cloud_accounts' : 'teams';
+        const found = await client.query(
+          `SELECT archived_at FROM ${targetTable} WHERE id=$1 FOR SHARE`,
+          [target],
+        );
+        if (
+          !found.rows[0] ||
+          (found.rows[0].archived_at && previous !== target)
+        )
+          throw new DomainError(400, {
+            code: 'INVALID_RELATION',
+            message: 'Цель связи отсутствует или находится в архиве',
+            issues: [
+              {
+                path: [column],
+                message: 'Выберите существующий неархивный объект',
+              },
+            ],
+          });
+      }
+      if (previous !== target)
+        for (const value of [previous, target])
+          if (typeof value === 'string') references.push(value);
+    }
+    const columns = Object.keys(entityFieldsSchemas[type].shape).filter(
+      (key) => key !== 'external_bindings',
+    );
+    const parameters = columns.map((key) =>
+      ['links', 'stack'].includes(key)
+        ? JSON.stringify(fields?.[key])
+        : fields?.[key],
+    );
+    columns.push('archived_at');
+    parameters.push(archivedAt);
+    if (!before) {
+      columns.push('id');
+      parameters.push(objectId);
+      await client.query(
+        `INSERT INTO ${tables[type]} (${columns.join(',')}) VALUES (${parameters.map((_, i) => `$${i + 1}`).join(',')})`,
+        parameters,
+      );
+    } else {
+      parameters.push(objectId);
+      await client.query(
+        `UPDATE ${tables[type]} SET ${columns.map((column, i) => `${column}=$${i + 1}`).join(',')}, revision=revision+1, updated_at=clock_timestamp() WHERE id=$${parameters.length}`,
+        parameters,
+      );
+    }
+    await client.query(
+      'DELETE FROM external_bindings WHERE object_type=$1 AND object_id=$2',
+      [type, objectId],
+    );
+    for (const binding of bindings) {
+      const bindingId =
+        before?.external_bindings.find(
+          (entry) => bindingKey(entry) === bindingKey(binding),
+        )?.id ?? randomUUID();
+      await client.query(
+        'INSERT INTO external_bindings (id,object_type,object_id,system,kind,scope,external_id,url) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+        [
+          bindingId,
+          type,
+          objectId,
+          binding.system,
+          binding.kind,
+          binding.scope,
+          binding.external_id,
+          binding.url,
+        ],
+      );
+    }
+    const after = await readAccount(client, type, objectId);
+    const changed = Object.keys(after).filter(
+      (key) =>
+        !['revision', 'updated_at', 'created_at'].includes(key) &&
+        JSON.stringify(before?.[key as keyof Entity]) !==
+          JSON.stringify(after[key as keyof Entity]),
+    );
+    await client.query(
+      `INSERT INTO audit_events (transaction_id,object_type,object_id,action,origin,actor_kind,actor_label,comment,revision,reverted_to_revision,changed_fields,before,after,related_object_ids) VALUES ($1,$13,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$14)`,
+      [
+        randomUUID(),
+        objectId,
+        action,
+        context.origin,
+        context.origin === 'mcp'
+          ? 'agent'
+          : context.origin === 'import'
+            ? 'system'
+            : 'anonymous',
+        context.actor_label ?? null,
+        parsed.comment ?? null,
+        after.revision,
+        targetRevision,
+        changed,
+        before ? JSON.stringify(before) : null,
+        JSON.stringify(after),
+        type,
+        [...new Set(references)],
+      ],
+    );
+    await client.query('COMMIT');
+    return after;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    if (
+      error &&
+      typeof error === 'object' &&
+      'code' in error &&
+      error.code === '23505'
+    )
+      throw await uniqueConflict(client, type, fields, id);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function listChanges(pool: Pool, input: unknown = {}) {
+  const query = changesQuerySchema.parse(input);
+  const values: unknown[] = [];
+  const conditions = ["object_type IN ('CloudAccount','Team','Host')"];
+  for (const [key, operator] of [
+    ['object_id', '='],
+    ['object_type', '='],
+    ['action', '='],
+    ['origin', '='],
+    ['actor_label', '='],
+    ['cursor', '<'],
+    ['from', '>='],
+    ['to', '<='],
+  ] as const) {
+    const value = query[key];
+    if (value !== undefined) {
+      values.push(value);
+      const column =
+        key === 'cursor'
+          ? 'seq'
+          : key === 'from' || key === 'to'
+            ? 'occurred_at'
+            : key;
+      conditions.push(
+        key === 'object_id'
+          ? `(object_id = $${values.length} OR $${values.length}::uuid = ANY(related_object_ids))`
+          : `${column} ${operator} $${values.length}`,
+      );
+    }
+  }
+  values.push(query.limit + 1);
+  const result = await pool.query(
+    `SELECT * FROM audit_events WHERE ${conditions.join(' AND ')} ORDER BY seq DESC LIMIT $${values.length}`,
+    values,
+  );
+  const items = result.rows.slice(0, query.limit).map((row) =>
+    catalogEventSchema.parse({
+      ...row,
+      seq: String(row.seq),
+      occurred_at: row.occurred_at.toISOString(),
+    }),
+  );
+  return {
+    items,
+    next_cursor:
+      result.rows.length > query.limit ? items[items.length - 1].seq : null,
+  };
+}
+export async function getEntityHistory(
+  pool: Pool,
+  type: ObjectType,
+  id: unknown,
+  input: unknown = {},
+) {
+  const objectId = uuidSchema.parse(id);
+  const query = historyQuerySchema.parse(input);
+  await readAccount(pool, type, objectId);
+  return listChanges(pool, { ...query, object_id: objectId });
+}
+
+export async function getRelations(
+  pool: Pool,
+  rawType: unknown,
+  rawId: unknown,
+) {
+  const type = objectTypeSchema.parse(rawType);
+  const id = uuidSchema.parse(rawId);
+  const object = await getEntity(pool, type, id);
+  const result = await pool.query(
+    `SELECT e.*, s.name AS source_name, s.slug AS source_slug, s.archived_at AS source_archived_at, t.name AS target_name, t.slug AS target_slug, t.archived_at AS target_archived_at FROM graph_edges e JOIN catalog_objects s ON s.object_type=e.source_type AND s.id=e.source_id JOIN catalog_objects t ON t.object_type=e.target_type AND t.id=e.target_id WHERE (e.source_type=$1 AND e.source_id=$2) OR (e.target_type=$1 AND e.target_id=$2) ORDER BY e.relation_type,s.name,t.name`,
+    [type, id],
+  );
+  const relations = result.rows.map((row) => ({
+    ...row,
+    source_archived_at: row.source_archived_at?.toISOString() ?? null,
+    target_archived_at: row.target_archived_at?.toISOString() ?? null,
+  })) as {
+    relation_type: string;
+    source_type: ObjectType;
+    source_id: string;
+    target_type: ObjectType;
+    target_id: string;
+    source_name: string;
+    source_slug: string;
+    source_archived_at: string | null;
+    target_name: string;
+    target_slug: string;
+    target_archived_at: string | null;
+  }[];
+  let inheritedFrom: { id: string; name: string; slug: string } | null = null;
+  let owner: string | null =
+    'owner_team_id' in object ? object.owner_team_id : null;
+  let operator: string | null =
+    'operator_team_id' in object ? object.operator_team_id : null;
+  if (
+    type === 'Host' &&
+    'cloud_account_id' in object &&
+    object.cloud_account_id &&
+    !owner &&
+    !operator
+  ) {
+    const account = await getEntity(
+      pool,
+      'CloudAccount',
+      object.cloud_account_id,
+    );
+    if ('owner_team_id' in account) {
+      owner = account.owner_team_id;
+      operator = account.operator_team_id;
+      inheritedFrom = {
+        id: account.id,
+        name: account.name,
+        slug: account.slug,
+      };
+    }
+  }
+  const responsible = await pool.query(
+    'SELECT id,name,slug,archived_at FROM teams WHERE id = ANY($1::uuid[])',
+    [[owner, operator].filter(Boolean)],
+  );
+  const team = (id: string | null) =>
+    responsible.rows.find((row) => row.id === id) as
+      | { id: string; name: string; slug: string; archived_at: Date | null }
+      | undefined;
+  const describe = (id: string | null) => {
+    const value = team(id);
+    return value
+      ? { ...value, archived_at: value.archived_at?.toISOString() ?? null }
+      : null;
+  };
+  return {
+    incoming: relations.filter(
+      (row) => row.target_type === type && row.target_id === id,
+    ),
+    outgoing: relations.filter(
+      (row) => row.source_type === type && row.source_id === id,
+    ),
+    responsibility: {
+      owner: describe(owner),
+      operator: describe(operator ?? owner),
+      inherited_from: inheritedFrom,
+    },
+  };
+}
+
+export async function relationOptions(pool: Pool) {
+  const result = await pool.query(
+    "SELECT object_type,id,name,slug,archived_at FROM catalog_objects WHERE object_type IN ('Team','CloudAccount') ORDER BY name,id",
+  );
+  return result.rows.map((row) => ({
+    object_type: row.object_type as ObjectType,
+    id: row.id as string,
+    name: row.name as string,
+    slug: row.slug as string,
+    archived_at: (row.archived_at?.toISOString() as string | undefined) ?? null,
+  }));
+}
+export type RelationOptions = Awaited<ReturnType<typeof relationOptions>>;
+export type Relations = Awaited<ReturnType<typeof getRelations>>;

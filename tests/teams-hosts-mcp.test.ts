@@ -1,0 +1,329 @@
+import { afterAll, afterEach, beforeEach, expect, test } from 'vitest';
+import { POST } from '@/app/api/mcp/route';
+import {
+  entityOperation,
+  loadEntityHistory,
+  loadEntityRelations,
+  saveEntity,
+} from '@/app/catalog/actions';
+import { createPool, getDatabasePool } from '@/server/db/client';
+import { applyMigrations } from '@/server/db/migrate';
+import { getEntity, getEntityHistory } from '@/server/domain/catalog';
+
+const original = process.env.DATABASE_URL;
+afterEach(() => {
+  process.env.DATABASE_URL = original;
+});
+const pool = createPool('TEST_DATABASE_URL');
+beforeEach(async () => {
+  process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
+  await applyMigrations(pool);
+  await pool.query(
+    'TRUNCATE hosts, teams, cloud_accounts,external_bindings,audit_events RESTART IDENTITY',
+  );
+});
+afterAll(async () => {
+  await getDatabasePool().end();
+  await pool.end();
+  process.env.DATABASE_URL = original;
+});
+
+type ToolData = {
+  items?: {
+    origin: string;
+    actor_kind: string;
+    actor_label: string | null;
+    object_id?: string;
+  }[];
+  total?: number;
+  incoming?: unknown[];
+  outgoing?: unknown[];
+  responsibility?: {
+    inherited_from: { id: string } | null;
+    owner: { id: string } | null;
+  };
+  error?: {
+    code: string;
+    current?: { name: string };
+    existing?: { id: string };
+  };
+  id?: string;
+  revision?: number;
+  slug?: string;
+};
+
+const call = async (
+  name: string,
+  args: unknown = {},
+  agent?: string,
+): Promise<{ ok: boolean; data: ToolData; raw: string }> => {
+  const headers: Record<string, string> = {
+    'content-type': 'application/json',
+    accept: 'application/json, text/event-stream',
+  };
+  if (agent !== undefined) headers['x-atlas-agent'] = agent;
+  const response = await POST(
+    new Request('http://atlas/api/mcp', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name, arguments: args },
+      }),
+    }),
+  );
+  const body = await response.text();
+  const payload = body.includes('data:')
+    ? JSON.parse(
+        body
+          .split('\n')
+          .find((line) => line.startsWith('data: '))
+          ?.slice(6) ?? '{}',
+      )
+    : JSON.parse(body);
+  if (payload.error)
+    return {
+      ok: false as const,
+      data: { error: payload.error } as ToolData,
+      raw: body,
+    };
+  const result = payload.result;
+  const text = result.content[0].text as string;
+  const data = (() => {
+    try {
+      return JSON.parse(text) as ToolData;
+    } catch {
+      return { error: { code: 'VALIDATION_ERROR' } } as ToolData;
+    }
+  })();
+  return { ok: result.isError !== true, data, raw: body };
+};
+
+test('MCP exposes Team and Host lifecycle, filters, relations and shared history', async () => {
+  const teamResult = await call(
+    'create_team',
+    { name: 'MCP Team', contact: 'ops@example.com', tags: ['platform'] },
+    'catalog-agent',
+  );
+  expect(teamResult.ok).toBe(true);
+  const team = teamResult.data as { id: string; revision: number };
+  const accountResult = await call('create_cloud_account', {
+    name: 'MCP Cloud',
+    provider: 'other',
+    owner_team_id: team.id,
+  });
+  expect(accountResult.ok).toBe(true);
+  const account = accountResult.data as { id: string; revision: number };
+  const hostResult = await call(
+    'create_host',
+    {
+      name: 'MCP Host',
+      kind: 'vm',
+      hostname: 'mcp.prod',
+      ip_addresses: ['10.1.0.1'],
+      cloud_account_id: account.id,
+    },
+    'catalog-agent',
+  );
+  expect(hostResult.ok).toBe(true);
+  const host = hostResult.data as { id: string; revision: number };
+  expect(await getEntity(pool, 'Host', host.id)).toMatchObject({
+    hostname: 'mcp.prod',
+    cloud_account_id: account.id,
+  });
+  expect(
+    (
+      await call('list_hosts', {
+        q: '10.1.0.1',
+        kind: 'vm',
+        cloud_account_id: account.id,
+      })
+    ).data.total,
+  ).toBe(1);
+  expect(
+    (await call('list_teams', { q: 'ops@example.com', tag: 'platform' })).data
+      .total,
+  ).toBe(1);
+  const relations = await call('get_object_relations', {
+    object_type: 'Host',
+    id: host.id,
+  });
+  expect(relations.data.responsibility).toMatchObject({
+    inherited_from: { id: account.id },
+    owner: { id: team.id },
+  });
+  expect(relations.data.outgoing).toHaveLength(1);
+  expect(
+    (
+      await call('get_object_relations', {
+        object_type: 'CloudAccount',
+        id: account.id,
+      })
+    ).data.incoming,
+  ).toHaveLength(1);
+  for (const [singular, entity] of [
+    ['team', team],
+    ['host', host],
+  ] as const) {
+    expect((await call(`get_${singular}`, { id: entity.id })).ok).toBe(true);
+    expect(
+      (
+        await call(`create_${singular}`, {
+          name: `MCP ${singular === 'team' ? 'Team' : 'Host'}`,
+        })
+      ).data.error?.code,
+    ).toBe('SLUG_CONFLICT');
+    expect(
+      (
+        await call(
+          `update_${singular}`,
+          { id: entity.id, name: 'Updated', expected_revision: 1 },
+          'catalog-agent',
+        )
+      ).ok,
+    ).toBe(true);
+    expect(
+      (
+        await call(`update_${singular}`, {
+          id: entity.id,
+          name: 'Stale',
+          expected_revision: 1,
+        })
+      ).data.error?.code,
+    ).toBe('REVISION_CONFLICT');
+    expect(
+      (
+        await call(`archive_${singular}`, {
+          id: entity.id,
+          expected_revision: 2,
+        })
+      ).ok,
+    ).toBe(true);
+    expect(
+      (
+        await call(`restore_${singular}`, {
+          id: entity.id,
+          expected_revision: 3,
+        })
+      ).ok,
+    ).toBe(true);
+    expect(
+      (
+        await call(`revert_${singular}`, {
+          id: entity.id,
+          expected_revision: 4,
+          target_revision: 1,
+        })
+      ).ok,
+    ).toBe(true);
+    expect(
+      (
+        await call(`list_${singular}_history`, { id: entity.id })
+      ).data.items?.filter((event) => event.object_id === entity.id),
+    ).toHaveLength(5);
+  }
+  const history = await getEntityHistory(pool, 'Host', host.id);
+  expect(history.items.at(-1)).toMatchObject({
+    origin: 'mcp',
+    actor_kind: 'agent',
+    actor_label: 'catalog-agent',
+  });
+  expect(
+    (await call('list_changes', { object_type: 'Host' })).data.items,
+  ).toHaveLength(5);
+  expect(
+    (await call('create_host', { name: 'Bad', ip_addresses: ['invalid'] })).ok,
+  ).toBe(false);
+  expect(
+    (await call('create_team', { name: 'Bad', lifecycle: 'active' })).ok,
+  ).toBe(false);
+});
+
+test('web actions use the same validation, revisions, relations and audit as MCP', async () => {
+  const team = await saveEntity('Team', null, { name: 'Web Team' });
+  expect(team.ok).toBe(true);
+  if (!team.ok) throw new Error('Team was not created');
+  const host = await saveEntity('Host', null, {
+    name: 'Web Host',
+    owner_team_id: team.value.id,
+  });
+  expect(host.ok).toBe(true);
+  if (!host.ok) throw new Error('Host was not created');
+  const invalid = await saveEntity('Host', null, {
+    name: 'Invalid',
+    cloud_account_id: team.value.id,
+  });
+  expect(invalid).toMatchObject({
+    ok: false,
+    error: { code: 'INVALID_RELATION' },
+  });
+  const stale = await saveEntity('Host', host.value.id, {
+    name: 'Stale',
+    expected_revision: 10,
+  });
+  expect(stale).toMatchObject({
+    ok: false,
+    error: { code: 'REVISION_CONFLICT', current: { id: host.value.id } },
+  });
+  const relations = await loadEntityRelations('Team', team.value.id);
+  expect(relations.ok && relations.value.incoming).toHaveLength(1);
+  const history = await loadEntityHistory('Host', host.value.id, {});
+  expect(history.ok && history.value.items[0]).toMatchObject({
+    origin: 'web',
+    actor_kind: 'anonymous',
+  });
+  expect(
+    await entityOperation('Host', host.value.id, 'archive', {
+      expected_revision: 1,
+    }),
+  ).toMatchObject({ ok: true, value: { revision: 2 } });
+});
+
+test('MCP tool discovery publishes usable schemas for both models and relations', async () => {
+  const response = await POST(
+    new Request('http://atlas/api/mcp', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/list',
+        params: {},
+      }),
+    }),
+  );
+  const body = await response.text();
+  const payload = JSON.parse(
+    body.includes('data:')
+      ? (body
+          .split('\n')
+          .find((line) => line.startsWith('data: '))
+          ?.slice(6) ?? '{}')
+      : body,
+  );
+  expect(payload.error).toBeUndefined();
+  const tools = payload.result.tools as {
+    name: string;
+    inputSchema: { properties: Record<string, unknown> };
+  }[];
+  expect(tools.map((tool) => tool.name)).toEqual(
+    expect.arrayContaining([
+      'list_teams',
+      'list_hosts',
+      'create_team',
+      'update_host',
+      'get_object_relations',
+    ]),
+  );
+  expect(
+    tools.find((tool) => tool.name === 'create_host')?.inputSchema.properties,
+  ).toHaveProperty('ip_addresses');
+  expect(
+    tools.find((tool) => tool.name === 'create_team')?.inputSchema.properties,
+  ).not.toHaveProperty('lifecycle');
+});

@@ -2,6 +2,22 @@ import { McpServer } from '@modelcontextprotocol/server';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import {
+  createEntity,
+  getEntity,
+  getEntityHistory,
+  getRelations,
+  listEntities,
+  operateEntity,
+  updateEntity,
+} from '@/server/domain/catalog';
+import {
+  createSchemas,
+  hostQuerySchema,
+  objectTypeSchema,
+  teamQuerySchema,
+  updateSchemas,
+} from '@/server/domain/catalog-schema';
+import {
   changesQuerySchema,
   createAccountSchema,
   historyQuerySchema,
@@ -149,10 +165,87 @@ export function createInfrastructureServer(
     'list_changes',
     {
       description:
-        'Общий журнал облачных аккаунтов. origin=api допустим только для уже записанных событий.',
+        'Общий журнал аккаунтов, команд и серверов. origin=api допустим только для уже записанных событий.',
       inputSchema: changesQuerySchema,
     },
     async (query) => run(() => listChanges(pool, query)),
+  );
+  for (const [type, singular, plural] of [
+    ['Team', 'team', 'teams'],
+    ['Host', 'host', 'hosts'],
+  ] as const) {
+    server.registerTool(
+      `list_${plural}`,
+      {
+        description: `Список ${plural} с серверными фильтрами и пагинацией.`,
+        inputSchema: type === 'Host' ? hostQuerySchema : teamQuerySchema,
+      },
+      async (input: unknown) => run(() => listEntities(pool, type, input)),
+    );
+    server.registerTool(
+      `get_${singular}`,
+      {
+        description: `Прочитать ${type} по UUID.`,
+        inputSchema: z.strictObject(idField),
+      },
+      async ({ id }) => run(() => getEntity(pool, type, id)),
+    );
+    server.registerTool(
+      `create_${singular}`,
+      {
+        description: `Создать ${type}; занятый slug и внешняя идентичность возвращают конфликт.`,
+        inputSchema: createSchemas[type],
+      },
+      async (input: unknown) =>
+        run(() => createEntity(pool, type, input, writeContext())),
+    );
+    server.registerTool(
+      `update_${singular}`,
+      {
+        description: `Заменить поля ${type} с expected_revision; связи редактируются на источнике.`,
+        inputSchema: updateSchemas[type].extend(idField),
+      },
+      async ({ id, ...input }: { id: string; expected_revision: number }) =>
+        run(() => updateEntity(pool, type, id, input, writeContext())),
+    );
+    for (const action of ['archive', 'restore', 'revert'] as const) {
+      server.registerTool(
+        `${action}_${singular}`,
+        {
+          description: `${action}: ${type}, expected_revision обязателен.`,
+          inputSchema: (action === 'revert'
+            ? revertSchema
+            : operationSchema
+          ).extend(idField),
+        },
+        async ({ id, ...input }) =>
+          run(() =>
+            operateEntity(pool, type, id, action, input, writeContext()),
+          ),
+      );
+    }
+    server.registerTool(
+      `list_${singular}_history`,
+      {
+        description: `История ${type}, включая изменение входящих связей.`,
+        inputSchema: historyQuerySchema.extend(idField),
+      },
+      async ({ id, ...input }) =>
+        run(() => getEntityHistory(pool, type, id, input)),
+    );
+  }
+  server.registerTool(
+    'get_object_relations',
+    {
+      description:
+        'Исходящие и входящие связи объекта, вычисленные ответственные и источник наследования. Без графической визуализации и impact.',
+      inputSchema: z.strictObject({
+        object_type: objectTypeSchema,
+        ...idField,
+      }),
+    },
+    async ({ object_type, id }) =>
+      run(() => getRelations(pool, object_type, id)),
   );
   return server;
 }

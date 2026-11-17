@@ -1,16 +1,26 @@
 'use client';
 import { Accordion, Badge, Button, Group, Stack, Text } from '@mantine/core';
 import { useEffect, useState } from 'react';
-import { loadHistory } from '@/app/infrastructure/actions';
-import type {
-  AuditEvent,
-  CloudAccount,
-} from '@/server/domain/cloud-account-schema';
+import { loadEntityHistory } from '@/app/catalog/actions';
+import {
+  type CatalogEvent as AuditEvent,
+  entityLabels,
+  type ObjectType,
+} from '@/server/domain/catalog-schema';
 import { ContentState } from '../ui/content-state';
 import styles from './accounts.module.css';
 import { actionLabels } from './labels';
 
 export const fieldLabels: Record<string, string> = {
+  contact: 'Контакт',
+  kind: 'Вид сервера',
+  hostname: 'Hostname',
+  ip_addresses: 'IP-адреса',
+  stack: 'Стек',
+  cloud_scope: 'Папка / проект / сеть',
+  cloud_account_id: 'Облачный аккаунт',
+  owner_team_id: 'Команда-владелец',
+  operator_team_id: 'Эксплуатирующая команда',
   name: 'Название',
   slug: 'Slug',
   description: 'Описание',
@@ -37,8 +47,8 @@ export function SnapshotDiff({
   after,
   fields,
 }: {
-  before: CloudAccount | null;
-  after: CloudAccount;
+  before: object | null;
+  after: object;
   fields: string[];
 }) {
   return (
@@ -54,7 +64,9 @@ export function SnapshotDiff({
                 До
               </Text>
               <pre className={styles.pre}>
-                {show(before?.[field as keyof CloudAccount])}
+                {show(
+                  before ? (before as Record<string, unknown>)[field] : null,
+                )}
               </pre>
             </div>
             <div>
@@ -62,7 +74,7 @@ export function SnapshotDiff({
                 После
               </Text>
               <pre className={styles.pre}>
-                {show(after[field as keyof CloudAccount])}
+                {show((after as Record<string, unknown>)[field])}
               </pre>
             </div>
           </div>
@@ -75,17 +87,19 @@ export function EventList({
   items,
   onRevert,
   currentRevision,
+  objectId,
 }: {
   items: AuditEvent[];
   onRevert?: (revision: number) => void;
   currentRevision?: number;
+  objectId?: string;
 }) {
   if (!items.length)
     return (
       <ContentState
         kind="empty"
         title="Изменений пока нет"
-        description="Здесь появится история сохранений аккаунтов."
+        description="Здесь появится история сохранений объектов."
       />
     );
   return (
@@ -101,7 +115,8 @@ export function EventList({
             </Group>
             <Text size="sm" c="dimmed">
               {new Date(event.occurred_at).toLocaleString('ru-RU')} ·{' '}
-              {event.actor_label ?? 'anonymous'} · {event.after.name}
+              {event.actor_label ?? 'anonymous'} ·{' '}
+              {entityLabels[event.object_type]} · {event.after.name}
             </Text>
           </Accordion.Control>
           <Accordion.Panel>
@@ -118,14 +133,16 @@ export function EventList({
                 after={event.after}
                 fields={event.changed_fields}
               />
-              {onRevert && event.revision !== currentRevision && (
-                <Button
-                  variant="default"
-                  onClick={() => onRevert(event.revision)}
-                >
-                  Откатить к версии {event.revision}
-                </Button>
-              )}
+              {onRevert &&
+                event.object_id === objectId &&
+                event.revision !== currentRevision && (
+                  <Button
+                    variant="default"
+                    onClick={() => onRevert(event.revision)}
+                  >
+                    Откатить к версии {event.revision}
+                  </Button>
+                )}
             </Stack>
           </Accordion.Panel>
         </Accordion.Item>
@@ -135,10 +152,12 @@ export function EventList({
 }
 export function AccountHistory({
   id,
+  type = 'CloudAccount',
   revision,
   onRevert,
 }: {
   id: string;
+  type?: ObjectType;
   revision: number;
   onRevert?: (revision: number) => void;
 }) {
@@ -152,7 +171,7 @@ export function AccountHistory({
     let active = true;
     setLoading(true);
     setError('');
-    void loadHistory(id, {})
+    void loadEntityHistory(type, id, {})
       .then((result) => {
         if (!active) return;
         if (result.ok) {
@@ -170,13 +189,13 @@ export function AccountHistory({
     return () => {
       active = false;
     };
-  }, [id, revision, retry]);
+  }, [id, type, revision, retry]);
   if (loading)
     return (
       <ContentState
         kind="loading"
         title="Загружаем историю"
-        description="Читаем события аккаунта"
+        description="Читаем события объекта"
       />
     );
   if (error)
@@ -190,14 +209,19 @@ export function AccountHistory({
     );
   return (
     <Stack>
-      <EventList items={items} currentRevision={revision} onRevert={onRevert} />
+      <EventList
+        items={items}
+        objectId={id}
+        currentRevision={revision}
+        onRevert={onRevert}
+      />
       {cursor && (
         <Button
           variant="default"
           onClick={async () => {
             setLoading(true);
             try {
-              const result = await loadHistory(id, { cursor });
+              const result = await loadEntityHistory(type, id, { cursor });
               if (result.ok) {
                 setItems([...items, ...result.value.items]);
                 setCursor(result.value.next_cursor);

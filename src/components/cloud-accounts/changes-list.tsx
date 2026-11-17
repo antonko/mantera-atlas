@@ -2,10 +2,8 @@
 import { Button, Select, Stack, TextInput } from '@mantine/core';
 import { useState } from 'react';
 import { loadChanges } from '@/app/infrastructure/actions';
-import {
-  type AuditEvent,
-  activeOrigins,
-} from '@/server/domain/cloud-account-schema';
+import type { CatalogEvent as AuditEvent } from '@/server/domain/catalog-schema';
+import { activeOrigins } from '@/server/domain/cloud-account-schema';
 import { ContentState } from '../ui/content-state';
 import styles from './accounts.module.css';
 import { EventList } from './history';
@@ -62,14 +60,14 @@ export function ChangesList({
         className={styles.filters}
       >
         <TextInput
-          label="UUID аккаунта"
+          label="UUID объекта"
           value={filters.object_id ?? ''}
           onChange={(event) => change('object_id', event.currentTarget.value)}
         />
         <Select
           label="Тип объекта"
-          placeholder="CloudAccount"
-          data={['CloudAccount']}
+          placeholder="Все"
+          data={['CloudAccount', 'Team', 'Host']}
           value={filters.object_type ?? null}
           onChange={(value) => change('object_type', value)}
           clearable

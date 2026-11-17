@@ -10,7 +10,13 @@ import {
   Title,
 } from '@mantine/core';
 import Link from 'next/link';
-import type { CloudAccount } from '@/server/domain/cloud-account-schema';
+import { RelationsList } from '@/components/catalog/relations';
+import type { Relations } from '@/server/domain/catalog';
+import {
+  type Entity,
+  entityPaths,
+  type ObjectType,
+} from '@/server/domain/catalog-schema';
 import { PageHeader } from '../ui/page-header';
 import ui from '../ui/ui.module.css';
 import styles from './accounts.module.css';
@@ -24,14 +30,22 @@ const date = (value: string) =>
     timeZone: 'Europe/Moscow',
   }).format(new Date(value));
 
-export function AccountDetails({ account }: { account: CloudAccount }) {
+export function AccountDetails({
+  account,
+  type = 'CloudAccount',
+  relations,
+}: {
+  account: Entity;
+  type?: ObjectType;
+  relations?: Relations;
+}) {
   return (
     <>
       <PageHeader title={account.name} preserveCase>
         <Group>
           <Button
             component={Link}
-            href={`/infrastructure/${account.slug}/edit`}
+            href={`${entityPaths[type]}/${account.slug}/edit`}
           >
             Редактировать
           </Button>
@@ -44,40 +58,97 @@ export function AccountDetails({ account }: { account: CloudAccount }) {
             {account.archived_at && <Badge color="gray">В архиве</Badge>}
           </Group>
           <dl className={styles.details}>
-            <div>
-              <dt>ID облака / аккаунта или логин</dt>
-              <dd>
-                <code>{account.account_identifier || 'Не указан'}</code>
-              </dd>
-            </div>
-            <div>
-              <dt>Юрлицо-плательщик</dt>
-              <dd>{account.billing_entity || 'Не указано'}</dd>
-            </div>
-            <div>
-              <dt>Площадка</dt>
-              <dd>{providerLabels[account.provider]}</dd>
-            </div>
-            <div>
-              <dt>Состояние</dt>
-              <dd>{lifecycleLabels[account.lifecycle]}</dd>
-            </div>
+            {'provider' in account && (
+              <>
+                <div>
+                  <dt>ID облака / аккаунта или логин</dt>
+                  <dd>
+                    <code>{account.account_identifier || 'Не указан'}</code>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Юрлицо-плательщик</dt>
+                  <dd>{account.billing_entity || 'Не указано'}</dd>
+                </div>
+                <div>
+                  <dt>Площадка</dt>
+                  <dd>{providerLabels[account.provider]}</dd>
+                </div>
+              </>
+            )}
+            {'contact' in account && (
+              <div>
+                <dt>Контакт</dt>
+                <dd>{account.contact || 'Не указан'}</dd>
+              </div>
+            )}
+            {'hostname' in account && (
+              <>
+                <div>
+                  <dt>Вид сервера</dt>
+                  <dd>
+                    {account.kind === 'vm'
+                      ? 'Виртуальная машина'
+                      : account.kind === 'bare-metal'
+                        ? 'Физический сервер'
+                        : 'Не указан'}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Hostname</dt>
+                  <dd>
+                    <code>{account.hostname || 'Не указан'}</code>
+                  </dd>
+                </div>
+                <div>
+                  <dt>IP-адреса</dt>
+                  <dd>
+                    {account.ip_addresses.length
+                      ? account.ip_addresses.join(', ')
+                      : 'Не указаны'}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Стек</dt>
+                  <dd>
+                    {account.stack.length
+                      ? account.stack
+                          .map((item) => `${item.name} ${item.version}`)
+                          .join(', ')
+                      : 'Не указан'}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Папка / проект / сеть</dt>
+                  <dd>{account.cloud_scope || 'Не указана'}</dd>
+                </div>
+              </>
+            )}
+            {type !== 'Team' && (
+              <div>
+                <dt>Состояние</dt>
+                <dd>{lifecycleLabels[account.lifecycle]}</dd>
+              </div>
+            )}
             <div>
               <dt>Slug</dt>
               <dd>
                 <code>{account.slug}</code>
               </dd>
             </div>
-            <div>
-              <dt>Критичность</dt>
-              <dd>
-                {account.criticality
-                  ? criticalityLabels[account.criticality]
-                  : 'Не указана'}
-              </dd>
-            </div>
+            {type !== 'Team' && (
+              <div>
+                <dt>Критичность</dt>
+                <dd>
+                  {account.criticality
+                    ? criticalityLabels[account.criticality]
+                    : 'Не указана'}
+                </dd>
+              </div>
+            )}
           </dl>
         </section>
+        {relations && <RelationsList data={relations} />}
         <section className={ui.card}>
           <Title order={2} mb="md">
             Описание
@@ -206,9 +277,13 @@ export function AccountDetails({ account }: { account: CloudAccount }) {
         </section>
         <section className={ui.card}>
           <Title order={2} mb="md">
-            История аккаунта
+            История объекта
           </Title>
-          <AccountHistory id={account.id} revision={account.revision} />
+          <AccountHistory
+            type={type}
+            id={account.id}
+            revision={account.revision}
+          />
         </section>
       </div>
     </>

@@ -1,0 +1,69 @@
+'use server';
+import { z } from 'zod';
+import { getDatabasePool } from '@/server/db/client';
+import {
+  createEntity,
+  getEntityHistory,
+  getRelations,
+  operateEntity,
+  updateEntity,
+} from '@/server/domain/catalog';
+import { objectTypeSchema } from '@/server/domain/catalog-schema';
+import { publicError } from '@/server/domain/errors';
+
+async function run<T>(operation: () => Promise<T>) {
+  try {
+    return { ok: true as const, value: await operation() };
+  } catch (error) {
+    return { ok: false as const, ...publicError(error) };
+  }
+}
+export async function saveEntity(
+  rawType: unknown,
+  id: string | null,
+  input: unknown,
+) {
+  return run(() => {
+    const type = objectTypeSchema.parse(rawType);
+    return id
+      ? updateEntity(getDatabasePool(), type, id, input, { origin: 'web' })
+      : createEntity(getDatabasePool(), type, input, { origin: 'web' });
+  });
+}
+export async function entityOperation(
+  rawType: unknown,
+  id: string,
+  rawAction: unknown,
+  input: unknown,
+) {
+  return run(() =>
+    operateEntity(
+      getDatabasePool(),
+      objectTypeSchema.parse(rawType),
+      id,
+      z.enum(['archive', 'restore', 'revert']).parse(rawAction),
+      input,
+      { origin: 'web' },
+    ),
+  );
+}
+export async function loadEntityHistory(
+  rawType: unknown,
+  id: string,
+  input: unknown,
+) {
+  return run(() =>
+    getEntityHistory(
+      getDatabasePool(),
+      objectTypeSchema.parse(rawType),
+      id,
+      input,
+    ),
+  );
+}
+
+export async function loadEntityRelations(rawType: unknown, id: string) {
+  return run(() =>
+    getRelations(getDatabasePool(), objectTypeSchema.parse(rawType), id),
+  );
+}

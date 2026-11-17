@@ -1,4 +1,5 @@
-import { AccountEditor } from '@/components/cloud-accounts/account-editor';
-export default function NewAccount() {
-  return <AccountEditor initial={null} />;
+import { EntityPage } from '@/components/catalog/pages';
+export const dynamic = 'force-dynamic';
+export default function Page() {
+  return <EntityPage type="CloudAccount" edit />;
 }

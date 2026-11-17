@@ -1,0 +1,30 @@
+.filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 16px;
+  align-items: end;
+}
+.filterActions {
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+}
+.tableScroll {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--atlas-border);
+  border-radius: 12px;
+  background: var(--atlas-surface);
+}
+.table {
+  min-width: 640px;
+  & a {
+    color: var(--atlas-link);
+  }
+  & th {
+    font-size: 14px;
+  }
+  & td {
+    max-width: 300px;
+    overflow-wrap: anywhere;
+  }
+}

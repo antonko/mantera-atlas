@@ -17,12 +17,14 @@
 
 ## Статус реализации вертикальных срезов
 
-Срез [003-cloud-accounts](../specs/003-cloud-accounts/spec.md) реализует CloudAccount,
-его ExternalBinding, аудит и SQL-представления. Целевая модель ниже остаётся полной.
-По решению пользователя от 15.11.2026 `owner_team_id`/`operator_team_id` у CloudAccount
-появятся вместе с Team; сейчас этих колонок и полей формы нет. Агенты меняют
-аккаунт через MCP, не через каталожный REST.
-`graph_edges` пока пуст: модели источников hosted_in ещё не реализованы.
+Срезы [003-cloud-accounts](../specs/003-cloud-accounts/spec.md),
+[004-infrastructure-mcp](../specs/004-infrastructure-mcp/spec.md) и
+[005-teams-hosts](../specs/005-teams-hosts/spec.md) реализуют CloudAccount, Team и Host,
+их ExternalBinding, аудит и SQL-представления. У CloudAccount и Host работают
+owner_team_id/operator_team_id, у Host — hosted_in через cloud_account_id.
+Агенты работают через MCP. Обратные связи и вычисляемое наследование команд доступны
+в карточках; графическая визуализация и impact в текущий срез не входят по решению
+пользователя от 16.11.2026. Целевая модель ниже остаётся полной.
 
 ## 1. Соглашения
 
@@ -89,8 +91,8 @@
 | | `kind` | enum | нет | `application`, `infrastructure`, `gitops` |
 | | `default_branch` | text | нет | |
 | `hosts` (`Host`) | `kind` | enum | нет | `vm`, `bare-metal` |
-| | `hostname` | text | нет | Поиск |
-| | `ip_addresses` | inet[] | да | По умолчанию `{}`; без дублей; поиск |
+| | `hostname` | text | нет | Поиск; до 500 символов |
+| | `ip_addresses` | inet[] | да | По умолчанию `{}`; до 100 IPv4/IPv6 без CIDR и дублей после канонизации; поиск |
 | | `stack` | jsonb | да | ОС и системное ПО: `ubuntu 24.04`, `docker 27` |
 | | `cloud_scope` | text | нет | Папка/проект/VPC/подсеть строкой, если нужно различить ресурсы внутри аккаунта |
 | `kubernetes_clusters` (`KubernetesCluster`) | `management` | enum | нет | `managed`, `self-managed` |
@@ -102,7 +104,7 @@
 | `cloud_accounts` (`CloudAccount`) | `provider` | enum | да | `yandex-cloud`, `selectel`, `timeweb`, `other` — собственная серверная, colocation и иные площадки |
 | | `account_identifier` | text | нет | ID облака / аккаунта или логин; до 500 символов, без уникальности и автоматического создания ExternalBinding |
 | | `billing_entity` | text | нет | Юрлицо-плательщик, свободный текст до 500 символов; отдельной сущности не создаёт |
-| `teams` (`Team`) | `contact` | text | нет | Канал или адрес команды; состав и роли не моделируются |
+| `teams` (`Team`) | `contact` | text | нет | Канал или адрес команды, до 500 символов; состав и роли не моделируются |
 | `external_dependencies` (`ExternalDependency`) | — | | | Только общие колонки и ссылки; внутреннее устройство не моделируется |
 
 `stack` — то, на чём построен объект, списком `[{ name, version }]`, по умолчанию `[]`:
@@ -111,6 +113,8 @@
 |---|---|
 | `name` | Обязательно; slug-формат (`node`, `next`, `ubuntu`, `postgres`); не повторяется в списке. Словаря нет — любое имя |
 | `version` | Обязательно; свободная строка до 50 символов: `22.11.0`, `24.04 LTS`, `16` |
+
+До 50 компонентов в списке; непустая version. Для Host cloud_scope — до 2000 символов.
 
 Порядок элементов сохраняется и показывается на карточке. Поиск находит объект по `name` и по паре `name version`.
 

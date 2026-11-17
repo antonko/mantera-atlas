@@ -41,6 +41,12 @@ export const navigation = [
     description: 'Хосты, кластеры и облачные площадки',
   },
   {
+    href: '/hosts',
+    label: 'Серверы',
+    icon: BuildingsIcon,
+    description: 'Production-серверы',
+  },
+  {
     href: '/data',
     label: 'Данные',
     icon: DatabaseIcon,

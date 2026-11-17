@@ -20,12 +20,26 @@ import { notifications } from '@mantine/notifications';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { accountOperation, saveAccount } from '@/app/infrastructure/actions';
+import type { z } from 'zod';
 import {
-  type AccountFields,
+  entityOperation,
+  loadEntityRelations,
+  saveEntity,
+} from '@/app/catalog/actions';
+import { RelationsList } from '@/components/catalog/relations';
+import type { RelationOptions, Relations } from '@/server/domain/catalog';
+import {
+  type Entity,
+  entityFieldsSchemas,
+  entityLabels,
+  entityPaths,
+  hostFieldsSchema,
+  type ObjectType,
+  teamFieldsSchema,
+} from '@/server/domain/catalog-schema';
+import {
   accountFieldsSchema,
   bindingKinds,
-  type CloudAccount,
   type DomainErrorBody,
   safeUrlSchema,
   systems,
@@ -41,40 +55,50 @@ import {
   providerLabels,
 } from './labels';
 
-function fields(account: CloudAccount | null): AccountFields {
-  return account
-    ? {
-        name: account.name,
-        slug: account.slug,
-        description: account.description,
-        provider: account.provider,
-        account_identifier: account.account_identifier,
-        billing_entity: account.billing_entity,
-        lifecycle: account.lifecycle,
-        criticality: account.criticality,
-        tags: account.tags,
-        links: account.links,
-        external_bindings: account.external_bindings.map(
-          ({ id: _id, ...binding }) => binding,
+const editorSchema = accountFieldsSchema
+  .extend(hostFieldsSchema.shape)
+  .extend(teamFieldsSchema.pick({ contact: true }).shape);
+type EditorFields = z.infer<typeof editorSchema>;
+function fields(account: Entity | null): EditorFields {
+  const withoutName = editorSchema.omit({ name: true });
+  return {
+    ...withoutName.parse({
+      provider: 'yandex-cloud',
+      ...Object.fromEntries(
+        Object.entries(account ?? {}).filter(
+          ([key]) => key in withoutName.shape,
         ),
-      }
-    : {
-        name: '',
-        slug: undefined,
-        description: null,
-        provider: 'yandex-cloud',
-        account_identifier: null,
-        billing_entity: null,
-        lifecycle: 'active',
-        criticality: null,
-        tags: [],
-        links: [],
-        external_bindings: [],
-      };
+      ),
+      external_bindings:
+        account?.external_bindings.map(({ id: _id, ...binding }) => binding) ??
+        [],
+    }),
+    name: account?.name ?? '',
+  };
 }
-export function AccountEditor({ initial }: { initial: CloudAccount | null }) {
+
+function editable(type: ObjectType, values: EditorFields) {
+  return Object.fromEntries(
+    Object.entries(values).filter(
+      ([key]) => key in entityFieldsSchemas[type].shape,
+    ),
+  );
+}
+export function AccountEditor({
+  initial,
+  type = 'CloudAccount',
+  choices = [],
+  relations,
+}: {
+  initial: Entity | null;
+  type?: ObjectType;
+  choices?: RelationOptions;
+  relations?: Relations;
+}) {
+  const base = entityPaths[type];
   const router = useRouter();
   const [account, setAccount] = useState(initial);
+  const [currentRelations, setRelations] = useState(relations);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<DomainErrorBody | null>(null);
   const [success, setSuccess] = useState('');
@@ -89,9 +113,13 @@ export function AccountEditor({ initial }: { initial: CloudAccount | null }) {
   useEffect(() => {
     if (confirm && noticeRef.current) notifications.hide(noticeRef.current);
   }, [confirm]);
-  const form = useForm<AccountFields>({
+  const form = useForm<EditorFields>({
+    mode: 'controlled',
     initialValues: fields(initial),
-    validate: schemaResolver(accountFieldsSchema, { sync: true }),
+    validate: (values) =>
+      schemaResolver(entityFieldsSchemas[type], { sync: true })(
+        editable(type, values),
+      ),
   });
   const dirty = form.isDirty() || comment.length > 0;
   const dirtyRef = useRef(dirty);
@@ -173,7 +201,7 @@ export function AccountEditor({ initial }: { initial: CloudAccount | null }) {
         ?.focus(),
     );
   }
-  function accepted(saved: CloudAccount, message: string, showDetails = false) {
+  function accepted(saved: Entity, message: string, showDetails = false) {
     setAccount(saved);
     form.setValues(fields(saved));
     form.resetDirty(fields(saved));
@@ -190,30 +218,52 @@ export function AccountEditor({ initial }: { initial: CloudAccount | null }) {
         message: `${saved.name} · версия ${saved.revision}`,
       });
     if (showDetails) {
-      router.replace(`/infrastructure/${saved.slug}`);
+      router.replace(`${base}/${saved.slug}`);
       router.refresh();
     } else if (account && account.slug !== saved.slug) {
-      router.replace(`/infrastructure/${saved.slug}/edit`);
+      router.replace(`${base}/${saved.slug}/edit`);
     }
   }
-  async function save(values: AccountFields) {
+  async function save(values: EditorFields) {
     setBusy(true);
     setError(null);
     setSuccess('');
     try {
-      const result = await saveAccount(account?.id ?? null, {
-        ...values,
+      const result = await saveEntity(type, account?.id ?? null, {
+        ...editable(type, values),
         comment: comment || null,
         ...(account ? { expected_revision: account.revision } : {}),
       });
       if (result.ok) {
-        accepted(result.value, 'Аккаунт сохранён', true);
+        accepted(result.value, 'Объект сохранён', true);
       } else failure(result.error);
     } catch {
       failure({
         code: 'NETWORK_ERROR',
         message:
           'Не удалось сохранить. Черновик остался в форме; повторите попытку.',
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function requestArchive() {
+    if (!account) return;
+    if (account.archived_at) {
+      setConfirm({ action: 'restore' });
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await loadEntityRelations(type, account.id);
+      if (result.ok) {
+        setRelations(result.value);
+        setConfirm({ action: 'archive' });
+      } else failure(result.error);
+    } catch {
+      failure({
+        code: 'NETWORK_ERROR',
+        message: 'Не удалось проверить входящие связи. Повторите попытку.',
       });
     } finally {
       setBusy(false);
@@ -244,9 +294,7 @@ export function AccountEditor({ initial }: { initial: CloudAccount | null }) {
       if (confirm.navigationKey && window.navigation) {
         void window.navigation
           .traverseTo(confirm.navigationKey)
-          .finished?.catch(() =>
-            router.push(confirm.href ?? '/infrastructure'),
-          );
+          .finished?.catch(() => router.push(confirm.href ?? base));
       } else {
         const target = new URL(confirm.href ?? '/', window.location.href);
         if (target.origin === window.location.origin)
@@ -259,7 +307,7 @@ export function AccountEditor({ initial }: { initial: CloudAccount | null }) {
     setBusy(true);
     setError(null);
     try {
-      const result = await accountOperation(account.id, confirm.action, {
+      const result = await entityOperation(type, account.id, confirm.action, {
         expected_revision: account.revision,
         comment: comment || null,
         ...(confirm.action === 'revert'
@@ -300,14 +348,22 @@ export function AccountEditor({ initial }: { initial: CloudAccount | null }) {
   return (
     <div className={styles.stack}>
       <PageHeader
-        title={account ? 'Облачный аккаунт' : 'Новый аккаунт'}
-        description="Аккаунт production-площадки. Пароли, токены и ключи здесь не хранятся."
+        title={
+          account
+            ? entityLabels[type]
+            : `Создать: ${entityLabels[type].toLowerCase()}`
+        }
+        description={
+          type === 'Team'
+            ? 'Команда технической ответственности'
+            : 'Объект production-каталога'
+        }
       >
         <Group>
           {account && (
             <Button
               component={Link}
-              href={`/infrastructure/${account.slug}`}
+              href={`${base}/${account.slug}`}
               variant="default"
             >
               К просмотру
@@ -327,9 +383,7 @@ export function AccountEditor({ initial }: { initial: CloudAccount | null }) {
               </Text>
             </div>
             <Badge color="gray">
-              {account.archived_at
-                ? 'В архиве'
-                : providerLabels[account.provider]}
+              {account.archived_at ? 'В архиве' : entityLabels[type]}
             </Badge>
           </Group>
         </section>
@@ -360,37 +414,41 @@ export function AccountEditor({ initial }: { initial: CloudAccount | null }) {
                   maxLength={200}
                   {...form.getInputProps('name')}
                 />
-                <Select
-                  label="Площадка"
-                  withAsterisk
-                  data={options(providerLabels)}
-                  allowDeselect={false}
-                  {...form.getInputProps('provider')}
-                />
-                <TextInput
-                  label="ID облака / аккаунта или логин"
-                  maxLength={500}
-                  value={form.values.account_identifier ?? ''}
-                  onChange={(event) =>
-                    form.setFieldValue(
-                      'account_identifier',
-                      event.currentTarget.value || null,
-                    )
-                  }
-                  error={form.errors.account_identifier}
-                />
-                <TextInput
-                  label="Юрлицо-плательщик"
-                  maxLength={500}
-                  value={form.values.billing_entity ?? ''}
-                  onChange={(event) =>
-                    form.setFieldValue(
-                      'billing_entity',
-                      event.currentTarget.value || null,
-                    )
-                  }
-                  error={form.errors.billing_entity}
-                />
+                {type === 'CloudAccount' && (
+                  <>
+                    <Select
+                      label="Площадка"
+                      withAsterisk
+                      data={options(providerLabels)}
+                      allowDeselect={false}
+                      {...form.getInputProps('provider')}
+                    />
+                    <TextInput
+                      label="ID облака / аккаунта или логин"
+                      maxLength={500}
+                      value={form.values.account_identifier ?? ''}
+                      onChange={(event) =>
+                        form.setFieldValue(
+                          'account_identifier',
+                          event.currentTarget.value || null,
+                        )
+                      }
+                      error={form.errors.account_identifier}
+                    />
+                    <TextInput
+                      label="Юрлицо-плательщик"
+                      maxLength={500}
+                      value={form.values.billing_entity ?? ''}
+                      onChange={(event) =>
+                        form.setFieldValue(
+                          'billing_entity',
+                          event.currentTarget.value || null,
+                        )
+                      }
+                      error={form.errors.billing_entity}
+                    />
+                  </>
+                )}
                 <TextInput
                   label="Slug"
                   description={
@@ -408,19 +466,131 @@ export function AccountEditor({ initial }: { initial: CloudAccount | null }) {
                   error={form.errors.slug}
                   maxLength={100}
                 />
-                <Select
-                  label="Состояние"
-                  data={options(lifecycleLabels)}
-                  allowDeselect={false}
-                  {...form.getInputProps('lifecycle')}
-                />
-                <Select
-                  label="Критичность"
-                  data={options(criticalityLabels)}
-                  clearable
-                  placeholder="Не указана"
-                  {...form.getInputProps('criticality')}
-                />
+                {type !== 'Team' && (
+                  <>
+                    <Select
+                      label="Состояние"
+                      data={options(lifecycleLabels)}
+                      allowDeselect={false}
+                      {...form.getInputProps('lifecycle')}
+                    />
+                    <Select
+                      label="Критичность"
+                      data={options(criticalityLabels)}
+                      clearable
+                      placeholder="Не указана"
+                      {...form.getInputProps('criticality')}
+                    />
+                  </>
+                )}
+                {type === 'Team' && (
+                  <TextInput
+                    label="Контакт"
+                    maxLength={500}
+                    value={form.values.contact ?? ''}
+                    onChange={(event) =>
+                      form.setFieldValue(
+                        'contact',
+                        event.currentTarget.value || null,
+                      )
+                    }
+                    error={form.errors.contact}
+                  />
+                )}
+                {type === 'Host' && (
+                  <>
+                    <Select
+                      label="Вид сервера"
+                      data={[
+                        { value: 'vm', label: 'Виртуальная машина' },
+                        { value: 'bare-metal', label: 'Физический сервер' },
+                      ]}
+                      clearable
+                      {...form.getInputProps('kind')}
+                    />
+                    <TextInput
+                      label="Hostname"
+                      maxLength={500}
+                      value={form.values.hostname ?? ''}
+                      onChange={(event) =>
+                        form.setFieldValue(
+                          'hostname',
+                          event.currentTarget.value || null,
+                        )
+                      }
+                      error={form.errors.hostname}
+                    />
+                    <TagsInput
+                      label="IP-адреса"
+                      description="IPv4 и IPv6 без маски сети. Enter добавляет адрес."
+                      maxTags={100}
+                      {...form.getInputProps('ip_addresses')}
+                      error={
+                        form.errors.ip_addresses ??
+                        Object.entries(form.errors).find(([key]) =>
+                          key.startsWith('ip_addresses.'),
+                        )?.[1]
+                      }
+                    />
+                    <TextInput
+                      label="Папка / проект / сеть"
+                      maxLength={2000}
+                      value={form.values.cloud_scope ?? ''}
+                      onChange={(event) =>
+                        form.setFieldValue(
+                          'cloud_scope',
+                          event.currentTarget.value || null,
+                        )
+                      }
+                      error={form.errors.cloud_scope}
+                    />
+                  </>
+                )}
+                {type !== 'Team' &&
+                  (
+                    [
+                      'owner_team_id',
+                      'operator_team_id',
+                      ...(type === 'Host' ? ['cloud_account_id'] : []),
+                    ] as const
+                  ).map((column) => {
+                    const key = column as
+                      | 'owner_team_id'
+                      | 'operator_team_id'
+                      | 'cloud_account_id';
+                    return (
+                      <Select
+                        key={key}
+                        label={
+                          key === 'owner_team_id'
+                            ? 'Команда-владелец (собственная)'
+                            : key === 'operator_team_id'
+                              ? 'Эксплуатирующая команда (собственная)'
+                              : 'Облачный аккаунт'
+                        }
+                        placeholder="Не указан"
+                        searchable
+                        clearable
+                        data={choices
+                          .filter(
+                            (choice) =>
+                              choice.object_type ===
+                                (key === 'cloud_account_id'
+                                  ? 'CloudAccount'
+                                  : 'Team') &&
+                              (!choice.archived_at ||
+                                choice.id === form.values[key]),
+                          )
+                          .map((choice) => ({
+                            value: choice.id,
+                            label:
+                              choice.name +
+                              (choice.archived_at ? ' (в архиве)' : ''),
+                          }))}
+                        {...form.getInputProps(key)}
+                      />
+                    );
+                  })}
                 <TagsInput
                   label="Теги"
                   description="До 20, латиница, цифры и дефис. Пробелы по краям убираются. Enter добавляет тег."
@@ -434,6 +604,46 @@ export function AccountEditor({ initial }: { initial: CloudAccount | null }) {
                   }
                 />
               </div>
+              {type === 'Host' && (
+                <Stack gap="sm">
+                  <Group justify="space-between">
+                    <Title order={3}>Стек</Title>
+                    <Button
+                      variant="default"
+                      size="sm"
+                      disabled={form.values.stack.length >= 50}
+                      onClick={() =>
+                        form.insertListItem('stack', { name: '', version: '' })
+                      }
+                    >
+                      Добавить компонент
+                    </Button>
+                  </Group>
+                  <Text size="sm" c="red">
+                    {form.errors.stack}
+                  </Text>
+                  {form.values.stack.map((_, index) => (
+                    <Group key={form.key(`stack.${index}`)} align="end">
+                      <TextInput
+                        label={`Компонент ${index + 1}`}
+                        {...form.getInputProps(`stack.${index}.name`)}
+                      />
+                      <TextInput
+                        label={`Версия ${index + 1}`}
+                        maxLength={50}
+                        {...form.getInputProps(`stack.${index}.version`)}
+                      />
+                      <Button
+                        variant="default"
+                        aria-label={`Удалить компонент ${index + 1}`}
+                        onClick={() => form.removeListItem('stack', index)}
+                      >
+                        Удалить
+                      </Button>
+                    </Group>
+                  ))}
+                </Stack>
+              )}
               <Textarea
                 label="Описание (Markdown)"
                 autosize
@@ -509,7 +719,10 @@ export function AccountEditor({ initial }: { initial: CloudAccount | null }) {
                     disabled={form.values.external_bindings.length >= 50}
                     onClick={() =>
                       form.insertListItem('external_bindings', {
-                        system: form.values.provider,
+                        system:
+                          type === 'CloudAccount'
+                            ? form.values.provider
+                            : 'other',
                         kind: null,
                         scope: null,
                         external_id: '',
@@ -521,8 +734,8 @@ export function AccountEditor({ initial }: { initial: CloudAccount | null }) {
                   </Button>
                 </Group>
                 <Text size="sm" c="dimmed" mt="xs">
-                  Production-объекты внешних систем. Для YC укажите cloud, для
-                  Selectel — account.
+                  Production-объекты внешних систем: идентичность, область и
+                  ссылка.
                 </Text>
                 {form.values.external_bindings.map((_binding, index) => (
                   <Stack
@@ -605,10 +818,6 @@ export function AccountEditor({ initial }: { initial: CloudAccount | null }) {
                   </Stack>
                 ))}
               </div>
-              <Text size="sm" c="dimmed">
-                Ответственные команды и размещённые ресурсы появятся в следующих
-                срезах каталога.
-              </Text>
               <Textarea
                 label="Комментарий к изменению"
                 value={comment}
@@ -622,8 +831,10 @@ export function AccountEditor({ initial }: { initial: CloudAccount | null }) {
                   <Stack gap="sm">
                     <Text size="sm">{error.message}</Text>
                     {error.existing && (
-                      <Link href={`/infrastructure/${error.existing.slug}`}>
-                        Открыть аккаунт {error.existing.slug}
+                      <Link
+                        href={`${entityPaths[error.existing.object_type ?? type]}/${error.existing.slug}`}
+                      >
+                        Открыть объект {error.existing.slug}
                         {error.existing.archived_at ? ' (в архиве)' : ''}
                       </Link>
                     )}
@@ -636,23 +847,22 @@ export function AccountEditor({ initial }: { initial: CloudAccount | null }) {
                         <SnapshotDiff
                           before={error.current}
                           after={draft}
-                          fields={[
-                            'name',
-                            'slug',
-                            'provider',
-                            'description',
-                            'lifecycle',
-                            'criticality',
-                            'tags',
-                            'links',
-                            'external_bindings',
-                          ].filter(
+                          fields={Object.keys(
+                            entityFieldsSchemas[type].shape,
+                          ).filter(
                             (field) =>
                               JSON.stringify(
-                                error.current?.[field as keyof CloudAccount],
+                                (
+                                  error.current as unknown as Record<
+                                    string,
+                                    unknown
+                                  >
+                                )[field],
                               ) !==
                               JSON.stringify(
-                                draft[field as keyof CloudAccount],
+                                (draft as unknown as Record<string, unknown>)[
+                                  field
+                                ],
                               ),
                           )}
                         />
@@ -680,7 +890,7 @@ export function AccountEditor({ initial }: { initial: CloudAccount | null }) {
                       ? 'Есть несохранённые изменения'
                       : account
                         ? 'Все изменения сохранены'
-                        : 'Заполните название и площадку'}
+                        : 'Заполните обязательные поля'}
                 </Text>
                 <Group>
                   <Button
@@ -710,17 +920,13 @@ export function AccountEditor({ initial }: { initial: CloudAccount | null }) {
               <div>
                 <Title order={3}>Архив</Title>
                 <Text size="sm" c="dimmed">
-                  Архивация сохраняет аккаунт, привязки и историю.
+                  Архивация сохраняет объект, связи, привязки и историю.
                 </Text>
               </div>
               <Button
                 variant="default"
                 disabled={busy}
-                onClick={() =>
-                  setConfirm({
-                    action: account.archived_at ? 'restore' : 'archive',
-                  })
-                }
+                onClick={requestArchive}
               >
                 {account.archived_at ? 'Вернуть из архива' : 'Архивировать'}
               </Button>
@@ -728,10 +934,11 @@ export function AccountEditor({ initial }: { initial: CloudAccount | null }) {
           </section>
           <section className={ui.card}>
             <Title order={3} mb="md">
-              История аккаунта
+              История объекта
             </Title>
             <AccountHistory
               id={account.id}
+              type={type}
               revision={account.revision}
               onRevert={(target) => setConfirm({ action: 'revert', target })}
             />
@@ -753,8 +960,8 @@ export function AccountEditor({ initial }: { initial: CloudAccount | null }) {
                 : confirm?.action === 'revert'
                   ? `Откатить к версии ${confirm.target}?`
                   : confirm?.action === 'archive'
-                    ? 'Архивировать аккаунт?'
-                    : 'Вернуть аккаунт из архива?'
+                    ? 'Архивировать объект?'
+                    : 'Вернуть объект из архива?'
         }
         closeButtonProps={{ 'aria-label': 'Закрыть подтверждение' }}
         closeOnEscape={!busy}
@@ -766,8 +973,11 @@ export function AccountEditor({ initial }: { initial: CloudAccount | null }) {
               ? 'Несохранённые изменения будут потеряны. Можно отменить действие и вернуться к черновику.'
               : confirm?.action === 'revert'
                 ? 'Поля и внешние привязки будут восстановлены из выбранной версии. История сохранится.'
-                : 'Данные останутся в каталоге и истории. Входящих связей в текущем срезе нет.'}
+                : 'Данные и существующие связи останутся в каталоге и истории.'}
           </Text>
+          {confirm?.action === 'archive' && currentRelations && (
+            <RelationsList data={currentRelations} incomingOnly />
+          )}
           {dirty && (
             <Alert color="yellow">
               Есть несохранённые правки. После операции они будут заменены
