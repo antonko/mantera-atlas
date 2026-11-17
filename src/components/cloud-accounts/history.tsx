@@ -58,9 +58,9 @@ export function SnapshotDiff({
             {fieldLabels[field] ?? field}
           </Text>
           <div className={styles.diff}>
-            <div>
-              <Text size="sm" c="dimmed">
-                До
+            <div className={styles.diffBefore}>
+              <Text size="sm" fw={500}>
+                − До
               </Text>
               <pre className={styles.pre}>
                 {show(
@@ -68,9 +68,9 @@ export function SnapshotDiff({
                 )}
               </pre>
             </div>
-            <div>
-              <Text size="sm" c="dimmed">
-                После
+            <div className={styles.diffAfter}>
+              <Text size="sm" fw={500}>
+                + После
               </Text>
               <pre className={styles.pre}>
                 {show((after as Record<string, unknown>)[field])}

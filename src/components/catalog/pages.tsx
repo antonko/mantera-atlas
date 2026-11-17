@@ -1,4 +1,4 @@
-import { Button } from '@mantine/core';
+import { Button, Stack } from '@mantine/core';
 import { notFound } from 'next/navigation';
 import { AccountDetails } from '@/components/cloud-accounts/account-details';
 import { AccountEditor } from '@/components/cloud-accounts/account-editor';
@@ -67,15 +67,16 @@ export async function CatalogPage({
       />
     );
   } catch (error) {
+    const failure = publicError(error);
     content = (
-      <>
-        <LoadError message={publicError(error).error.message} />
-        {Object.keys(query).length > 0 && (
+      <Stack align="center" gap="sm">
+        <LoadError message={failure.error.message} />
+        {failure.status === 400 && Object.values(query).some(Boolean) && (
           <Button component="a" variant="default" href={entityPaths[type]}>
             Сбросить фильтры
           </Button>
         )}
-      </>
+      </Stack>
     );
   }
   return (

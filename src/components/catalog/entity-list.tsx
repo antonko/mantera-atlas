@@ -10,6 +10,8 @@ import {
   Text,
   TextInput,
 } from '@mantine/core';
+import { CaretDownIcon } from '@phosphor-icons/react/dist/ssr/CaretDown';
+import { CaretUpIcon } from '@phosphor-icons/react/dist/ssr/CaretUp';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -126,12 +128,21 @@ export function EntityList({
             />
             <Group className={styles.filterActions} gap="xs">
               <Button
-                variant="default"
+                variant="subtle"
+                size="compact-sm"
+                className={styles.filterToggle}
+                rightSection={
+                  advancedOpen ? (
+                    <CaretUpIcon size={16} aria-hidden="true" />
+                  ) : (
+                    <CaretDownIcon size={16} aria-hidden="true" />
+                  )
+                }
                 aria-expanded={advancedOpen}
                 aria-controls="host-advanced-filters"
                 onClick={() => setAdvancedOpen(!advancedOpen)}
               >
-                {advancedOpen ? 'Скрыть фильтры' : 'Ещё фильтры'}
+                Фильтры
                 {advancedCount > 0 && ` · ${advancedCount}`}
               </Button>
               {!advancedOpen && actions}

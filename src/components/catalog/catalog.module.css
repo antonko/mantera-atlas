@@ -49,3 +49,12 @@
     overflow-wrap: anywhere;
   }
 }
+
+.filterToggle {
+  min-height: 32px;
+  color: var(--atlas-link);
+
+  @media (pointer: coarse), (max-width: 36em) {
+    min-height: 44px;
+  }
+}

@@ -6,10 +6,12 @@ import {
   Button,
   Group,
   Stack,
+  Tabs,
   Text,
   Title,
 } from '@mantine/core';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { RelationsList } from '@/components/catalog/relations';
 import type { Relations } from '@/server/domain/catalog';
 import {
@@ -39,6 +41,14 @@ export function AccountDetails({
   type?: ObjectType;
   relations?: Relations;
 }) {
+  const searchParams = useSearchParams();
+  const requestedTab = searchParams.get('tab');
+  const activeTab =
+    requestedTab === 'relations' || requestedTab === 'history'
+      ? requestedTab
+      : 'overview';
+  const relationCount =
+    (relations?.incoming.length ?? 0) + (relations?.outgoing.length ?? 0);
   const information = (
     <section className={ui.card}>
       <Group justify="space-between" mb="md">
@@ -276,28 +286,50 @@ export function AccountDetails({
           </Button>
         </Group>
       </PageHeader>
-      <div className={styles.detailLayout}>
-        <div className={ui.surfaceStack}>
-          {description}
-          {relations && (
-            <RelationsList
-              data={relations}
-              incomingOnly={type === 'Team'}
-              grouped
-            />
-          )}
-          {type !== 'Team' && bindings}
-          {history}
-        </div>
-        <aside
-          className={`${ui.surfaceStack} ${styles.detailSidebar}`}
-          aria-label="Сведения об объекте"
-        >
-          {information}
-          {links}
-          {metadata}
-        </aside>
-      </div>
+      <Tabs
+        value={activeTab}
+        keepMounted={false}
+        onChange={(value) => {
+          const url = new URL(window.location.href);
+          if (value === 'overview') url.searchParams.delete('tab');
+          else if (value) url.searchParams.set('tab', value);
+          window.history.pushState(null, '', url);
+        }}
+      >
+        <Tabs.List mb="lg" aria-label="Разделы объекта">
+          <Tabs.Tab value="overview">Обзор</Tabs.Tab>
+          <Tabs.Tab value="relations">Связи · {relationCount}</Tabs.Tab>
+          <Tabs.Tab value="history">История</Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value="overview">
+          <div className={styles.detailLayout}>
+            <div className={ui.surfaceStack}>
+              {information}
+              {description}
+              {links}
+            </div>
+            <aside
+              className={`${ui.surfaceStack} ${styles.detailSidebar}`}
+              aria-label="Служебные сведения"
+            >
+              {metadata}
+            </aside>
+          </div>
+        </Tabs.Panel>
+        <Tabs.Panel value="relations">
+          <div className={ui.surfaceStack}>
+            {relations && (
+              <RelationsList
+                data={relations}
+                incomingOnly={type === 'Team'}
+                grouped
+              />
+            )}
+            {type !== 'Team' && bindings}
+          </div>
+        </Tabs.Panel>
+        <Tabs.Panel value="history">{history}</Tabs.Panel>
+      </Tabs>
     </>
   );
 }

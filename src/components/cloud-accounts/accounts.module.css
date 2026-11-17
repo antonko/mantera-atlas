@@ -134,7 +134,20 @@
   .detailLayout {
     grid-template-columns: 1fr;
   }
-  .detailSidebar {
-    grid-row: 1;
-  }
+}
+
+.diffBefore,
+.diffAfter {
+  min-width: 0;
+  padding: 0.75rem;
+  border-radius: var(--mantine-radius-md);
+  border-inline-start: 3px solid currentColor;
+}
+.diffBefore {
+  color: var(--atlas-diff-before);
+  background: var(--atlas-diff-before-bg);
+}
+.diffAfter {
+  color: var(--atlas-diff-after);
+  background: var(--atlas-diff-after-bg);
 }
