@@ -1,16 +1,25 @@
 'use client';
 import { Badge, Button, Group, Pagination, Text } from '@mantine/core';
+import { CloudIcon } from '@phosphor-icons/react/dist/ssr/Cloud';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { z } from 'zod';
+import {
+  ListRelations,
+  ListResponsibility,
+  ListStatus,
+} from '@/components/catalog/list-context';
+import type { ListSummary } from '@/server/domain/catalog';
 import type { accountListSchema } from '@/server/domain/cloud-account-schema';
 import { ContentState } from '../ui/content-state';
 import styles from './accounts.module.css';
-import { lifecycleLabels, providerLabels } from './labels';
+import { providerLabels } from './labels';
 export function AccountList({
   data,
+  summaries,
 }: {
   data: z.infer<typeof accountListSchema>;
+  summaries: Record<string, ListSummary>;
 }) {
   const router = useRouter();
   return (
@@ -47,20 +56,25 @@ export function AccountList({
       ) : (
         <div className={styles.list}>
           {data.items.map((account) => (
-            <Link
-              href={`/infrastructure/${account.slug}`}
-              key={account.id}
-              className={styles.item}
-            >
+            <article key={account.id} className={styles.item}>
               <Group gap="sm">
-                <Badge color="gray">{providerLabels[account.provider]}</Badge>
-                <Badge color={account.archived_at ? 'gray' : 'blue'}>
-                  {account.archived_at
-                    ? 'В архиве'
-                    : lifecycleLabels[account.lifecycle]}
+                <Badge
+                  color="gray"
+                  leftSection={<CloudIcon size={16} aria-hidden="true" />}
+                >
+                  {providerLabels[account.provider]}
                 </Badge>
+                <ListStatus
+                  lifecycle={account.lifecycle}
+                  criticality={account.criticality}
+                  archived={!!account.archived_at}
+                />
               </Group>
-              <strong>{account.name}</strong>
+              <strong>
+                <Link href={`/infrastructure/${account.slug}`}>
+                  {account.name}
+                </Link>
+              </strong>
               <code>{account.slug}</code>
               <Text size="sm">
                 ID / логин: {account.account_identifier || 'Не указан'}
@@ -68,10 +82,31 @@ export function AccountList({
               <Text size="sm">
                 Юрлицо-плательщик: {account.billing_entity || 'Не указано'}
               </Text>
-              <Text size="sm" c="dimmed">
+              <Text
+                size="sm"
+                c="dimmed"
+                lineClamp={2}
+                title={account.description || undefined}
+              >
                 {account.description || 'Без описания'}
               </Text>
-            </Link>
+              <div className={styles.listContext}>
+                <ListResponsibility
+                  value={summaries[account.id].responsibility}
+                />
+                <Group gap="md" mt="sm">
+                  <ListRelations
+                    href={`/infrastructure/${account.slug}`}
+                    count={summaries[account.id].hosts}
+                    label="Серверы"
+                  />
+                  <ListRelations
+                    href={`/infrastructure/${account.slug}`}
+                    count={summaries[account.id].relations}
+                  />
+                </Group>
+              </div>
+            </article>
           ))}
         </div>
       )}

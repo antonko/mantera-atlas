@@ -1,0 +1,138 @@
+.detail code {
+  display: inline-block;
+  max-width: 100%;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--atlas-well);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.detail :global(.mantine-Accordion-control:hover) {
+  background: var(--atlas-list-hover);
+}
+.detail :global(.mantine-Accordion-item) {
+  border-color: var(--atlas-divider);
+}
+.sectionTitle {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 20px;
+  font-weight: 500;
+  & > svg {
+    color: var(--atlas-link);
+    flex-shrink: 0;
+  }
+}
+.objectIcon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  background: var(--atlas-accent-soft);
+  color: var(--atlas-link);
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+.stackChip {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  padding: 2px 6px;
+  background: var(--atlas-well);
+  border-radius: 4px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.context {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--atlas-divider);
+}
+.contextGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+}
+.contextLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.linkList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.relationGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+  column-gap: 24px;
+}
+.linkList > li {
+  min-width: 0;
+  border-bottom: 1px solid var(--atlas-divider);
+}
+.linkList > li:last-child {
+  border-bottom: 0;
+}
+.linkRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 56px;
+  padding: 12px 8px;
+  border-radius: 6px;
+  color: var(--atlas-link);
+  text-decoration: none;
+  & > svg {
+    flex-shrink: 0;
+  }
+  &:hover,
+  &:focus-visible {
+    background: var(--atlas-list-hover);
+    text-decoration: none;
+  }
+}
+.rowText {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.rowName {
+  font-weight: 500;
+  text-decoration: underline;
+  font-size: 16px;
+}
+.rowMeta {
+  color: var(--atlas-muted);
+  font-size: 14px;
+}
+@media (max-width: 48em) {
+  .contextGrid,
+  .relationGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (pointer: coarse), (max-width: 36em) {
+  .detail [role="tab"],
+  .contextLink {
+    min-height: 44px;
+  }
+}

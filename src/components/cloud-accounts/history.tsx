@@ -1,5 +1,13 @@
 'use client';
-import { Accordion, Badge, Button, Group, Stack, Text } from '@mantine/core';
+import {
+  Accordion,
+  Badge,
+  Button,
+  Group,
+  Stack,
+  Text,
+  VisuallyHidden,
+} from '@mantine/core';
 import { useEffect, useState } from 'react';
 import { loadEntityHistory } from '@/app/catalog/actions';
 import {
@@ -59,9 +67,10 @@ export function SnapshotDiff({
           </Text>
           <div className={styles.diff}>
             <div className={styles.diffBefore}>
-              <Text size="sm" fw={500}>
-                − До
-              </Text>
+              <VisuallyHidden>До изменения</VisuallyHidden>
+              <span className={styles.diffMarker} aria-hidden="true">
+                −
+              </span>
               <pre className={styles.pre}>
                 {show(
                   before ? (before as Record<string, unknown>)[field] : null,
@@ -69,9 +78,10 @@ export function SnapshotDiff({
               </pre>
             </div>
             <div className={styles.diffAfter}>
-              <Text size="sm" fw={500}>
-                + После
-              </Text>
+              <VisuallyHidden>После изменения</VisuallyHidden>
+              <span className={styles.diffMarker} aria-hidden="true">
+                +
+              </span>
               <pre className={styles.pre}>
                 {show((after as Record<string, unknown>)[field])}
               </pre>

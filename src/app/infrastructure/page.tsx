@@ -3,6 +3,7 @@ import { AccountList } from '@/components/cloud-accounts/account-list';
 import { LoadError } from '@/components/cloud-accounts/load-error';
 import { PageHeader } from '@/components/ui/page-header';
 import { getDatabasePool } from '@/server/db/client';
+import { getListSummaries } from '@/server/domain/catalog';
 import { listQuerySchema } from '@/server/domain/cloud-account-schema';
 import { listCloudAccounts } from '@/server/domain/cloud-accounts';
 import { publicError } from '@/server/domain/errors';
@@ -15,8 +16,13 @@ export default async function Infrastructure({
   let content: React.ReactNode;
   try {
     const query = listQuerySchema.parse(await searchParams);
+    const pool = getDatabasePool();
+    const data = await listCloudAccounts(pool, query);
     content = (
-      <AccountList data={await listCloudAccounts(getDatabasePool(), query)} />
+      <AccountList
+        data={data}
+        summaries={await getListSummaries(pool, 'CloudAccount', data.items)}
+      />
     );
   } catch (error) {
     content = <LoadError message={publicError(error).error.message} />;

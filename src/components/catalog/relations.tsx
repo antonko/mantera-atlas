@@ -1,13 +1,62 @@
-import { Anchor, Stack, Text, Title } from '@mantine/core';
+import { Anchor, Badge, Group, Stack, Text, Title } from '@mantine/core';
+import { ArrowDownLeftIcon } from '@phosphor-icons/react/dist/ssr/ArrowDownLeft';
+import { ArrowUpRightIcon } from '@phosphor-icons/react/dist/ssr/ArrowUpRight';
+import { UsersIcon } from '@phosphor-icons/react/dist/ssr/Users';
 import Link from 'next/link';
 import ui from '@/components/ui/ui.module.css';
 import type { Relations } from '@/server/domain/catalog';
-import { entityPaths } from '@/server/domain/catalog-schema';
-export const relationLabels: Record<string, string> = {
+import { entityLabels, entityPaths } from '@/server/domain/catalog-schema';
+import { ListResponsibility } from './list-context';
+import styles from './object.module.css';
+import { ObjectIcon } from './object-icon';
+
+const relationLabels: Record<string, string> = {
   hosted_in: 'Размещён в аккаунте',
   owned_by: 'Владелец',
-  operated_by: 'Эксплуатирует',
+  operated_by: 'Эксплуатант',
 };
+const incomingLabels: Record<string, string> = {
+  hosted_in: 'Размещён в этом аккаунте',
+  owned_by: 'Владелец — эта команда',
+  operated_by: 'Эксплуатант — эта команда',
+};
+
+function RelationRow({
+  row,
+  incoming,
+}: {
+  row: Relations['incoming'][number];
+  incoming: boolean;
+}) {
+  const type = incoming ? row.source_type : row.target_type;
+  const name = incoming ? row.source_name : row.target_name;
+  const slug = incoming ? row.source_slug : row.target_slug;
+  const archived = incoming ? row.source_archived_at : row.target_archived_at;
+  return (
+    <li>
+      <Anchor
+        component={Link}
+        href={`${entityPaths[type]}/${slug}`}
+        className={styles.linkRow}
+      >
+        <ObjectIcon type={type} />
+        <span className={styles.rowText}>
+          <span className={styles.rowName}>{name}</span>
+          <span className={styles.rowMeta}>
+            {entityLabels[type]} · {slug}
+          </span>
+          <span className={styles.rowMeta}>
+            {(incoming ? incomingLabels : relationLabels)[row.relation_type] ??
+              row.relation_type}
+            {archived ? ' · В архиве' : ''}
+          </span>
+        </span>
+        <ArrowUpRightIcon size={18} aria-hidden="true" />
+      </Anchor>
+    </li>
+  );
+}
+
 export function RelationsList({
   data,
   incomingOnly = false,
@@ -21,85 +70,52 @@ export function RelationsList({
     <Stack gap={grouped ? 0 : 'lg'}>
       {!incomingOnly && (
         <section className={ui.card}>
-          <Title order={2} mb="md">
-            Связи
+          <Title order={2} mb="md" className={styles.sectionTitle}>
+            <ArrowUpRightIcon size={20} aria-hidden="true" />
+            Исходящие связи <Badge color="gray">{data.outgoing.length}</Badge>
           </Title>
-          <Stack gap="sm">
-            {data.outgoing.length ? (
-              data.outgoing.map((row) => (
-                <Text key={`${row.relation_type}-${row.target_id}`}>
-                  {relationLabels[row.relation_type]}:{' '}
-                  <Anchor
-                    component={Link}
-                    href={`${entityPaths[row.target_type]}/${row.target_slug}`}
-                  >
-                    {row.target_name}
-                  </Anchor>
-                  {row.target_archived_at ? ' (в архиве)' : ''}
-                </Text>
-              ))
-            ) : (
-              <Text c="dimmed">Исходящие связи не указаны</Text>
-            )}
-          </Stack>
-          {(data.responsibility.owner || data.responsibility.operator) && (
-            <Stack gap="xs" mt="md">
-              <Title order={3}>Ответственные</Title>
-              {data.responsibility.inherited_from && (
-                <Text size="sm">
-                  Унаследовано от{' '}
-                  <Anchor
-                    component={Link}
-                    href={`/infrastructure/${data.responsibility.inherited_from.slug}`}
-                  >
-                    {data.responsibility.inherited_from.name}
-                  </Anchor>
-                </Text>
-              )}
-              {(['owner', 'operator'] as const).map((role) => {
-                const team = data.responsibility[role];
-                return (
-                  <Text key={role}>
-                    {role === 'owner' ? 'Владелец' : 'Эффективный эксплуатант'}:{' '}
-                    {team ? (
-                      <>
-                        <Anchor component={Link} href={`/teams/${team.slug}`}>
-                          {team.name}
-                        </Anchor>
-                        {team.archived_at ? ' (в архиве)' : ''}
-                      </>
-                    ) : (
-                      'Не указан'
-                    )}
-                  </Text>
-                );
-              })}
-            </Stack>
+          {data.outgoing.length ? (
+            <ul className={`${styles.linkList} ${styles.relationGrid}`}>
+              {data.outgoing.map((row) => (
+                <RelationRow
+                  key={`${row.relation_type}-${row.target_id}`}
+                  row={row}
+                  incoming={false}
+                />
+              ))}
+            </ul>
+          ) : (
+            <Text c="dimmed">Исходящие связи не указаны</Text>
           )}
+          <div className={styles.context}>
+            <Title order={3} mb="sm" className={styles.sectionTitle}>
+              <UsersIcon size={20} aria-hidden="true" />
+              Ответственные
+            </Title>
+            <ListResponsibility value={data.responsibility} />
+          </div>
         </section>
       )}
       <section className={ui.card}>
-        <Title order={2} mb="md">
-          Входящие связи
-        </Title>
-        <Stack gap="sm">
-          {data.incoming.length ? (
-            data.incoming.map((row) => (
-              <Text key={`${row.relation_type}-${row.source_id}`}>
-                <Anchor
-                  component={Link}
-                  href={`${entityPaths[row.source_type]}/${row.source_slug}`}
-                >
-                  {row.source_name}
-                </Anchor>
-                {row.source_archived_at ? ' (в архиве)' : ''} ·{' '}
-                {relationLabels[row.relation_type]}
-              </Text>
-            ))
-          ) : (
-            <Text c="dimmed">Входящих связей нет</Text>
-          )}
-        </Stack>
+        <Group justify="space-between" mb="md">
+          <Title order={2} className={styles.sectionTitle}>
+            <ArrowDownLeftIcon size={20} aria-hidden="true" />
+            Входящие связи <Badge color="gray">{data.incoming.length}</Badge>
+          </Title>
+        </Group>
+        {data.incoming.length ? (
+          <ul className={`${styles.linkList} ${styles.relationGrid}`}>
+            {data.incoming.map((row) => (
+              <RelationRow
+                key={`${row.relation_type}-${row.source_id}`}
+                row={row}
+                incoming
+              />
+            ))}
+          </ul>
+        ) : (
+          <Text c="dimmed">Входящих связей нет</Text>
+        )}
       </section>
     </Stack>
   );

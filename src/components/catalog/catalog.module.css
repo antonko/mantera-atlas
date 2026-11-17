@@ -47,6 +47,77 @@
   & td {
     max-width: 300px;
     overflow-wrap: anywhere;
+    vertical-align: top;
+  }
+  & tbody tr:focus-within {
+    background: var(--atlas-list-hover);
+  }
+}
+.hostTable {
+  min-width: 1024px;
+  & th:nth-child(1) {
+    width: 22%;
+  }
+  & th:nth-child(2) {
+    width: 23%;
+  }
+  & th:nth-child(3) {
+    width: 16%;
+  }
+  & th:nth-child(4) {
+    width: 21%;
+  }
+  & th:nth-child(5) {
+    width: 18%;
+  }
+}
+.technical {
+  font-family: var(--mantine-font-family-monospace);
+}
+.metaLine {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 14px;
+  & svg {
+    flex-shrink: 0;
+    align-self: start;
+    margin-top: 2px;
+    color: var(--atlas-link);
+  }
+  & > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+.muted {
+  color: var(--atlas-muted);
+}
+.responsibility a,
+.relationLink {
+  color: var(--atlas-link);
+}
+.relationLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+}
+.rowRelations {
+  margin-top: 8px;
+}
+@media (pointer: coarse), (max-width: 36em) {
+  .metaLine > svg {
+    align-self: center;
+    margin-top: 0;
+  }
+  .table a,
+  .responsibility a,
+  .relationLink {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    min-width: 44px;
   }
 }
 

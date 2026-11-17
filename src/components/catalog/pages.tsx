@@ -7,6 +7,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { getDatabasePool } from '@/server/db/client';
 import {
   getEntityBySlug,
+  getListSummaries,
   getRelations,
   listEntities,
   relationOptions,
@@ -57,11 +58,13 @@ export async function CatalogPage({
   let content: React.ReactNode;
   try {
     const pool = getDatabasePool();
+    const data = await listEntities(pool, type, query);
     content = (
       <EntityList
         key={JSON.stringify(query)}
         type={type}
-        data={await listEntities(pool, type, query)}
+        data={data}
+        summaries={await getListSummaries(pool, type, data.items)}
         choices={await relationOptions(pool)}
         query={query}
       />

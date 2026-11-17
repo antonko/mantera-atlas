@@ -6,6 +6,7 @@ import {
   createEntity,
   getEntity,
   getEntityHistory,
+  getListSummaries,
   getRelations,
   listChanges,
   listEntities,
@@ -595,4 +596,94 @@ test('all models reject retired tags and tag filters', async () => {
     expect(events[0].after).not.toHaveProperty('tags');
     expect(events[0].changed_fields).not.toContain('tags');
   }
+});
+
+test('list summaries match detail relations, inheritance, archives and page boundaries', async () => {
+  const owner = await createEntity(pool, 'Team', { name: 'Владелец' }, context);
+  const operator = await createEntity(
+    pool,
+    'Team',
+    { name: 'Эксплуатант' },
+    context,
+  );
+  const empty = await createEntity(
+    pool,
+    'Team',
+    { name: 'Без связей' },
+    context,
+  );
+  const account = await createEntity(
+    pool,
+    'CloudAccount',
+    {
+      name: 'Облако',
+      provider: 'yandex-cloud',
+      owner_team_id: owner.id,
+      operator_team_id: operator.id,
+    },
+    context,
+  );
+  const hosts = [];
+  for (const [index, fields] of [
+    {},
+    { owner_team_id: owner.id },
+    { operator_team_id: operator.id },
+    { owner_team_id: owner.id, operator_team_id: owner.id },
+  ].entries()) {
+    hosts.push(
+      await createEntity(
+        pool,
+        'Host',
+        {
+          name: `Сервер ${index}`,
+          cloud_account_id: account.id,
+          ...fields,
+        },
+        context,
+      ),
+    );
+  }
+  const unassigned = await createEntity(
+    pool,
+    'Host',
+    { name: 'Без ответственных' },
+    context,
+  );
+  await operateEntity(
+    pool,
+    'Host',
+    hosts[0].id,
+    'archive',
+    { expected_revision: 1 },
+    context,
+  );
+  await operateEntity(
+    pool,
+    'Team',
+    owner.id,
+    'archive',
+    { expected_revision: 1 },
+    context,
+  );
+  for (const [type, items] of [
+    ['Host', [...hosts, unassigned]],
+    ['CloudAccount', [account]],
+    ['Team', [owner, operator, empty]],
+  ] as const) {
+    const summaries = await getListSummaries(pool, type, [...items]);
+    expect(Object.keys(summaries)).toEqual(items.map((item) => item.id));
+    for (const item of items) {
+      const detail = await getRelations(pool, type, item.id);
+      expect(summaries[item.id].relations).toBe(
+        detail.incoming.length + detail.outgoing.length,
+      );
+      expect(summaries[item.id].responsibility).toEqual(detail.responsibility);
+    }
+    if (type === 'CloudAccount') expect(summaries[account.id].hosts).toBe(4);
+    if (type === 'Team') expect(summaries[empty.id].relations).toBe(0);
+  }
+  const page = await getListSummaries(pool, 'Host', [hosts[0]]);
+  expect(Object.keys(page)).toEqual([hosts[0].id]);
+  expect(page[hosts[0].id].responsibility.owner?.archived_at).toBeTruthy();
+  expect(await getListSummaries(pool, 'Host', [])).toEqual({});
 });

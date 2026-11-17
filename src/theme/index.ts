@@ -22,6 +22,30 @@ export const theme = createTheme({
   autoContrast: true,
   respectReducedMotion: true,
   colors: {
+    blue: [
+      '#E6F4FF',
+      '#BAE0FF',
+      '#91CAFF',
+      '#69B1FF',
+      '#4096FF',
+      '#1677FF',
+      '#0958D9',
+      '#003EB3',
+      '#002C8C',
+      '#001D66',
+    ],
+    yellow: [
+      '#FFFBE6',
+      '#FFF1B8',
+      '#FFE58F',
+      '#FFD666',
+      '#FFC53D',
+      '#FAAD14',
+      '#D48806',
+      '#AD6800',
+      '#874D00',
+      '#613400',
+    ],
     teal: [
       '#F0FAFA',
       '#E3F5F5',
@@ -87,6 +111,25 @@ export const theme = createTheme({
     Input: Input.extend({ defaultProps: { size: 'md' } }),
     Badge: Badge.extend({
       defaultProps: { size: 'lg', radius: 'sm', variant: 'light' },
+      styles: (_theme, props) => ({
+        root:
+          props.variant === 'light'
+            ? {
+                ...(props.color === 'gray' && {
+                  background: 'var(--atlas-well)',
+                  color: 'var(--atlas-text)',
+                }),
+                ...(props.color === 'blue' && {
+                  color:
+                    'light-dark(var(--mantine-color-blue-7), var(--mantine-color-blue-3))',
+                }),
+                ...(props.color === 'yellow' && {
+                  color:
+                    'light-dark(var(--mantine-color-yellow-8), var(--mantine-color-yellow-3))',
+                }),
+              }
+            : {},
+      }),
     }),
     Paper: Paper.extend({ defaultProps: { radius: 'lg', p: 'lg' } }),
     Card: Card.extend({ defaultProps: { radius: 'lg', padding: 'lg' } }),
@@ -127,6 +170,7 @@ export const cssVariablesResolver: CSSVariablesResolver = () => ({
     '--atlas-surface': '#FFFFFF',
     '--atlas-well': '#F4F6FB',
     '--atlas-hover': '#F4F6FB',
+    '--atlas-list-hover': '#E3F5F5',
     '--atlas-text': '#3E4252',
     '--atlas-muted': '#636A80',
     '--atlas-border': '#D3D8E5',
@@ -154,6 +198,7 @@ export const cssVariablesResolver: CSSVariablesResolver = () => ({
     '--atlas-surface': '#1D202D',
     '--atlas-well': '#13151F',
     '--atlas-hover': '#2C303D',
+    '--atlas-list-hover': '#243D44',
     '--atlas-text': '#E4E8F1',
     '--atlas-muted': '#A7AEC0',
     '--atlas-border': '#434959',

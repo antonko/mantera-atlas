@@ -79,14 +79,6 @@
 .mantine-Notification-closeButton {
   color: var(--atlas-on-selected);
 }
-.mantine-Badge-root[data-variant="light"] {
-  background: var(--atlas-well);
-  color: var(--atlas-text);
-}
-.mantine-Badge-root[data-variant="light"][data-color="teal"] {
-  background: var(--atlas-accent-soft);
-  color: var(--atlas-link);
-}
 .mantine-ActionIcon-root {
   width: 2.5rem;
   height: 2.5rem;

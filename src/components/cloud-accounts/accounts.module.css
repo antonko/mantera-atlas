@@ -48,8 +48,18 @@
   text-decoration: none;
   min-width: 0;
 }
-.item:hover {
-  background: var(--atlas-hover);
+.item:hover,
+.item:focus-within {
+  background: var(--atlas-list-hover);
+  border-color: var(--atlas-link);
+}
+.item a {
+  color: var(--atlas-link);
+}
+.listContext {
+  border-top: 1px solid var(--atlas-divider);
+  padding-top: 12px;
+  margin-top: auto;
 }
 .item strong {
   font-size: 1.25rem;
@@ -86,6 +96,13 @@
   .list,
   .diff {
     grid-template-columns: 1fr;
+  }
+}
+@media (pointer: coarse), (max-width: 36em) {
+  .item strong a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
   }
 }
 
@@ -138,10 +155,20 @@
 
 .diffBefore,
 .diffAfter {
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 1fr);
+  gap: 0.5rem;
   min-width: 0;
   padding: 0.75rem;
   border-radius: var(--mantine-radius-md);
   border-inline-start: 3px solid currentColor;
+  & .pre {
+    margin: 0;
+  }
+}
+.diffMarker {
+  font-size: 14px;
+  font-weight: 500;
 }
 .diffBefore {
   color: var(--atlas-diff-before);

@@ -700,3 +700,112 @@ export async function relationOptions(pool: Pool) {
 }
 export type RelationOptions = Awaited<ReturnType<typeof relationOptions>>;
 export type Relations = Awaited<ReturnType<typeof getRelations>>;
+
+export type ListSummary = {
+  relations: number;
+  hosts: number;
+  responsibility: Relations['responsibility'];
+};
+
+// Сводка только для текущей страницы: число запросов не растёт с числом строк.
+export async function getListSummaries(
+  pool: Pool,
+  type: ObjectType,
+  items: Entity[],
+): Promise<Record<string, ListSummary>> {
+  objectTypeSchema.parse(type);
+  if (!items.length) return {};
+  const ids = items.map((item) => uuidSchema.parse(item.id));
+  const counts = await pool.query<{
+    id: string;
+    relations: number;
+    hosts: number;
+  }>(
+    `SELECT c.id, count(e.source_id)::int AS relations,
+      count(e.source_id) FILTER (WHERE e.relation_type='hosted_in' AND e.target_id=c.id AND e.source_type='Host')::int AS hosts
+    FROM catalog_objects c LEFT JOIN graph_edges e
+      ON (e.source_type=c.object_type AND e.source_id=c.id)
+      OR (e.target_type=c.object_type AND e.target_id=c.id)
+    WHERE c.object_type=$1 AND c.id=ANY($2::uuid[]) GROUP BY c.id`,
+    [type, ids],
+  );
+  const accountIds = items.flatMap((item) =>
+    'cloud_account_id' in item && item.cloud_account_id
+      ? [item.cloud_account_id]
+      : [],
+  );
+  const accounts = accountIds.length
+    ? (
+        await pool.query<{
+          id: string;
+          name: string;
+          slug: string;
+          owner_team_id: string | null;
+          operator_team_id: string | null;
+        }>(
+          'SELECT id,name,slug,owner_team_id,operator_team_id FROM cloud_accounts WHERE id=ANY($1::uuid[])',
+          [accountIds],
+        )
+      ).rows
+    : [];
+  const teamIds = [...items, ...accounts].flatMap((item) =>
+    'owner_team_id' in item
+      ? [item.owner_team_id, item.operator_team_id].filter(
+          (id): id is string => !!id,
+        )
+      : [],
+  );
+  const teams = teamIds.length
+    ? (
+        await pool.query<{
+          id: string;
+          name: string;
+          slug: string;
+          archived_at: Date | null;
+        }>(
+          'SELECT id,name,slug,archived_at FROM teams WHERE id=ANY($1::uuid[])',
+          [teamIds],
+        )
+      ).rows
+    : [];
+  const describe = (id: string | null) => {
+    const team = teams.find((team) => team.id === id);
+    return team
+      ? { ...team, archived_at: team.archived_at?.toISOString() ?? null }
+      : null;
+  };
+  return Object.fromEntries(
+    items.map((item) => {
+      const account =
+        'cloud_account_id' in item
+          ? accounts.find((account) => account.id === item.cloud_account_id)
+          : undefined;
+      const inherited =
+        account &&
+        'owner_team_id' in item &&
+        !item.owner_team_id &&
+        !item.operator_team_id
+          ? account
+          : null;
+      const source = inherited ?? item;
+      const owner = 'owner_team_id' in source ? source.owner_team_id : null;
+      const operator =
+        'operator_team_id' in source ? source.operator_team_id : null;
+      const count = counts.rows.find((row) => row.id === item.id);
+      return [
+        item.id,
+        {
+          relations: count?.relations ?? 0,
+          hosts: count?.hosts ?? 0,
+          responsibility: {
+            owner: describe(owner),
+            operator: describe(operator ?? owner),
+            inherited_from: inherited
+              ? { id: inherited.id, name: inherited.name, slug: inherited.slug }
+              : null,
+          },
+        },
+      ];
+    }),
+  );
+}

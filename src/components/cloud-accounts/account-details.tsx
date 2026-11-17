@@ -10,12 +10,27 @@ import {
   Text,
   Title,
 } from '@mantine/core';
+import { ArrowUpRightIcon } from '@phosphor-icons/react/dist/ssr/ArrowUpRight';
+import { ClockCounterClockwiseIcon } from '@phosphor-icons/react/dist/ssr/ClockCounterClockwise';
+import { CloudIcon } from '@phosphor-icons/react/dist/ssr/Cloud';
+import { FileTextIcon } from '@phosphor-icons/react/dist/ssr/FileText';
+import { GraphIcon } from '@phosphor-icons/react/dist/ssr/Graph';
+import { InfoIcon } from '@phosphor-icons/react/dist/ssr/Info';
+import { LinkSimpleIcon } from '@phosphor-icons/react/dist/ssr/LinkSimple';
+import { PlugsConnectedIcon } from '@phosphor-icons/react/dist/ssr/PlugsConnected';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import {
+  ListResponsibility,
+  ListStatus,
+} from '@/components/catalog/list-context';
+import presentation from '@/components/catalog/object.module.css';
+import { ObjectIcon } from '@/components/catalog/object-icon';
 import { RelationsList } from '@/components/catalog/relations';
 import type { Relations } from '@/server/domain/catalog';
 import {
   type Entity,
+  entityLabels,
   entityPaths,
   type ObjectType,
 } from '@/server/domain/catalog-schema';
@@ -23,7 +38,7 @@ import { PageHeader } from '../ui/page-header';
 import ui from '../ui/ui.module.css';
 import styles from './accounts.module.css';
 import { AccountHistory } from './history';
-import { criticalityLabels, lifecycleLabels, providerLabels } from './labels';
+import { providerLabels } from './labels';
 
 const date = (value: string) =>
   new Intl.DateTimeFormat('ru-RU', {
@@ -51,9 +66,39 @@ export function AccountDetails({
     (relations?.incoming.length ?? 0) + (relations?.outgoing.length ?? 0);
   const information = (
     <section className={ui.card}>
-      <Group justify="space-between" mb="md">
-        <Title order={2}>Основная информация</Title>
-        {account.archived_at && <Badge color="gray">В архиве</Badge>}
+      <Group justify="space-between" align="flex-start" mb="lg" gap="md">
+        <Group gap="sm" wrap="nowrap">
+          <span className={presentation.objectIcon}>
+            <ObjectIcon type={type} size={24} />
+          </span>
+          <div>
+            <Text size="sm" c="dimmed">
+              {entityLabels[type]}
+              {'provider' in account
+                ? ` · ${providerLabels[account.provider]}`
+                : ''}
+            </Text>
+            <Title order={2} className={presentation.sectionTitle}>
+              Основные сведения
+            </Title>
+          </div>
+        </Group>
+        {type !== 'Team' ? (
+          <Stack gap={4}>
+            <ListStatus
+              lifecycle={account.lifecycle}
+              criticality={account.criticality}
+              archived={!!account.archived_at}
+            />
+            {!account.criticality && (
+              <Text size="sm" c="dimmed">
+                Критичность не указана
+              </Text>
+            )}
+          </Stack>
+        ) : (
+          account.archived_at && <Badge color="gray">В архиве</Badge>
+        )}
       </Group>
       <dl className={styles.details}>
         {'provider' in account && (
@@ -67,10 +112,6 @@ export function AccountDetails({
             <div>
               <dt>Юрлицо-плательщик</dt>
               <dd>{account.billing_entity || 'Не указано'}</dd>
-            </div>
-            <div>
-              <dt>Площадка</dt>
-              <dd>{providerLabels[account.provider]}</dd>
             </div>
           </>
         )}
@@ -101,19 +142,31 @@ export function AccountDetails({
             <div>
               <dt>IP-адреса</dt>
               <dd>
-                {account.ip_addresses.length
-                  ? account.ip_addresses.join(', ')
-                  : 'Не указаны'}
+                {account.ip_addresses.length ? (
+                  <div className={presentation.chips}>
+                    {account.ip_addresses.map((ip) => (
+                      <code key={ip}>{ip}</code>
+                    ))}
+                  </div>
+                ) : (
+                  'Не указаны'
+                )}
               </dd>
             </div>
             <div>
               <dt>Стек</dt>
               <dd>
-                {account.stack.length
-                  ? account.stack
-                      .map((item) => `${item.name} ${item.version}`)
-                      .join(', ')
-                  : 'Не указан'}
+                {account.stack.length ? (
+                  <div className={presentation.chips}>
+                    {account.stack.map((item) => (
+                      <span key={item.name} className={presentation.stackChip}>
+                        {item.name} <code>{item.version}</code>
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  'Не указан'
+                )}
               </dd>
             </div>
             <div>
@@ -122,37 +175,89 @@ export function AccountDetails({
             </div>
           </>
         )}
-        {type !== 'Team' && (
-          <div>
-            <dt>Состояние</dt>
-            <dd>{lifecycleLabels[account.lifecycle]}</dd>
-          </div>
-        )}
         <div>
           <dt>Slug</dt>
           <dd>
             <code>{account.slug}</code>
           </dd>
         </div>
-        {type !== 'Team' && (
-          <div>
-            <dt>Критичность</dt>
-            <dd>
-              {account.criticality
-                ? criticalityLabels[account.criticality]
-                : 'Не указана'}
-            </dd>
-          </div>
-        )}
       </dl>
+      {relations && (
+        <div className={presentation.context}>
+          <Group justify="space-between" gap="sm" mb="sm">
+            <Title order={3} className={presentation.sectionTitle}>
+              <GraphIcon size={20} aria-hidden="true" />
+              Контекст и связи
+            </Title>
+            <Anchor
+              component={Link}
+              href={`${entityPaths[type]}/${account.slug}?tab=relations`}
+              className={presentation.contextLink}
+            >
+              Все связи · {relationCount}
+              <ArrowUpRightIcon size={16} aria-hidden="true" />
+            </Anchor>
+          </Group>
+          {type === 'Team' ? (
+            <Text size="sm" c="dimmed">
+              Явные связи с объектами: {relationCount}. Список объектов и роли
+              команды — на вкладке связей.
+            </Text>
+          ) : (
+            <div className={presentation.contextGrid}>
+              <div>
+                <Text size="sm" c="dimmed" mb={4}>
+                  {type === 'Host' ? 'Облачный аккаунт' : 'Размещение серверов'}
+                </Text>
+                {type === 'Host' ? (
+                  (() => {
+                    const placement = relations.outgoing.find(
+                      (row) => row.relation_type === 'hosted_in',
+                    );
+                    return placement ? (
+                      <Anchor
+                        component={Link}
+                        href={`/infrastructure/${placement.target_slug}`}
+                        className={presentation.contextLink}
+                      >
+                        <CloudIcon size={18} aria-hidden="true" />
+                        {placement.target_name}
+                        {placement.target_archived_at ? ' (в архиве)' : ''}
+                      </Anchor>
+                    ) : (
+                      <Text size="sm">Не указан</Text>
+                    );
+                  })()
+                ) : (
+                  <Text size="sm">
+                    Серверов в аккаунте:{' '}
+                    {
+                      relations.incoming.filter(
+                        (row) =>
+                          row.relation_type === 'hosted_in' &&
+                          row.source_type === 'Host',
+                      ).length
+                    }
+                  </Text>
+                )}
+              </div>
+              <ListResponsibility value={relations.responsibility} />
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
   const description = (
     <section className={ui.card}>
-      <Title order={2} mb="md">
+      <Title order={2} mb="md" className={presentation.sectionTitle}>
+        <FileTextIcon size={20} aria-hidden="true" />
         Описание
       </Title>
-      <Text className={styles.description}>
+      <Text
+        className={styles.description}
+        c={account.description ? undefined : 'dimmed'}
+      >
         {account.description || 'Описание не указано'}
       </Text>
     </section>
@@ -160,20 +265,34 @@ export function AccountDetails({
   const links = (
     <section className={ui.card}>
       <Stack gap="md">
-        <Title order={2}>Ссылки</Title>
+        <Title order={2} className={presentation.sectionTitle}>
+          <LinkSimpleIcon size={20} aria-hidden="true" />
+          Ссылки
+          {account.links.length > 0 && (
+            <Badge color="gray">{account.links.length}</Badge>
+          )}
+        </Title>
         {account.links.length ? (
-          account.links.map((link, index) => (
-            <Anchor
-              // biome-ignore lint/suspicious/noArrayIndexKey: у ссылок нет ID, список только для чтения и без состояния
-              key={index}
-              href={link.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={styles.name}
-            >
-              {link.title}
-            </Anchor>
-          ))
+          <ul className={presentation.linkList}>
+            {account.links.map((link, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: ссылки не имеют ID, список только для чтения
+              <li key={index}>
+                <Anchor
+                  href={link.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={presentation.linkRow}
+                >
+                  <LinkSimpleIcon size={18} aria-hidden="true" />
+                  <span className={presentation.rowText}>
+                    <span className={presentation.rowName}>{link.title}</span>
+                    <span className={presentation.rowMeta}>{link.url}</span>
+                  </span>
+                  <ArrowUpRightIcon size={18} aria-hidden="true" />
+                </Anchor>
+              </li>
+            ))}
+          </ul>
         ) : (
           <Text c="dimmed">Ссылки не указаны</Text>
         )}
@@ -182,8 +301,10 @@ export function AccountDetails({
   );
   const bindings = (
     <section className={ui.card}>
-      <Title order={2} mb="md">
-        Внешние привязки
+      <Title order={2} mb="md" className={presentation.sectionTitle}>
+        <PlugsConnectedIcon size={20} aria-hidden="true" />
+        Внешние привязки{' '}
+        <Badge color="gray">{account.external_bindings.length}</Badge>
       </Title>
       {account.external_bindings.length ? (
         <Stack gap="md">
@@ -235,7 +356,8 @@ export function AccountDetails({
   );
   const metadata = (
     <section className={ui.card}>
-      <Title order={2} mb="md">
+      <Title order={2} mb="md" className={presentation.sectionTitle}>
+        <InfoIcon size={20} aria-hidden="true" />
         Служебные сведения
       </Title>
       <dl className={styles.details}>
@@ -247,7 +369,9 @@ export function AccountDetails({
         </div>
         <div>
           <dt>Версия</dt>
-          <dd>{account.revision}</dd>
+          <dd>
+            <Badge color="gray">Версия {account.revision}</Badge>
+          </dd>
         </div>
         <div>
           <dt>Создано (МСК)</dt>
@@ -268,7 +392,8 @@ export function AccountDetails({
   );
   const history = (
     <section className={ui.card}>
-      <Title order={2} mb="md">
+      <Title order={2} mb="md" className={presentation.sectionTitle}>
+        <ClockCounterClockwiseIcon size={20} aria-hidden="true" />
         История объекта
       </Title>
       <AccountHistory type={type} id={account.id} revision={account.revision} />
@@ -287,6 +412,7 @@ export function AccountDetails({
         </Group>
       </PageHeader>
       <Tabs
+        className={presentation.detail}
         value={activeTab}
         keepMounted={false}
         onChange={(value) => {
@@ -297,9 +423,26 @@ export function AccountDetails({
         }}
       >
         <Tabs.List mb="lg" aria-label="Разделы объекта">
-          <Tabs.Tab value="overview">Обзор</Tabs.Tab>
-          <Tabs.Tab value="relations">Связи · {relationCount}</Tabs.Tab>
-          <Tabs.Tab value="history">История</Tabs.Tab>
+          <Tabs.Tab
+            value="overview"
+            leftSection={<InfoIcon size={18} aria-hidden="true" />}
+          >
+            Обзор
+          </Tabs.Tab>
+          <Tabs.Tab
+            value="relations"
+            leftSection={<GraphIcon size={18} aria-hidden="true" />}
+          >
+            Связи · {relationCount}
+          </Tabs.Tab>
+          <Tabs.Tab
+            value="history"
+            leftSection={
+              <ClockCounterClockwiseIcon size={18} aria-hidden="true" />
+            }
+          >
+            История
+          </Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="overview">
           <div className={styles.detailLayout}>

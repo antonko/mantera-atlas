@@ -12,6 +12,8 @@ import {
 } from '@mantine/core';
 import { CaretDownIcon } from '@phosphor-icons/react/dist/ssr/CaretDown';
 import { CaretUpIcon } from '@phosphor-icons/react/dist/ssr/CaretUp';
+import { CloudIcon } from '@phosphor-icons/react/dist/ssr/Cloud';
+import { StackIcon } from '@phosphor-icons/react/dist/ssr/Stack';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -21,18 +23,21 @@ import {
   options,
 } from '@/components/cloud-accounts/labels';
 import { ContentState } from '@/components/ui/content-state';
-import type { RelationOptions } from '@/server/domain/catalog';
+import type { ListSummary, RelationOptions } from '@/server/domain/catalog';
 import { type Entity, entityPaths } from '@/server/domain/catalog-schema';
 import styles from './catalog.module.css';
+import { ListRelations, ListResponsibility, ListStatus } from './list-context';
 export function EntityList({
   type,
   data,
   choices,
+  summaries,
   query,
 }: {
   type: 'Team' | 'Host';
   data: { items: Entity[]; total: number; page: number; page_size: number };
   choices: RelationOptions;
+  summaries: Record<string, ListSummary>;
   query: Record<string, string | string[] | undefined>;
 }) {
   const router = useRouter();
@@ -224,20 +229,25 @@ export function EntityList({
           aria-label={type === 'Host' ? 'Таблица серверов' : 'Таблица команд'}
         >
           <Table
-            className={styles.table}
+            className={`${styles.table} ${type === 'Host' ? styles.hostTable : ''}`}
             verticalSpacing="md"
             horizontalSpacing="md"
             highlightOnHover
+            highlightOnHoverColor="var(--atlas-list-hover)"
           >
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>Название</Table.Th>
                 {type === 'Team' ? (
-                  <Table.Th>Контакт</Table.Th>
+                  <>
+                    <Table.Th>Контакт</Table.Th>
+                    <Table.Th>Связи</Table.Th>
+                  </>
                 ) : (
                   <>
                     <Table.Th>Сервер</Table.Th>
                     <Table.Th>Размещение</Table.Th>
+                    <Table.Th>Ответственные</Table.Th>
                     <Table.Th>Состояние</Table.Th>
                   </>
                 )}
@@ -253,21 +263,43 @@ export function EntityList({
                     <Text size="sm" c="dimmed">
                       {item.slug}
                     </Text>
-                    {item.archived_at && (
+                    {item.description && (
+                      <Text
+                        size="sm"
+                        c="dimmed"
+                        lineClamp={2}
+                        title={item.description}
+                        mt={4}
+                      >
+                        {item.description}
+                      </Text>
+                    )}
+                    {'contact' in item && item.archived_at && (
                       <Badge color="gray" mt="xs">
                         В архиве
                       </Badge>
                     )}
                   </Table.Td>
                   {'contact' in item ? (
-                    <Table.Td>{item.contact || 'Не указан'}</Table.Td>
+                    <>
+                      <Table.Td>{item.contact || 'Не указан'}</Table.Td>
+                      <Table.Td>
+                        <ListRelations
+                          href={`/teams/${item.slug}`}
+                          count={summaries[item.id].relations}
+                        />
+                        <Text size="sm" c="dimmed" mt={4}>
+                          Явные связи с объектами
+                        </Text>
+                      </Table.Td>
+                    </>
                   ) : 'hostname' in item ? (
                     <>
                       <Table.Td>
-                        <Text size="sm">
+                        <Text size="sm" className={styles.technical}>
                           {item.hostname || 'Hostname не указан'}
                         </Text>
-                        <Text size="sm" c="dimmed">
+                        <Text size="sm" c="dimmed" className={styles.technical}>
                           {item.ip_addresses.join(', ') || 'IP не указаны'}
                         </Text>
                         <Text size="sm">
@@ -279,39 +311,76 @@ export function EntityList({
                         </Text>
                       </Table.Td>
                       <Table.Td>
-                        {item.cloud_account_id
-                          ? (() => {
-                              const account = choices.find(
-                                (choice) => choice.id === item.cloud_account_id,
-                              );
-                              return account ? (
-                                <Link href={`/infrastructure/${account.slug}`}>
-                                  {account.name}
-                                  {account.archived_at ? ' (в архиве)' : ''}
-                                </Link>
-                              ) : (
-                                'Не указан'
-                              );
-                            })()
-                          : 'Не указано'}
+                        <div className={styles.metaLine}>
+                          <CloudIcon size={16} aria-hidden="true" />
+                          {item.cloud_account_id
+                            ? (() => {
+                                const account = choices.find(
+                                  (choice) =>
+                                    choice.id === item.cloud_account_id,
+                                );
+                                return account ? (
+                                  <Link
+                                    href={`/infrastructure/${account.slug}`}
+                                  >
+                                    {account.name}
+                                    {account.archived_at ? ' (в архиве)' : ''}
+                                  </Link>
+                                ) : (
+                                  'Не указано'
+                                );
+                              })()
+                            : 'Не указано'}
+                        </div>
+                        {item.cloud_scope && (
+                          <Text
+                            size="sm"
+                            c="dimmed"
+                            lineClamp={2}
+                            title={item.cloud_scope}
+                            mt={4}
+                          >
+                            {item.cloud_scope}
+                          </Text>
+                        )}
+                        <div className={styles.rowRelations}>
+                          <ListRelations
+                            href={`/hosts/${item.slug}`}
+                            count={summaries[item.id].relations}
+                          />
+                        </div>
                       </Table.Td>
                       <Table.Td>
-                        <Badge
-                          color={
-                            item.lifecycle === 'planned'
-                              ? 'blue'
-                              : item.lifecycle === 'deprecated'
-                                ? 'yellow'
-                                : 'gray'
-                          }
-                        >
-                          {lifecycleLabels[item.lifecycle]}
-                        </Badge>
-                        <Text size="sm" mt="xs">
-                          {item.criticality
-                            ? criticalityLabels[item.criticality]
-                            : 'Критичность не указана'}
-                        </Text>
+                        <ListResponsibility
+                          value={summaries[item.id].responsibility}
+                        />
+                      </Table.Td>
+                      <Table.Td>
+                        <ListStatus
+                          lifecycle={item.lifecycle}
+                          criticality={item.criticality}
+                          archived={!!item.archived_at}
+                        />
+                        {item.stack.length > 0 && (
+                          <div
+                            className={styles.metaLine}
+                            style={{ marginTop: 8 }}
+                          >
+                            <StackIcon size={16} aria-hidden="true" />
+                            <Text
+                              size="sm"
+                              c="dimmed"
+                              lineClamp={2}
+                              title={item.stack
+                                .map((part) => `${part.name} ${part.version}`)
+                                .join(', ')}
+                            >
+                              {item.stack
+                                .map((part) => `${part.name} ${part.version}`)
+                                .join(' · ')}
+                            </Text>
+                          </div>
+                        )}
                       </Table.Td>
                     </>
                   ) : null}
