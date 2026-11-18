@@ -51,14 +51,14 @@ export const linkSchema = z.strictObject({
 export const externalKeySchema = z
   .string()
   .trim()
-  .regex(
-    /^[a-z0-9][a-z0-9._-]*:\S[^\r\n]*$/,
-    'Используйте формат источник:ресурс',
+  .min(1, 'Укажите внешний ключ')
+  .refine(
+    (value) => !value.includes('\0') && !/[\r\n]/.test(value),
+    'Внешний ключ должен быть одной строкой без нулевых символов',
   )
   .refine(
-    (value) =>
-      !value.includes('\0') && new TextEncoder().encode(value).length <= 2400,
-    'Ключ не должен содержать нулевой символ или превышать 2400 байт',
+    (value) => new TextEncoder().encode(value).length <= 2400,
+    'Внешний ключ не должен превышать 2400 байт',
   );
 const externalKeyEntrySchema = z.strictObject({
   key: externalKeySchema,

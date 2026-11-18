@@ -349,11 +349,12 @@ test('MCP tool discovery publishes usable schemas for both models and relations'
 });
 
 test('MCP finds exact keys across catalog types and preserves omitted keys', async () => {
-  const key = 'new-cloud:group/DevOps';
+  const key = '84721';
+  const namespacedKey = 'new-cloud:group/DevOps';
   const team = (
     await call('create_team', {
       name: 'Operations',
-      external_keys: [{ key }],
+      external_keys: [{ key: `  ${key}  ` }, { key: namespacedKey }],
     })
   ).data;
   expect(team.id).toBeTruthy();
@@ -366,7 +367,11 @@ test('MCP finds exact keys across catalog types and preserves omitted keys', asy
   await expect(
     call('find_object_by_external_key', { key }),
   ).resolves.toMatchObject({ ok: true, data: lookup });
+  await expect(
+    call('find_object_by_external_key', { key: namespacedKey }),
+  ).resolves.toMatchObject({ ok: true, data: lookup });
   for (const missing of [
+    '8472',
     'new-cloud:group/Dev',
     'new-cloud:group/devops',
     'another-cloud:group/DevOps',

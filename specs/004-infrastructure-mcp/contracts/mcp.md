@@ -31,7 +31,7 @@ Endpoint: `/api/mcp` в том же приложении. Методы `POST`, `
 | `restore_cloud_account` | `id`, `expected_revision`, необязательный `comment` | агрегат |
 | `revert_cloud_account` | `id`, `expected_revision`, `target_revision`, необязательный `comment` | агрегат |
 | `list_cloud_account_history` | `id`, необязательные `cursor`, `limit` | события и `next_cursor` |
-| `find_object_by_external_key` | `key` в формате `источник:ресурс` | `{ id, object_type, slug, archived_at }` или `null` |
+| `find_object_by_external_key` | непустая строка `key` | `{ id, object_type, slug, archived_at }` или `null` |
 | `list_changes` | фильтры журнала, включая сохранённый `origin = api` | события и `next_cursor` |
 
 Список показывает активные и архивные аккаунты. По умолчанию `page=1`,
@@ -45,4 +45,4 @@ Endpoint: `/api/mcp` в том же приложении. Методы `POST`, `
 в виде массива элементов `{ key, url? }`. При обновлении пропущенный массив
 сохраняет ключи, пустой очищает. Занятый ключ возвращает `EXTERNAL_KEY_CONFLICT`
 с владельцем в `existing`. Поиск сравнивает весь ключ с учётом регистра
-после обрезки пробелов по краям и включает архивные записи.
+после обрезки пробелов по краям и включает архивные записи. Можно передавать глобально уникальный внешний ID без префикса.

@@ -738,7 +738,8 @@ export function AccountEditor({
                     </Button>
                   </Group>
                   <Text size="sm" c="dimmed" mt="xs">
-                    Для поиска из выгрузок используйте формат «источник:ресурс».
+                    Укажите внешний ID. Если он уникален только внутри
+                    источника, поставьте ID источника перед двоеточием.
                   </Text>
                   {form.values.external_keys.map((entry, index) => (
                     <Stack
@@ -750,7 +751,7 @@ export function AccountEditor({
                       <div className={styles.fields}>
                         <TextInput
                           label={`Внешний ключ ${index + 1}`}
-                          placeholder="cloud-prod:vm/84721"
+                          placeholder="Например, 84721"
                           withAsterisk
                           {...form.getInputProps(`external_keys.${index}.key`)}
                         />
