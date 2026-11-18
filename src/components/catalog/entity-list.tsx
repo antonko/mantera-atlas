@@ -24,6 +24,7 @@ import {
   criticalityLabels,
   lifecycleLabels,
   options,
+  repositoryKindLabels,
 } from '@/components/cloud-accounts/labels';
 import { ContentState } from '@/components/ui/content-state';
 import type { ListSummary, RelationOptions } from '@/server/domain/catalog';
@@ -37,7 +38,7 @@ export function EntityList({
   summaries,
   query,
 }: {
-  type: 'Team' | 'Host';
+  type: 'Team' | 'Host' | 'Repository';
   data: { items: Entity[]; total: number; page: number; page_size: number };
   choices: RelationOptions;
   summaries: Record<string, ListSummary>;
@@ -125,7 +126,7 @@ export function EntityList({
   );
   return (
     <Stack gap="lg" aria-busy={pending}>
-      {type === 'Host' && (
+      {type !== 'Team' && (
         <form
           className={styles.filters}
           onSubmit={(event) => {
@@ -138,7 +139,11 @@ export function EntityList({
             <TextInput
               ref={searchRef}
               label="Поиск"
-              placeholder="Название, hostname, IP, стек"
+              placeholder={
+                type === 'Host'
+                  ? 'Название, hostname, IP, стек'
+                  : 'Название, URL или внешний ключ'
+              }
               value={filters.q ?? ''}
               onChange={(event) => change('q', event.currentTarget.value)}
               maxLength={500}
@@ -156,22 +161,33 @@ export function EntityList({
                 ) : null
               }
             />
-            <Select
-              label="Облачный аккаунт"
-              placeholder="Все аккаунты"
-              searchable
-              clearable
-              clearButtonProps={{ 'aria-label': 'Очистить фильтр' }}
-              value={filters.cloud_account_id || null}
-              onChange={(value) => change('cloud_account_id', value)}
-              data={choices
-                .filter((choice) => choice.object_type === 'CloudAccount')
-                .map((choice) => ({
-                  value: choice.id,
-                  label:
-                    choice.name + (choice.archived_at ? ' (в архиве)' : ''),
-                }))}
-            />
+            {type === 'Host' ? (
+              <Select
+                label="Облачный аккаунт"
+                placeholder="Все аккаунты"
+                searchable
+                clearable
+                clearButtonProps={{ 'aria-label': 'Очистить фильтр' }}
+                value={filters.cloud_account_id || null}
+                onChange={(value) => change('cloud_account_id', value)}
+                data={choices
+                  .filter((choice) => choice.object_type === 'CloudAccount')
+                  .map((choice) => ({
+                    value: choice.id,
+                    label:
+                      choice.name + (choice.archived_at ? ' (в архиве)' : ''),
+                  }))}
+              />
+            ) : (
+              <Select
+                label="Вид репозитория"
+                data={options(repositoryKindLabels)}
+                clearable
+                clearButtonProps={{ 'aria-label': 'Очистить вид репозитория' }}
+                value={filters.kind || null}
+                onChange={(value) => change('kind', value)}
+              />
+            )}
             <Group className={styles.filterActions} gap="xs">
               <Button
                 variant="subtle"
@@ -185,7 +201,7 @@ export function EntityList({
                   )
                 }
                 aria-expanded={advancedOpen}
-                aria-controls="host-advanced-filters"
+                aria-controls="catalog-advanced-filters"
                 onClick={() => setAdvancedOpen(!advancedOpen)}
               >
                 Фильтры
@@ -207,7 +223,7 @@ export function EntityList({
               </Button>
             </Group>
           </div>
-          <div id="host-advanced-filters" hidden={!advancedOpen}>
+          <div id="catalog-advanced-filters" hidden={!advancedOpen}>
             <div className={styles.advancedFilters}>
               <Select
                 label="Архив"
@@ -220,51 +236,56 @@ export function EntityList({
                 onChange={(value) => change('archive', value)}
                 allowDeselect={false}
               />
-              <Select
-                label="Вид сервера"
-                data={[
-                  { value: 'vm', label: 'Виртуальная машина' },
-                  { value: 'bare-metal', label: 'Физический сервер' },
-                ]}
-                clearable
-                clearButtonProps={{ 'aria-label': 'Очистить фильтр' }}
-                value={filters.kind || null}
-                onChange={(value) => change('kind', value)}
-              />
-              <Select
-                label="Состояние"
-                data={options(lifecycleLabels)}
-                clearable
-                clearButtonProps={{ 'aria-label': 'Очистить фильтр' }}
-                value={filters.lifecycle || null}
-                onChange={(value) => change('lifecycle', value)}
-              />
-              <Select
-                label="Критичность"
-                data={options(criticalityLabels)}
-                clearable
-                clearButtonProps={{ 'aria-label': 'Очистить фильтр' }}
-                value={filters.criticality || null}
-                onChange={(value) => change('criticality', value)}
-              />
-              {(['owner_team_id'] as const).map((key) => (
-                <Select
-                  key={key}
-                  label="Собственный владелец"
-                  searchable
-                  clearable
-                  clearButtonProps={{ 'aria-label': 'Очистить фильтр' }}
-                  value={filters[key] || null}
-                  onChange={(value) => change(key, value)}
-                  data={choices
-                    .filter((choice) => choice.object_type === 'Team')
-                    .map((choice) => ({
-                      value: choice.id,
-                      label:
-                        choice.name + (choice.archived_at ? ' (в архиве)' : ''),
-                    }))}
-                />
-              ))}
+              {type === 'Host' && (
+                <>
+                  <Select
+                    label="Вид сервера"
+                    data={[
+                      { value: 'vm', label: 'Виртуальная машина' },
+                      { value: 'bare-metal', label: 'Физический сервер' },
+                    ]}
+                    clearable
+                    clearButtonProps={{ 'aria-label': 'Очистить фильтр' }}
+                    value={filters.kind || null}
+                    onChange={(value) => change('kind', value)}
+                  />
+                  <Select
+                    label="Состояние"
+                    data={options(lifecycleLabels)}
+                    clearable
+                    clearButtonProps={{ 'aria-label': 'Очистить фильтр' }}
+                    value={filters.lifecycle || null}
+                    onChange={(value) => change('lifecycle', value)}
+                  />
+                  <Select
+                    label="Критичность"
+                    data={options(criticalityLabels)}
+                    clearable
+                    clearButtonProps={{ 'aria-label': 'Очистить фильтр' }}
+                    value={filters.criticality || null}
+                    onChange={(value) => change('criticality', value)}
+                  />
+                  {(['owner_team_id'] as const).map((key) => (
+                    <Select
+                      key={key}
+                      label="Собственный владелец"
+                      searchable
+                      clearable
+                      clearButtonProps={{ 'aria-label': 'Очистить фильтр' }}
+                      value={filters[key] || null}
+                      onChange={(value) => change(key, value)}
+                      data={choices
+                        .filter((choice) => choice.object_type === 'Team')
+                        .map((choice) => ({
+                          value: choice.id,
+                          label:
+                            choice.name +
+                            (choice.archived_at ? ' (в архиве)' : ''),
+                        }))}
+                    />
+                  ))}
+                </>
+              )}
             </div>
           </div>
         </form>
@@ -277,7 +298,13 @@ export function EntityList({
           className={styles.tableScroll}
           // biome-ignore lint/a11y/noNoninteractiveTabindex: прокручиваемая таблица доступна с клавиатуры
           tabIndex={0}
-          aria-label={type === 'Host' ? 'Таблица серверов' : 'Таблица команд'}
+          aria-label={
+            {
+              Host: 'Таблица серверов',
+              Team: 'Таблица команд',
+              Repository: 'Таблица репозиториев',
+            }[type]
+          }
         >
           <Table
             className={`${styles.table} ${type === 'Host' ? styles.hostTable : ''}`}
@@ -293,6 +320,11 @@ export function EntityList({
                   <>
                     <Table.Th>Контакт</Table.Th>
                     <Table.Th>Связи</Table.Th>
+                  </>
+                ) : type === 'Repository' ? (
+                  <>
+                    <Table.Th>Репозиторий</Table.Th>
+                    <Table.Th>Состояние</Table.Th>
                   </>
                 ) : (
                   <>
@@ -341,6 +373,29 @@ export function EntityList({
                         <Text size="sm" c="dimmed" mt={4}>
                           Явные связи с объектами
                         </Text>
+                      </Table.Td>
+                    </>
+                  ) : 'url' in item ? (
+                    <>
+                      <Table.Td>
+                        <Text size="sm" className={styles.technical}>
+                          {highlight(item.url)}
+                        </Text>
+                        <Text size="sm" c="dimmed">
+                          {[
+                            item.kind && repositoryKindLabels[item.kind],
+                            item.default_branch,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </Text>
+                      </Table.Td>
+                      <Table.Td>
+                        <ListStatus
+                          lifecycle={item.lifecycle}
+                          criticality={null}
+                          archived={!!item.archived_at}
+                        />
                       </Table.Td>
                     </>
                   ) : 'hostname' in item ? (
@@ -444,9 +499,11 @@ export function EntityList({
           title={
             filtered
               ? 'Ничего не найдено'
-              : type === 'Team'
-                ? 'Команд пока нет'
-                : 'Серверов пока нет'
+              : {
+                  Team: 'Команд пока нет',
+                  Host: 'Серверов пока нет',
+                  Repository: 'Репозиториев пока нет',
+                }[type]
           }
           description={
             filtered

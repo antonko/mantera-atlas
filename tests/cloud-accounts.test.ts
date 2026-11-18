@@ -31,7 +31,7 @@ const editable = (account: Awaited<ReturnType<typeof createCloudAccount>>) => ({
 beforeEach(async () => {
   await applyMigrations(pool);
   await pool.query(
-    'TRUNCATE hosts, teams, cloud_accounts, external_keys, audit_events RESTART IDENTITY',
+    'TRUNCATE repositories, hosts, teams, cloud_accounts, external_keys, audit_events RESTART IDENTITY',
   );
 });
 afterAll(async () => {

@@ -14,7 +14,12 @@ import {
   unique,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { type Entity, type Host, hostKinds } from '../domain/catalog-schema';
+import {
+  type Entity,
+  type Host,
+  hostKinds,
+  repositoryKinds,
+} from '../domain/catalog-schema';
 import {
   actions,
   type CloudAccount,
@@ -63,6 +68,12 @@ export const hosts = pgTable('hosts', {
   stack: jsonb().$type<Host['stack']>().notNull().default([]),
   cloud_scope: text(),
 });
+export const repositories = pgTable('repositories', {
+  ...objectColumns(),
+  url: text().notNull().unique(),
+  kind: text({ enum: repositoryKinds }),
+  default_branch: text(),
+});
 export const externalKeys = pgTable(
   'external_keys',
   {
@@ -110,7 +121,7 @@ export const auditEvents = pgTable(
   ],
 );
 
-const catalogViewSql = `SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, 'CloudAccount'::text AS object_type, concat_ws(' ',c.name,c.slug,c.description,c.provider,c.account_identifier,c.billing_entity,(SELECT string_agg(b.key,' ') FROM external_keys b WHERE b.object_type='CloudAccount' AND b.object_id=c.id)) AS search_text FROM cloud_accounts c UNION ALL SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, 'Team'::text AS object_type, concat_ws(' ',c.name,c.slug,c.description,c.contact,(SELECT string_agg(b.key,' ') FROM external_keys b WHERE b.object_type='Team' AND b.object_id=c.id)) AS search_text FROM teams c UNION ALL SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, 'Host'::text AS object_type, concat_ws(' ',c.name,c.slug,c.description,c.hostname,array_to_string(c.ip_addresses,' '),(SELECT string_agg((e->>'name') || ' ' || (e->>'version'), ' ') FROM jsonb_array_elements(c.stack) e),c.cloud_scope,(SELECT string_agg(b.key,' ') FROM external_keys b WHERE b.object_type='Host' AND b.object_id=c.id)) AS search_text FROM hosts c`;
+const catalogViewSql = `SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, 'CloudAccount'::text AS object_type, concat_ws(' ',c.name,c.slug,c.description,c.provider,c.account_identifier,c.billing_entity,(SELECT string_agg(b.key,' ') FROM external_keys b WHERE b.object_type='CloudAccount' AND b.object_id=c.id)) AS search_text FROM cloud_accounts c UNION ALL SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, 'Team'::text AS object_type, concat_ws(' ',c.name,c.slug,c.description,c.contact,(SELECT string_agg(b.key,' ') FROM external_keys b WHERE b.object_type='Team' AND b.object_id=c.id)) AS search_text FROM teams c UNION ALL SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, 'Host'::text AS object_type, concat_ws(' ',c.name,c.slug,c.description,c.hostname,array_to_string(c.ip_addresses,' '),(SELECT string_agg((e->>'name') || ' ' || (e->>'version'), ' ') FROM jsonb_array_elements(c.stack) e),c.cloud_scope,(SELECT string_agg(b.key,' ') FROM external_keys b WHERE b.object_type='Host' AND b.object_id=c.id)) AS search_text FROM hosts c UNION ALL SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, 'Repository'::text AS object_type, concat_ws(' ',c.name,c.slug,c.description,c.url,(SELECT string_agg(b.key,' ') FROM external_keys b WHERE b.object_type='Repository' AND b.object_id=c.id)) AS search_text FROM repositories c`;
 const graphViewSql = `SELECT 'owned_by'::text AS relation_type,'CloudAccount'::text AS source_type,id AS source_id,'Team'::text AS target_type,owner_team_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM cloud_accounts WHERE owner_team_id IS NOT NULL UNION ALL SELECT 'owned_by'::text AS relation_type,'Host'::text AS source_type,id AS source_id,'Team'::text AS target_type,owner_team_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM hosts WHERE owner_team_id IS NOT NULL UNION ALL SELECT 'hosted_in'::text AS relation_type,'Host'::text AS source_type,id AS source_id,'CloudAccount'::text AS target_type,cloud_account_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM hosts WHERE cloud_account_id IS NOT NULL`;
 export const catalogObjects = pgView('catalog_objects', {
   id: uuid(),

@@ -24,8 +24,10 @@ import { actionLabels } from './labels';
 
 export const fieldLabels: Record<string, string> = {
   contact: 'Контакт',
-  kind: 'Вид сервера',
+  kind: 'Вид',
   hostname: 'Hostname',
+  url: 'URL репозитория',
+  default_branch: 'Основная ветка',
   ip_addresses: 'IP-адреса',
   stack: 'Стек',
   cloud_scope: 'Папка / проект / сеть',

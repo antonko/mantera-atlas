@@ -12,6 +12,7 @@ import { useRef, useState } from 'react';
 import { loadChanges } from '@/app/infrastructure/actions';
 import { ContentState } from '@/components/ui/content-state';
 import type { CatalogEvent as AuditEvent } from '@/server/domain/catalog-schema';
+import { objectTypes } from '@/server/domain/catalog-schema';
 import { activeOrigins } from '@/server/domain/cloud-account-schema';
 import styles from './accounts.module.css';
 import { EventList } from './history';
@@ -99,7 +100,7 @@ export function ChangesList({
         <Select
           label="Тип объекта"
           placeholder="Все"
-          data={['CloudAccount', 'Team', 'Host']}
+          data={[...objectTypes]}
           value={filters.object_type ?? null}
           onChange={(value) => change('object_type', value, true)}
           clearable

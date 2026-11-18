@@ -6,11 +6,11 @@ import {
   createSchemas,
   type Entity,
   entityFieldsSchemas,
+  entityQuerySchemas,
   entitySchemas,
-  hostQuerySchema,
   type ObjectType,
   objectTypeSchema,
-  teamQuerySchema,
+  objectTypes,
   updateSchemas,
 } from './catalog-schema';
 import {
@@ -18,7 +18,6 @@ import {
   changesQuerySchema,
   externalKeySchema,
   historyQuerySchema,
-  listQuerySchema,
   operationSchema,
   revertSchema,
   slugSchema,
@@ -30,6 +29,7 @@ const tables = {
   CloudAccount: 'cloud_accounts',
   Team: 'teams',
   Host: 'hosts',
+  Repository: 'repositories',
 } as const;
 const relationColumns = ['cloud_account_id', 'owner_team_id'] as const;
 
@@ -189,13 +189,7 @@ export async function listEntities(
   input: unknown = {},
 ) {
   objectTypeSchema.parse(type);
-  const query = (
-    type === 'Host'
-      ? hostQuerySchema
-      : type === 'Team'
-        ? teamQuerySchema
-        : listQuerySchema
-  ).parse(input);
+  const query = entityQuerySchemas[type].parse(input);
   const values: unknown[] = [];
   const conditions = ['c.object_type = $1'];
   values.push(type);
@@ -522,6 +516,35 @@ async function writeAccount(
       'code' in error &&
       error.code === '23505'
     ) {
+      if (
+        'constraint' in error &&
+        error.constraint === 'repositories_url_unique'
+      ) {
+        const {
+          rows: [existing],
+        } = await client.query<{
+          id: string;
+          slug: string;
+          archived_at: Date | null;
+        }>('SELECT id,slug,archived_at FROM repositories WHERE url=$1', [
+          fields?.url,
+        ]);
+        const message = existing?.archived_at
+          ? 'Этот URL занят репозиторием в архиве'
+          : 'Репозиторий с таким URL уже существует';
+        throw new DomainError(409, {
+          code: 'REPOSITORY_URL_CONFLICT',
+          message,
+          issues: [{ path: ['url'], message }],
+          ...(existing && {
+            existing: {
+              ...existing,
+              object_type: 'Repository',
+              archived_at: existing.archived_at?.toISOString() ?? null,
+            },
+          }),
+        });
+      }
       const conflict = await slugConflict(client, type, fields, id);
       if (conflict) throw conflict;
     }
@@ -533,8 +556,8 @@ async function writeAccount(
 
 export async function listChanges(pool: Pool, input: unknown = {}) {
   const query = changesQuerySchema.parse(input);
-  const values: unknown[] = [];
-  const conditions = ["object_type IN ('CloudAccount','Team','Host')"];
+  const values: unknown[] = [objectTypes];
+  const conditions = ['object_type = ANY($1::text[])'];
   for (const [key, operator] of [
     ['object_id', '='],
     ['object_type', '='],

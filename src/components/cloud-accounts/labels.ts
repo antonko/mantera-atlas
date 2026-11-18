@@ -18,3 +18,9 @@ export const actionLabels = {
 };
 export const options = (labels: Record<string, string>) =>
   Object.entries(labels).map(([value, label]) => ({ value, label }));
+
+export const repositoryKindLabels = {
+  application: 'Приложение',
+  infrastructure: 'Инфраструктура',
+  gitops: 'GitOps',
+};

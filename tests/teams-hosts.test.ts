@@ -36,7 +36,7 @@ function editable(type: ObjectType, entity: Entity) {
 beforeEach(async () => {
   await applyMigrations(pool);
   await pool.query(
-    'TRUNCATE hosts,cloud_accounts,teams,external_keys,audit_events RESTART IDENTITY',
+    'TRUNCATE repositories, hosts,cloud_accounts,teams,external_keys,audit_events RESTART IDENTITY',
   );
 });
 afterAll(() => pool.end());

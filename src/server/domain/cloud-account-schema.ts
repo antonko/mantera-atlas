@@ -3,6 +3,14 @@ import type { Entity } from './catalog-schema';
 
 z.config(z.locales.ru());
 
+export const objectTypes = [
+  'CloudAccount',
+  'Team',
+  'Host',
+  'Repository',
+] as const;
+export const objectTypeSchema = z.enum(objectTypes);
+
 export const lifecycles = ['planned', 'active', 'deprecated'] as const;
 export const criticalities = ['low', 'medium', 'high', 'critical'] as const;
 export const activeOrigins = ['web', 'mcp', 'import'] as const;
@@ -115,7 +123,7 @@ export const historyQuerySchema = z.strictObject({
 export const changesQuerySchema = historyQuerySchema
   .extend({
     object_id: uuidSchema.optional(),
-    object_type: z.enum(['CloudAccount', 'Team', 'Host']).optional(),
+    object_type: objectTypeSchema.optional(),
     action: z.enum(actions).optional(),
     origin: z.enum(origins).optional(),
     actor_label: z.string().max(200).optional(),
@@ -175,7 +183,7 @@ export const errorSchema = z.strictObject({
     existing: z
       .strictObject({
         id: uuidSchema,
-        object_type: z.enum(['CloudAccount', 'Team', 'Host']).optional(),
+        object_type: objectTypeSchema.optional(),
         slug: slugSchema,
         archived_at: z.iso.datetime().nullable(),
       })

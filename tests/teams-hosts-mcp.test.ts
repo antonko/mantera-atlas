@@ -19,7 +19,7 @@ beforeEach(async () => {
   process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
   await applyMigrations(pool);
   await pool.query(
-    'TRUNCATE hosts, teams, cloud_accounts,external_keys,audit_events RESTART IDENTITY',
+    'TRUNCATE repositories, hosts, teams, cloud_accounts,external_keys,audit_events RESTART IDENTITY',
   );
 });
 afterAll(async () => {
@@ -405,4 +405,114 @@ test('MCP finds exact keys across catalog types and preserves omitted keys', asy
     ok: true,
     data: { ...lookup, archived_at: expect.any(String) },
   });
+});
+
+test('Repository shares URL uniqueness, revisions, search and history between web and MCP', async () => {
+  const fields = {
+    name: 'Shop Platform',
+    url: 'https://EXAMPLE.org/Commerce/shop.git/',
+    kind: 'application',
+    default_branch: 'main',
+    external_keys: [{ key: 'gitlab:project/42' }],
+  };
+  const canonical = 'https://example.org/Commerce/shop';
+  const results = await Promise.all([
+    call('create_repository', fields, 'inventory'),
+    call(
+      'create_repository',
+      { ...fields, name: 'Duplicate', url: canonical },
+      'inventory',
+    ),
+  ]);
+  for (const result of results) {
+    expect(result.data).toMatchObject(
+      result.ok
+        ? { url: canonical, revision: 1 }
+        : { error: { code: 'REPOSITORY_URL_CONFLICT' } },
+    );
+  }
+  const created = results.find((result) => result.ok);
+  expect(results.filter((result) => result.ok)).toHaveLength(1);
+  const id = created?.data.id;
+  expect(id).toBeDefined();
+  expect(
+    (await call('find_object_by_external_key', { key: 'gitlab:project/42' }))
+      .data,
+  ).toMatchObject({ id, object_type: 'Repository' });
+  expect(
+    (
+      await call('list_repositories', {
+        q: '/Commerce/shop',
+        kind: 'application',
+      })
+    ).data,
+  ).toMatchObject({ total: 1, items: [{ id, url: canonical }] });
+  expect(
+    (await call('list_repositories', { kind: 'gitops' })).data,
+  ).toMatchObject({ total: 0 });
+  expect((await call('get_repository', { id })).data).toMatchObject({
+    id,
+    default_branch: 'main',
+  });
+
+  const saved = await saveEntity('Repository', id ?? null, {
+    ...fields,
+    expected_revision: 1,
+    default_branch: 'stable',
+  });
+  expect(saved).toMatchObject({ ok: true });
+  const stale = await call('update_repository', {
+    id,
+    ...fields,
+    expected_revision: 1,
+  });
+  expect(stale.data.error?.code).toBe('REVISION_CONFLICT');
+  expect(
+    (await call('archive_repository', { id, expected_revision: 2 })).data,
+  ).toMatchObject({ revision: 3 });
+  expect(
+    (await call('create_repository', { ...fields, name: 'Another duplicate' }))
+      .data,
+  ).toMatchObject({
+    error: {
+      code: 'REPOSITORY_URL_CONFLICT',
+      existing: { id, archived_at: expect.any(String) },
+    },
+  });
+  expect(
+    (await call('list_repositories', { archive: 'active' })).data,
+  ).toMatchObject({ total: 0 });
+  expect(
+    (await call('restore_repository', { id, expected_revision: 3 })).data,
+  ).toMatchObject({ revision: 4 });
+  expect(
+    (
+      await call('revert_repository', {
+        id,
+        expected_revision: 4,
+        target_revision: 1,
+      })
+    ).data,
+  ).toMatchObject({ id, revision: 5, default_branch: 'main' });
+  for (const url of [
+    'ssh://example.org/repo',
+    'https://user:password@example.org/repo',
+    'https://example.org/repo?token=secret',
+    'https://example.org/repo#ref',
+  ]) {
+    expect((await call('create_repository', { ...fields, url })).ok).toBe(
+      false,
+    );
+  }
+  const history = (await call('list_repository_history', { id })).data.items;
+  expect(history?.map((item) => item.origin)).toEqual([
+    'mcp',
+    'mcp',
+    'mcp',
+    'web',
+    'mcp',
+  ]);
+  expect(
+    (await call('list_changes', { object_type: 'Repository' })).data.items,
+  ).toEqual(history);
 });

@@ -128,7 +128,37 @@ export async function seed(pool: Pool) {
         throw error;
     }
   }
+  for (const input of [
+    {
+      name: 'Исходный код платформы заказов',
+      slug: 'shop-platform',
+      url: 'https://git.example.com/commerce/shop-platform',
+      kind: 'application',
+      default_branch: 'main',
+      description: 'Общий репозиторий компонентов платформы заказов.',
+      external_keys: [{ key: 'gitlab:project/1001' }],
+    },
+    {
+      name: 'Конфигурация production-кластеров',
+      slug: 'production-gitops',
+      url: 'https://git.example.com/platform/production-gitops',
+      kind: 'gitops',
+      default_branch: 'main',
+    },
+  ]) {
+    try {
+      await createEntity(pool, 'Repository', input, context);
+    } catch (error) {
+      if (
+        !(
+          error instanceof DomainError &&
+          ['SLUG_CONFLICT', 'REPOSITORY_URL_CONFLICT'].includes(error.body.code)
+        )
+      )
+        throw error;
+    }
+  }
   console.log(
-    'Демо-команды, аккаунты и серверы созданы; существующие slug пропущены',
+    'Демо-команды, аккаунты, серверы и репозитории созданы; существующие записи пропущены',
   );
 }

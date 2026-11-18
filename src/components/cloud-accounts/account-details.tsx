@@ -39,6 +39,7 @@ import { PageHeader } from '../ui/page-header';
 import ui from '../ui/ui.module.css';
 import styles from './accounts.module.css';
 import { AccountHistory } from './history';
+import { repositoryKindLabels } from './labels';
 
 const date = (value: string) =>
   new Intl.DateTimeFormat('ru-RU', {
@@ -88,7 +89,7 @@ export function AccountDetails({
               criticality={account.criticality}
               archived={!!account.archived_at}
             />
-            {!account.criticality && (
+            {type !== 'Repository' && !account.criticality && (
               <Text size="sm" c="dimmed">
                 Критичность не указана
               </Text>
@@ -110,6 +111,35 @@ export function AccountDetails({
             <div>
               <dt>Юрлицо-плательщик</dt>
               <dd>{account.billing_entity || 'Не указано'}</dd>
+            </div>
+          </>
+        )}
+        {'url' in account && (
+          <>
+            <div>
+              <dt>URL репозитория</dt>
+              <dd>
+                <Anchor
+                  href={account.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={styles.name}
+                >
+                  {account.url}
+                </Anchor>
+              </dd>
+            </div>
+            <div>
+              <dt>Вид репозитория</dt>
+              <dd>
+                {account.kind
+                  ? repositoryKindLabels[account.kind]
+                  : 'Не указан'}
+              </dd>
+            </div>
+            <div>
+              <dt>Основная ветка</dt>
+              <dd>{account.default_branch || 'Не указана'}</dd>
             </div>
           </>
         )}
@@ -196,10 +226,9 @@ export function AccountDetails({
               <ArrowUpRightIcon size={16} aria-hidden="true" />
             </Anchor>
           </Group>
-          {type === 'Team' ? (
+          {type === 'Team' || type === 'Repository' ? (
             <Text size="sm" c="dimmed">
-              Явные связи с объектами: {relationCount}. Список объектов и роли
-              команды — на вкладке связей.
+              Явные связи с объектами: {relationCount}.
             </Text>
           ) : (
             <div className={presentation.contextGrid}>

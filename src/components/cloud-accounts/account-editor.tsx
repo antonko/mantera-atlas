@@ -35,6 +35,7 @@ import {
   entityPaths,
   hostFieldsSchema,
   type ObjectType,
+  repositoryFieldsSchema,
   teamFieldsSchema,
 } from '@/server/domain/catalog-schema';
 import {
@@ -46,11 +47,21 @@ import { PageHeader } from '../ui/page-header';
 import ui from '../ui/ui.module.css';
 import styles from './accounts.module.css';
 import { SnapshotDiff } from './history';
-import { criticalityLabels, lifecycleLabels, options } from './labels';
+import {
+  criticalityLabels,
+  lifecycleLabels,
+  options,
+  repositoryKindLabels,
+} from './labels';
 
 const editorSchema = accountFieldsSchema
   .extend(hostFieldsSchema.shape)
-  .extend(teamFieldsSchema.pick({ contact: true }).shape);
+  .extend(teamFieldsSchema.pick({ contact: true }).shape)
+  .extend(repositoryFieldsSchema.pick({ default_branch: true }).shape)
+  .extend({
+    url: safeUrlSchema.optional(),
+    kind: hostFieldsSchema.shape.kind.or(repositoryFieldsSchema.shape.kind),
+  });
 type EditorFields = z.infer<typeof editorSchema>;
 function fields(account: Entity | null): EditorFields {
   const withoutName = editorSchema.omit({ name: true, provider: true });
@@ -63,6 +74,7 @@ function fields(account: Entity | null): EditorFields {
       ),
     }),
     name: account?.name ?? '',
+    url: account && 'url' in account ? account.url : '',
     provider: account && 'provider' in account ? account.provider : '',
   };
 }
@@ -454,13 +466,15 @@ export function AccountEditor({
                         allowDeselect={false}
                         {...form.getInputProps('lifecycle')}
                       />
-                      <Select
-                        label="Критичность"
-                        data={options(criticalityLabels)}
-                        clearable
-                        placeholder="Не указана"
-                        {...form.getInputProps('criticality')}
-                      />
+                      {type !== 'Repository' && (
+                        <Select
+                          label="Критичность"
+                          data={options(criticalityLabels)}
+                          clearable
+                          placeholder="Не указана"
+                          {...form.getInputProps('criticality')}
+                        />
+                      )}
                     </>
                   )}
                   {type === 'Team' && (
@@ -476,6 +490,35 @@ export function AccountEditor({
                       }
                       error={form.errors.contact}
                     />
+                  )}
+                  {type === 'Repository' && (
+                    <>
+                      <TextInput
+                        label="URL репозитория"
+                        type="url"
+                        withAsterisk
+                        maxLength={2000}
+                        {...form.getInputProps('url')}
+                      />
+                      <Select
+                        label="Вид репозитория"
+                        clearable
+                        data={options(repositoryKindLabels)}
+                        {...form.getInputProps('kind')}
+                      />
+                      <TextInput
+                        label="Основная ветка"
+                        maxLength={250}
+                        value={form.values.default_branch ?? ''}
+                        onChange={(event) =>
+                          form.setFieldValue(
+                            'default_branch',
+                            event.currentTarget.value || null,
+                          )
+                        }
+                        error={form.errors.default_branch}
+                      />
+                    </>
                   )}
                   {type === 'Host' && (
                     <>
@@ -526,7 +569,7 @@ export function AccountEditor({
                       />
                     </>
                   )}
-                  {type !== 'Team' &&
+                  {(type === 'Host' || type === 'CloudAccount') &&
                     (
                       [
                         'owner_team_id',

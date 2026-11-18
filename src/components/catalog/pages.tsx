@@ -35,7 +35,7 @@ export async function EntityPage({
         <AccountEditor
           initial={object}
           type={type}
-          choices={await relationOptions(pool)}
+          choices={type === 'Repository' ? [] : await relationOptions(pool)}
           relations={relations}
         />
       );
@@ -51,7 +51,7 @@ export async function CatalogPage({
   type,
   query,
 }: {
-  type: 'Team' | 'Host';
+  type: 'Team' | 'Host' | 'Repository';
   query: Record<string, string | string[] | undefined>;
 }) {
   if (type === 'Team') query = { page: query.page, page_size: query.page_size };
@@ -65,7 +65,7 @@ export async function CatalogPage({
         type={type}
         data={data}
         summaries={await getListSummaries(pool, type, data.items)}
-        choices={await relationOptions(pool)}
+        choices={type === 'Repository' ? [] : await relationOptions(pool)}
         query={query}
       />
     );
@@ -84,9 +84,19 @@ export async function CatalogPage({
   }
   return (
     <>
-      <PageHeader title={type === 'Team' ? 'Команды' : 'Серверы'}>
+      <PageHeader
+        title={
+          { Team: 'Команды', Host: 'Серверы', Repository: 'Репозитории' }[type]
+        }
+      >
         <Button component="a" href={`${entityPaths[type]}/new`}>
-          {type === 'Team' ? 'Создать команду' : 'Создать сервер'}
+          {
+            {
+              Team: 'Создать команду',
+              Host: 'Создать сервер',
+              Repository: 'Создать репозиторий',
+            }[type]
+          }
         </Button>
       </PageHeader>
       {content}

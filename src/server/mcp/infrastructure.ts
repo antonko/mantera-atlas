@@ -13,9 +13,8 @@ import {
 } from '@/server/domain/catalog';
 import {
   createSchemas,
-  hostQuerySchema,
+  entityQuerySchemas,
   objectTypeSchema,
-  teamQuerySchema,
   updateSchemas,
 } from '@/server/domain/catalog-schema';
 import {
@@ -167,7 +166,7 @@ export function createInfrastructureServer(
     'list_changes',
     {
       description:
-        'Общий журнал аккаунтов, команд и серверов. origin=api допустим только для уже записанных событий.',
+        'Общий журнал объектов каталога. origin=api допустим только для уже записанных событий.',
       inputSchema: changesQuerySchema,
     },
     async (query) => run(() => listChanges(pool, query)),
@@ -175,12 +174,13 @@ export function createInfrastructureServer(
   for (const [type, singular, plural] of [
     ['Team', 'team', 'teams'],
     ['Host', 'host', 'hosts'],
+    ['Repository', 'repository', 'repositories'],
   ] as const) {
     server.registerTool(
       `list_${plural}`,
       {
         description: `Список ${plural} с серверными фильтрами и пагинацией.`,
-        inputSchema: type === 'Host' ? hostQuerySchema : teamQuerySchema,
+        inputSchema: entityQuerySchemas[type],
       },
       async (input: unknown) => run(() => listEntities(pool, type, input)),
     );
@@ -195,7 +195,7 @@ export function createInfrastructureServer(
     server.registerTool(
       `create_${singular}`,
       {
-        description: `Создать ${type}. Занятый slug или внешний ключ возвращает конфликт.`,
+        description: `Создать ${type}. Дубликат slug, внешнего ключа или URL репозитория возвращает конфликт.`,
         inputSchema: createSchemas[type],
       },
       async (input: unknown) =>

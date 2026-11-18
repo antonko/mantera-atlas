@@ -86,7 +86,7 @@ owner_team_id, у Host — hosted_in через cloud_account_id.
 | `products` (`Product`) | — | | | Только общие колонки и ссылки на команды |
 | `services` (`Service`) | `kind` | enum | нет | `api`, `frontend`, `worker`, `job`, `other` |
 | | `stack` | jsonb | да | Стек production-версии сервиса: `node 22`, `next 15`; формат ниже |
-| `repositories` (`Repository`) | `url` | text | да | Web-URL; перед записью нормализуется: хост в нижнем регистре, без `.git` и завершающего `/`. `UNIQUE` — защита от дублей при повторном прогоне агента |
+| `repositories` (`Repository`) | `url` | text | да | HTTP(S) URL без учётных данных, параметров и фрагмента; перед записью нормализуется: хост в нижнем регистре, без `.git` и завершающего `/`. `UNIQUE` — защита от дублей при повторном прогоне агента |
 | | `kind` | enum | нет | `application`, `infrastructure`, `gitops` |
 | | `default_branch` | text | нет | |
 | `hosts` (`Host`) | `kind` | enum | нет | `vm`, `bare-metal` |

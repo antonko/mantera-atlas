@@ -127,7 +127,7 @@ test('migrations are idempotent and create the cloud account schema', async () =
           'SELECT count(*)::int AS count FROM drizzle.__drizzle_migrations',
         )
       ).rows[0].count,
-    ).toBe(3);
+    ).toBe(4);
     expect(
       (
         await pool.query(
@@ -146,6 +146,7 @@ test('migrations are idempotent and create the cloud account schema', async () =
         { tablename: 'cloud_accounts' },
         { tablename: 'teams' },
         { tablename: 'hosts' },
+        { tablename: 'repositories' },
         { tablename: 'external_keys' },
         { tablename: 'audit_events' },
       ]),
