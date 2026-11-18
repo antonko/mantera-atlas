@@ -7,6 +7,7 @@ import {
   Button,
   Group,
   Modal,
+  MultiSelect,
   Select,
   Stack,
   TagsInput,
@@ -29,11 +30,13 @@ import {
 import { RelationsList } from '@/components/catalog/relations';
 import type { RelationOptions, Relations } from '@/server/domain/catalog';
 import {
+  dataResourceFieldsSchema,
   type Entity,
   entityFieldsSchemas,
   entityLabels,
   entityPaths,
   hostFieldsSchema,
+  kubernetesClusterFieldsSchema,
   type ObjectType,
   repositoryFieldsSchema,
   teamFieldsSchema,
@@ -48,7 +51,9 @@ import ui from '../ui/ui.module.css';
 import styles from './accounts.module.css';
 import { SnapshotDiff } from './history';
 import {
+  clusterManagementLabels,
   criticalityLabels,
+  dataResourceKindLabels,
   lifecycleLabels,
   options,
   repositoryKindLabels,
@@ -59,8 +64,17 @@ const editorSchema = accountFieldsSchema
   .extend(teamFieldsSchema.pick({ contact: true }).shape)
   .extend(repositoryFieldsSchema.pick({ default_branch: true }).shape)
   .extend({
+    management: kubernetesClusterFieldsSchema.shape.management,
+    host_ids: dataResourceFieldsSchema.shape.host_ids,
+    kubernetes_cluster_ids:
+      dataResourceFieldsSchema.shape.kubernetes_cluster_ids,
+  })
+  .extend({
     url: safeUrlSchema.optional(),
-    kind: hostFieldsSchema.shape.kind.or(repositoryFieldsSchema.shape.kind),
+    kind: hostFieldsSchema.shape.kind
+      .or(repositoryFieldsSchema.shape.kind)
+      .or(dataResourceFieldsSchema.shape.kind)
+      .default(null),
   });
 type EditorFields = z.infer<typeof editorSchema>;
 function fields(account: Entity | null): EditorFields {
@@ -122,6 +136,21 @@ export function AccountEditor({
         editable(type, values),
       ),
   });
+  const schemaFields = entityFieldsSchemas[type].shape;
+  const relationChoices = (
+    target: ObjectType,
+    selected: readonly (string | null)[],
+  ) =>
+    choices
+      .filter(
+        (choice) =>
+          choice.object_type === target &&
+          (!choice.archived_at || selected.includes(choice.id)),
+      )
+      .map((choice) => ({
+        value: choice.id,
+        label: `${choice.name} · ${choice.slug}${choice.archived_at ? ' (в архиве)' : ''}`,
+      }));
   const dirty = form.isDirty() || comment.length > 0;
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
@@ -555,63 +584,105 @@ export function AccountEditor({
                           )?.[1]
                         }
                       />
-                      <TextInput
-                        label="Папка / проект / сеть"
-                        maxLength={2000}
-                        value={form.values.cloud_scope ?? ''}
-                        onChange={(event) =>
-                          form.setFieldValue(
-                            'cloud_scope',
-                            event.currentTarget.value || null,
-                          )
-                        }
-                        error={form.errors.cloud_scope}
-                      />
                     </>
                   )}
-                  {(type === 'Host' || type === 'CloudAccount') &&
-                    (
-                      [
-                        'owner_team_id',
-                        ...(type === 'Host' ? ['cloud_account_id'] : []),
-                      ] as const
-                    ).map((column) => {
-                      const key = column as
-                        | 'owner_team_id'
-                        | 'cloud_account_id';
-                      return (
-                        <Select
-                          key={key}
-                          label={
-                            key === 'owner_team_id'
-                              ? 'Команда-владелец (собственная)'
-                              : 'Облачный аккаунт'
-                          }
-                          placeholder="Не указан"
-                          searchable
-                          clearable
-                          data={choices
-                            .filter(
-                              (choice) =>
-                                choice.object_type ===
-                                  (key === 'cloud_account_id'
-                                    ? 'CloudAccount'
-                                    : 'Team') &&
-                                (!choice.archived_at ||
-                                  choice.id === form.values[key]),
-                            )
-                            .map((choice) => ({
-                              value: choice.id,
-                              label:
-                                choice.name +
-                                (choice.archived_at ? ' (в архиве)' : ''),
-                            }))}
-                          {...form.getInputProps(key)}
-                        />
-                      );
-                    })}
+                  {type === 'DataResource' && (
+                    <Select
+                      label="Движок"
+                      withAsterisk
+                      data={options(dataResourceKindLabels)}
+                      allowDeselect={false}
+                      {...form.getInputProps('kind')}
+                    />
+                  )}
+                  {type === 'KubernetesCluster' && (
+                    <Select
+                      label="Управление кластером"
+                      data={options(clusterManagementLabels)}
+                      clearable
+                      clearButtonProps={{
+                        'aria-label': 'Очистить управление кластером',
+                      }}
+                      {...form.getInputProps('management')}
+                    />
+                  )}
+                  {'cloud_scope' in schemaFields && (
+                    <TextInput
+                      label="Папка / проект / сеть"
+                      maxLength={2000}
+                      value={form.values.cloud_scope ?? ''}
+                      onChange={(event) =>
+                        form.setFieldValue(
+                          'cloud_scope',
+                          event.currentTarget.value || null,
+                        )
+                      }
+                      error={form.errors.cloud_scope}
+                    />
+                  )}
+                  {'owner_team_id' in schemaFields && (
+                    <Select
+                      label="Команда-владелец (собственная)"
+                      placeholder="Не указана"
+                      searchable
+                      clearable
+                      clearButtonProps={{ 'aria-label': 'Очистить команду' }}
+                      data={relationChoices('Team', [
+                        form.values.owner_team_id,
+                      ])}
+                      {...form.getInputProps('owner_team_id')}
+                    />
+                  )}
+                  {'cloud_account_id' in schemaFields && (
+                    <Select
+                      label="Облачный аккаунт"
+                      description={
+                        type === 'ExternalDependency'
+                          ? 'Укажите, если внешний сервис принадлежит этому аккаунту.'
+                          : type === 'DataResource'
+                            ? 'Для управляемого ресурса укажите аккаунт. Для самостоятельного выберите площадки запуска.'
+                            : undefined
+                      }
+                      placeholder="Не указан"
+                      searchable
+                      clearable
+                      clearButtonProps={{
+                        'aria-label': 'Очистить облачный аккаунт',
+                      }}
+                      data={relationChoices('CloudAccount', [
+                        form.values.cloud_account_id,
+                      ])}
+                      {...form.getInputProps('cloud_account_id')}
+                    />
+                  )}
                 </div>
-                {type === 'Host' && (
+                {type === 'DataResource' && (
+                  <Stack gap="sm">
+                    <Title order={3}>Площадки запуска</Title>
+                    <div className={styles.fields}>
+                      <MultiSelect
+                        label="Серверы запуска"
+                        placeholder="Выберите серверы"
+                        searchable
+                        nothingFoundMessage="Серверы не найдены"
+                        data={relationChoices('Host', form.values.host_ids)}
+                        {...form.getInputProps('host_ids')}
+                      />
+                      <MultiSelect
+                        label="Kubernetes-кластеры запуска"
+                        placeholder="Выберите кластеры"
+                        searchable
+                        nothingFoundMessage="Кластеры не найдены"
+                        data={relationChoices(
+                          'KubernetesCluster',
+                          form.values.kubernetes_cluster_ids,
+                        )}
+                        {...form.getInputProps('kubernetes_cluster_ids')}
+                      />
+                    </div>
+                  </Stack>
+                )}
+                {'stack' in schemaFields && (
                   <Stack gap="sm">
                     <Group justify="space-between">
                       <Title order={3}>Стек</Title>

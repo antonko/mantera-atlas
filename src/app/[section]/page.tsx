@@ -15,6 +15,9 @@ export function generateStaticParams() {
           '/hosts',
           '/teams',
           '/repositories',
+          '/data',
+          '/external-dependencies',
+          '/kubernetes-clusters',
         ].includes(item.href),
     )
     .map((item) => ({ section: item.href.slice(1) }));

@@ -19,12 +19,13 @@
 
 Срезы [003-cloud-accounts](../specs/003-cloud-accounts/spec.md),
 [004-infrastructure-mcp](../specs/004-infrastructure-mcp/spec.md) и
-[005-teams-hosts](../specs/005-teams-hosts/spec.md) реализуют CloudAccount, Team и Host,
-их внешние ключи, аудит и SQL-представления. У CloudAccount и Host работают
-owner_team_id, у Host — hosted_in через cloud_account_id.
-Агенты работают через MCP. Обратные связи и вычисляемое наследование команд доступны
-в карточках; графическая визуализация и impact в текущий срез не входят по решению
-пользователя от 16.11.2026. Целевая модель ниже остаётся полной.
+[005-teams-hosts](../specs/005-teams-hosts/spec.md),
+[006-add-repositories](../specs/006-add-repositories/spec.md) и
+[007-data-external-dependencies](../specs/007-data-external-dependencies/spec.md)
+реализуют CloudAccount, Team, Host, Repository, KubernetesCluster, DataResource
+и ExternalDependency. Срезы покрывают формы, MCP, внешние ключи, аудит и
+SQL-представления. Размещение и ответственность читаются с обеих сторон связи.
+Унаследованная команда вычисляется при чтении.
 
 ## 1. Соглашения
 
@@ -138,7 +139,9 @@ owner_team_id, у Host — hosted_in через cloud_account_id.
 | `runs_on` | DataResource → KubernetesCluster | `data_resource_clusters` | 0..n |
 
 `hosted_in` у ExternalDependency — только для сервиса этого аккаунта (Postbox), не для чужой системы вроде OPERA.
-`runs_on` у DataResource — только для самостоятельно развёрнутого ресурса; управляемому достаточно `hosted_in`.
+`runs_on` у DataResource — для самостоятельно развёрнутого ресурса.
+Управляемое размещение задаётся через `hosted_in`. Агрегат принимает один из
+этих вариантов или пустое размещение.
 `runs_on` у Service — только production-площадки; один Service на нескольких Host или в нескольких кластерах — несколько строк, а не несколько объектов.
 
 Таблицы связей: составной PK исключает дубли, обе колонки — внешние ключи `ON DELETE RESTRICT` (раздел 1). Строки принадлежат агрегату источника: добавляются и удаляются только его записью; архивация цели строку не трогает (раздел 2).

@@ -19,8 +19,11 @@ import {
   updateEntity,
 } from '@/server/domain/catalog';
 
-test('migrations are idempotent and create the cloud account schema', async () => {
+test('catalog migrations are idempotent and preserve legacy objects', async () => {
   const pool = createPool('TEST_DATABASE_URL');
+  const journal = JSON.parse(
+    await readFile('src/server/db/migrations/meta/_journal.json', 'utf8'),
+  );
   try {
     await pool.query('DROP SCHEMA IF EXISTS drizzle CASCADE');
     await pool.query('DROP SCHEMA public CASCADE');
@@ -29,13 +32,9 @@ test('migrations are idempotent and create the cloud account schema', async () =
     const baseline = await mkdtemp(join(tmpdir(), 'atlas-baseline-'));
     try {
       await mkdir(join(baseline, 'meta'));
-      const journal = JSON.parse(
-        await readFile('src/server/db/migrations/meta/_journal.json', 'utf8'),
-      );
-      journal.entries = journal.entries.slice(0, 1);
       await writeFile(
         join(baseline, 'meta/_journal.json'),
-        JSON.stringify(journal),
+        JSON.stringify({ ...journal, entries: journal.entries.slice(0, 1) }),
       );
       await copyFile(
         'src/server/db/migrations/0000_baseline.sql',
@@ -127,7 +126,7 @@ test('migrations are idempotent and create the cloud account schema', async () =
           'SELECT count(*)::int AS count FROM drizzle.__drizzle_migrations',
         )
       ).rows[0].count,
-    ).toBe(4);
+    ).toBe(journal.entries.length);
     expect(
       (
         await pool.query(
@@ -147,6 +146,11 @@ test('migrations are idempotent and create the cloud account schema', async () =
         { tablename: 'teams' },
         { tablename: 'hosts' },
         { tablename: 'repositories' },
+        { tablename: 'external_dependencies' },
+        { tablename: 'data_resources' },
+        { tablename: 'data_resource_hosts' },
+        { tablename: 'data_resource_clusters' },
+        { tablename: 'kubernetes_clusters' },
         { tablename: 'external_keys' },
         { tablename: 'audit_events' },
       ]),

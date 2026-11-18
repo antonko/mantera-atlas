@@ -9,12 +9,15 @@ import {
   jsonb,
   pgTable,
   pgView,
+  primaryKey,
   text,
   timestamp,
   unique,
   uuid,
 } from 'drizzle-orm/pg-core';
 import {
+  clusterManagementKinds,
+  dataResourceKinds,
   type Entity,
   type Host,
   hostKinds,
@@ -56,12 +59,15 @@ export const cloudAccounts = pgTable('cloud_accounts', {
   billing_entity: text(),
 });
 const inet = customType<{ data: string }>({ dataType: () => 'inet' });
-export const hosts = pgTable('hosts', {
-  ...objectColumns(),
-  ...teamReferences(),
+const accountReferences = () => ({
   cloud_account_id: uuid().references(() => cloudAccounts.id, {
     onDelete: 'restrict',
   }),
+});
+export const hosts = pgTable('hosts', {
+  ...objectColumns(),
+  ...teamReferences(),
+  ...accountReferences(),
   kind: text({ enum: hostKinds }),
   hostname: text(),
   ip_addresses: inet().array().notNull().default(sql`'{}'::inet[]`),
@@ -74,6 +80,59 @@ export const repositories = pgTable('repositories', {
   kind: text({ enum: repositoryKinds }),
   default_branch: text(),
 });
+export const kubernetesClusters = pgTable('kubernetes_clusters', {
+  ...objectColumns(),
+  ...teamReferences(),
+  ...accountReferences(),
+  management: text({ enum: clusterManagementKinds }),
+  stack: jsonb().$type<Host['stack']>().notNull().default([]),
+  cloud_scope: text(),
+});
+export const dataResources = pgTable('data_resources', {
+  ...objectColumns(),
+  ...teamReferences(),
+  ...accountReferences(),
+  kind: text({ enum: dataResourceKinds }).notNull(),
+  stack: jsonb().$type<Host['stack']>().notNull().default([]),
+  cloud_scope: text(),
+});
+export const externalDependencies = pgTable('external_dependencies', {
+  ...objectColumns(),
+  ...teamReferences(),
+  ...accountReferences(),
+});
+const dataResourceReference = () =>
+  uuid()
+    .notNull()
+    .references(() => dataResources.id, { onDelete: 'restrict' });
+export const dataResourceHosts = pgTable(
+  'data_resource_hosts',
+  {
+    data_resource_id: dataResourceReference(),
+    host_id: uuid()
+      .notNull()
+      .references(() => hosts.id, { onDelete: 'restrict' }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.data_resource_id, table.host_id] }),
+    index('data_resource_hosts_host_idx').on(table.host_id),
+  ],
+);
+export const dataResourceClusters = pgTable(
+  'data_resource_clusters',
+  {
+    data_resource_id: dataResourceReference(),
+    kubernetes_cluster_id: uuid()
+      .notNull()
+      .references(() => kubernetesClusters.id, { onDelete: 'restrict' }),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.data_resource_id, table.kubernetes_cluster_id],
+    }),
+    index('data_resource_clusters_cluster_idx').on(table.kubernetes_cluster_id),
+  ],
+);
 export const externalKeys = pgTable(
   'external_keys',
   {
@@ -121,8 +180,99 @@ export const auditEvents = pgTable(
   ],
 );
 
-const catalogViewSql = `SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, 'CloudAccount'::text AS object_type, concat_ws(' ',c.name,c.slug,c.description,c.provider,c.account_identifier,c.billing_entity,(SELECT string_agg(b.key,' ') FROM external_keys b WHERE b.object_type='CloudAccount' AND b.object_id=c.id)) AS search_text FROM cloud_accounts c UNION ALL SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, 'Team'::text AS object_type, concat_ws(' ',c.name,c.slug,c.description,c.contact,(SELECT string_agg(b.key,' ') FROM external_keys b WHERE b.object_type='Team' AND b.object_id=c.id)) AS search_text FROM teams c UNION ALL SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, 'Host'::text AS object_type, concat_ws(' ',c.name,c.slug,c.description,c.hostname,array_to_string(c.ip_addresses,' '),(SELECT string_agg((e->>'name') || ' ' || (e->>'version'), ' ') FROM jsonb_array_elements(c.stack) e),c.cloud_scope,(SELECT string_agg(b.key,' ') FROM external_keys b WHERE b.object_type='Host' AND b.object_id=c.id)) AS search_text FROM hosts c UNION ALL SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, 'Repository'::text AS object_type, concat_ws(' ',c.name,c.slug,c.description,c.url,(SELECT string_agg(b.key,' ') FROM external_keys b WHERE b.object_type='Repository' AND b.object_id=c.id)) AS search_text FROM repositories c`;
-const graphViewSql = `SELECT 'owned_by'::text AS relation_type,'CloudAccount'::text AS source_type,id AS source_id,'Team'::text AS target_type,owner_team_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM cloud_accounts WHERE owner_team_id IS NOT NULL UNION ALL SELECT 'owned_by'::text AS relation_type,'Host'::text AS source_type,id AS source_id,'Team'::text AS target_type,owner_team_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM hosts WHERE owner_team_id IS NOT NULL UNION ALL SELECT 'hosted_in'::text AS relation_type,'Host'::text AS source_type,id AS source_id,'CloudAccount'::text AS target_type,cloud_account_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM hosts WHERE cloud_account_id IS NOT NULL`;
+const stackSearch = `(SELECT string_agg((e->>'name') || ' ' || (e->>'version'), ' ') FROM jsonb_array_elements(c.stack) e)`;
+
+function catalogRows(type: string, table: string, fields: string[] = []) {
+  const search = [
+    'c.name',
+    'c.slug',
+    'c.description',
+    ...fields,
+    `(SELECT string_agg(b.key,' ') FROM external_keys b WHERE b.object_type='${type}' AND b.object_id=c.id)`,
+  ];
+  return `SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, '${type}'::text AS object_type, concat_ws(' ',${search.join(',')}) AS search_text FROM ${table} c`;
+}
+
+const catalogViewSql = [
+  catalogRows('CloudAccount', 'cloud_accounts', [
+    'c.provider',
+    'c.account_identifier',
+    'c.billing_entity',
+  ]),
+  catalogRows('Team', 'teams', ['c.contact']),
+  catalogRows('Host', 'hosts', [
+    'c.hostname',
+    "array_to_string(c.ip_addresses,' ')",
+    stackSearch,
+    'c.cloud_scope',
+  ]),
+  catalogRows('Repository', 'repositories', ['c.url']),
+  catalogRows('KubernetesCluster', 'kubernetes_clusters', [
+    stackSearch,
+    'c.cloud_scope',
+  ]),
+  catalogRows('DataResource', 'data_resources', [
+    'c.kind',
+    stackSearch,
+    'c.cloud_scope',
+  ]),
+  catalogRows('ExternalDependency', 'external_dependencies'),
+].join(' UNION ALL ');
+
+function edgeRows(
+  relation: string,
+  source: string,
+  target: string,
+  table: string,
+  sourceId: string,
+  targetId: string,
+) {
+  return `SELECT '${relation}'::text AS relation_type,'${source}'::text AS source_type,${sourceId} AS source_id,'${target}'::text AS target_type,${targetId} AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM ${table} WHERE ${targetId} IS NOT NULL`;
+}
+
+const placedObjects = [
+  ['Host', 'hosts'],
+  ['KubernetesCluster', 'kubernetes_clusters'],
+  ['DataResource', 'data_resources'],
+  ['ExternalDependency', 'external_dependencies'],
+] as const;
+const graphViewSql = [
+  edgeRows(
+    'owned_by',
+    'CloudAccount',
+    'Team',
+    'cloud_accounts',
+    'id',
+    'owner_team_id',
+  ),
+  ...placedObjects.flatMap(([type, table]) => [
+    edgeRows('owned_by', type, 'Team', table, 'id', 'owner_team_id'),
+    edgeRows(
+      'hosted_in',
+      type,
+      'CloudAccount',
+      table,
+      'id',
+      'cloud_account_id',
+    ),
+  ]),
+  edgeRows(
+    'runs_on',
+    'DataResource',
+    'Host',
+    'data_resource_hosts',
+    'data_resource_id',
+    'host_id',
+  ),
+  edgeRows(
+    'runs_on',
+    'DataResource',
+    'KubernetesCluster',
+    'data_resource_clusters',
+    'data_resource_id',
+    'kubernetes_cluster_id',
+  ),
+].join(' UNION ALL ');
 export const catalogObjects = pgView('catalog_objects', {
   id: uuid(),
   slug: text(),

@@ -35,7 +35,11 @@ export async function EntityPage({
         <AccountEditor
           initial={object}
           type={type}
-          choices={type === 'Repository' ? [] : await relationOptions(pool)}
+          choices={
+            type === 'Repository'
+              ? []
+              : await relationOptions(pool, type === 'DataResource')
+          }
           relations={relations}
         />
       );
@@ -51,7 +55,7 @@ export async function CatalogPage({
   type,
   query,
 }: {
-  type: 'Team' | 'Host' | 'Repository';
+  type: Exclude<ObjectType, 'CloudAccount'>;
   query: Record<string, string | string[] | undefined>;
 }) {
   if (type === 'Team') query = { page: query.page, page_size: query.page_size };
@@ -86,7 +90,14 @@ export async function CatalogPage({
     <>
       <PageHeader
         title={
-          { Team: 'Команды', Host: 'Серверы', Repository: 'Репозитории' }[type]
+          {
+            Team: 'Команды',
+            Host: 'Серверы',
+            Repository: 'Репозитории',
+            KubernetesCluster: 'Kubernetes-кластеры',
+            DataResource: 'Ресурсы данных',
+            ExternalDependency: 'Внешние зависимости',
+          }[type]
         }
       >
         <Button component="a" href={`${entityPaths[type]}/new`}>
@@ -95,6 +106,9 @@ export async function CatalogPage({
               Team: 'Создать команду',
               Host: 'Создать сервер',
               Repository: 'Создать репозиторий',
+              KubernetesCluster: 'Создать Kubernetes-кластер',
+              DataResource: 'Создать ресурс данных',
+              ExternalDependency: 'Создать внешнюю зависимость',
             }[type]
           }
         </Button>

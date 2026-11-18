@@ -8,6 +8,9 @@ export const objectTypes = [
   'Team',
   'Host',
   'Repository',
+  'KubernetesCluster',
+  'DataResource',
+  'ExternalDependency',
 ] as const;
 export const objectTypeSchema = z.enum(objectTypes);
 

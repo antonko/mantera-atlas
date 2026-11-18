@@ -24,3 +24,26 @@ export const repositoryKindLabels = {
   infrastructure: 'Инфраструктура',
   gitops: 'GitOps',
 };
+
+import type {
+  clusterManagementKinds,
+  dataResourceKinds,
+} from '@/server/domain/catalog-schema';
+
+export const dataResourceKindLabels = {
+  postgres: 'PostgreSQL',
+  mysql: 'MySQL',
+  clickhouse: 'ClickHouse',
+  mongodb: 'MongoDB',
+  redis: 'Redis',
+  kafka: 'Kafka',
+  rabbitmq: 'RabbitMQ',
+  s3: 'S3',
+  opensearch: 'OpenSearch',
+  other: 'Другое',
+} satisfies Record<(typeof dataResourceKinds)[number], string>;
+
+export const clusterManagementLabels = {
+  managed: 'Управляемый',
+  'self-managed': 'Самостоятельное управление',
+} satisfies Record<(typeof clusterManagementKinds)[number], string>;

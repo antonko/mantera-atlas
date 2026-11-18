@@ -17,6 +17,19 @@ import {
 export { objectTypeSchema, objectTypes } from './cloud-account-schema';
 export type ObjectType = z.infer<typeof objectTypeSchema>;
 export const hostKinds = ['vm', 'bare-metal'] as const;
+export const dataResourceKinds = [
+  'postgres',
+  'mysql',
+  'clickhouse',
+  'mongodb',
+  'redis',
+  'kafka',
+  'rabbitmq',
+  's3',
+  'opensearch',
+  'other',
+] as const;
+export const clusterManagementKinds = ['managed', 'self-managed'] as const;
 const common = accountFieldsSchema.omit({
   provider: true,
   account_identifier: true,
@@ -53,15 +66,51 @@ export const teamFieldsSchema = common
   .extend({
     contact: z.string().trim().max(500).nullable().default(null),
   });
-export const hostFieldsSchema = common.extend({
+export const externalDependencyFieldsSchema = common.extend({
+  cloud_account_id: uuidSchema.toLowerCase().nullable().default(null),
+  owner_team_id: uuidSchema.toLowerCase().nullable().default(null),
+});
+const infrastructureFieldsSchema = externalDependencyFieldsSchema.extend({
+  stack: stackSchema.default([]),
+  cloud_scope: z.string().trim().max(2000).nullable().default(null),
+});
+export const hostFieldsSchema = infrastructureFieldsSchema.extend({
   kind: z.enum(hostKinds).nullable().default(null),
   hostname: z.string().trim().max(500).nullable().default(null),
   ip_addresses: ipAddressesSchema.default([]),
-  stack: stackSchema.default([]),
-  cloud_scope: z.string().trim().max(2000).nullable().default(null),
-  cloud_account_id: uuidSchema.nullable().default(null),
-  owner_team_id: uuidSchema.nullable().default(null),
 });
+export const kubernetesClusterFieldsSchema = infrastructureFieldsSchema.extend({
+  management: z.enum(clusterManagementKinds).nullable().default(null),
+});
+const placementIds = uuidSchema
+  .toLowerCase()
+  .array()
+  .refine(
+    (ids) => new Set(ids).size === ids.length,
+    'Площадки не должны повторяться',
+  )
+  .default([]);
+const dataResourceFields = infrastructureFieldsSchema.extend({
+  kind: z.enum(dataResourceKinds, 'Выберите движок'),
+  host_ids: placementIds,
+  kubernetes_cluster_ids: placementIds,
+});
+const validPlacement = ({
+  cloud_account_id,
+  host_ids,
+  kubernetes_cluster_ids,
+}: Pick<
+  z.output<typeof dataResourceFields>,
+  'cloud_account_id' | 'host_ids' | 'kubernetes_cluster_ids'
+>) => !cloud_account_id || (!host_ids.length && !kubernetes_cluster_ids.length);
+const placementIssue = {
+  path: ['cloud_account_id'],
+  message: 'Укажите облачный аккаунт или площадки запуска',
+};
+export const dataResourceFieldsSchema = dataResourceFields.refine(
+  validPlacement,
+  placementIssue,
+);
 export const repositoryKinds = [
   'application',
   'infrastructure',
@@ -102,11 +151,23 @@ export const repositorySchema = repositoryFieldsSchema
   .extend({
     criticality: z.null().default(null),
   });
+export const externalDependencySchema = externalDependencyFieldsSchema.extend(
+  metadata.shape,
+);
+export const kubernetesClusterSchema = kubernetesClusterFieldsSchema.extend(
+  metadata.shape,
+);
+export const dataResourceSchema = dataResourceFieldsSchema.safeExtend(
+  metadata.shape,
+);
 export const entitySchema = z.union([
   accountSchema,
   teamSchema,
+  externalDependencySchema,
   hostSchema,
   repositorySchema,
+  kubernetesClusterSchema,
+  dataResourceSchema,
 ]);
 export type Team = z.infer<typeof teamSchema>;
 export type Host = z.infer<typeof hostSchema>;
@@ -120,6 +181,19 @@ export const createHostSchema = hostFieldsSchema.extend({
 export const createRepositorySchema = repositoryFieldsSchema.extend({
   comment: createAccountSchema.shape.comment,
 });
+const createExternalDependencySchema = externalDependencyFieldsSchema.extend({
+  comment: createAccountSchema.shape.comment,
+});
+const createKubernetesClusterSchema = kubernetesClusterFieldsSchema.extend({
+  comment: createAccountSchema.shape.comment,
+});
+const createDataResourceFields = dataResourceFields.extend({
+  comment: createAccountSchema.shape.comment,
+});
+const updateMetadata = {
+  external_keys: updateAccountSchema.shape.external_keys,
+  expected_revision: revisionSchema,
+};
 export const updateRepositorySchema = createRepositorySchema.extend({
   external_keys: updateAccountSchema.shape.external_keys,
   expected_revision: revisionSchema,
@@ -143,12 +217,14 @@ const filters = listQuerySchema.extend({
   archive: z.enum(['all', 'active', 'archived']).default('all'),
 });
 export const teamQuerySchema = filters;
-export const hostQuerySchema = filters.extend({
-  kind: z.enum(hostKinds).optional(),
+const infrastructureQuerySchema = filters.extend({
   lifecycle: hostFieldsSchema.shape.lifecycle.removeDefault().optional(),
   criticality: z.enum(criticalities).optional(),
   cloud_account_id: uuidSchema.optional(),
   owner_team_id: uuidSchema.optional(),
+});
+export const hostQuerySchema = infrastructureQuerySchema.extend({
+  kind: z.enum(hostKinds).optional(),
 });
 export const repositoryQuerySchema = filters.extend({
   kind: z.enum(repositoryKinds).optional(),
@@ -158,40 +234,67 @@ export const entityQuerySchemas = {
   Team: teamQuerySchema,
   Host: hostQuerySchema,
   Repository: repositoryQuerySchema,
+  KubernetesCluster: infrastructureQuerySchema.extend({
+    management: z.enum(clusterManagementKinds).optional(),
+  }),
+  DataResource: infrastructureQuerySchema.extend({
+    kind: z.enum(dataResourceKinds).optional(),
+  }),
+  ExternalDependency: infrastructureQuerySchema,
 };
 export const entityFieldsSchemas = {
   CloudAccount: accountFieldsSchema,
   Team: teamFieldsSchema,
   Host: hostFieldsSchema,
   Repository: repositoryFieldsSchema,
+  KubernetesCluster: kubernetesClusterFieldsSchema,
+  DataResource: dataResourceFieldsSchema,
+  ExternalDependency: externalDependencyFieldsSchema,
 };
 export const entitySchemas = {
   CloudAccount: accountSchema,
   Team: teamSchema,
   Host: hostSchema,
   Repository: repositorySchema,
+  KubernetesCluster: kubernetesClusterSchema,
+  DataResource: dataResourceSchema,
+  ExternalDependency: externalDependencySchema,
 };
 export const createSchemas = {
   CloudAccount: createAccountSchema,
   Team: createTeamSchema,
   Host: createHostSchema,
   Repository: createRepositorySchema,
+  KubernetesCluster: createKubernetesClusterSchema,
+  DataResource: createDataResourceFields.refine(validPlacement, placementIssue),
+  ExternalDependency: createExternalDependencySchema,
 };
 export const updateSchemas = {
   CloudAccount: updateAccountSchema,
   Team: updateTeamSchema,
   Host: updateHostSchema,
   Repository: updateRepositorySchema,
+  KubernetesCluster: createKubernetesClusterSchema.extend(updateMetadata),
+  DataResource: createDataResourceFields
+    .extend(updateMetadata)
+    .refine(validPlacement, placementIssue),
+  ExternalDependency: createExternalDependencySchema.extend(updateMetadata),
 };
 export const entityPaths = {
   CloudAccount: '/infrastructure',
   Team: '/teams',
   Host: '/hosts',
   Repository: '/repositories',
+  KubernetesCluster: '/kubernetes-clusters',
+  DataResource: '/data',
+  ExternalDependency: '/external-dependencies',
 };
 export const entityLabels = {
   CloudAccount: 'Облачный аккаунт',
   Team: 'Команда',
   Host: 'Сервер',
   Repository: 'Репозиторий',
+  KubernetesCluster: 'Kubernetes-кластер',
+  DataResource: 'Ресурс данных',
+  ExternalDependency: 'Внешняя зависимость',
 };

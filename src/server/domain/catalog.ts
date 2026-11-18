@@ -4,6 +4,7 @@ import { z } from 'zod';
 import {
   catalogEventSchema,
   createSchemas,
+  dataResourceSchema,
   type Entity,
   entityFieldsSchemas,
   entityQuerySchemas,
@@ -30,8 +31,31 @@ const tables = {
   Team: 'teams',
   Host: 'hosts',
   Repository: 'repositories',
+  KubernetesCluster: 'kubernetes_clusters',
+  DataResource: 'data_resources',
+  ExternalDependency: 'external_dependencies',
 } as const;
 const relationColumns = ['cloud_account_id', 'owner_team_id'] as const;
+const resourcePlacements = [
+  {
+    field: 'host_ids',
+    table: 'data_resource_hosts',
+    column: 'host_id',
+    target: 'hosts',
+  },
+  {
+    field: 'kubernetes_cluster_ids',
+    table: 'data_resource_clusters',
+    column: 'kubernetes_cluster_id',
+    target: 'kubernetes_clusters',
+  },
+] as const;
+
+function inheritsAccountOwner(type: ObjectType) {
+  return (
+    type === 'Host' || type === 'DataResource' || type === 'KubernetesCluster'
+  );
+}
 
 type Connection = Pool | PoolClient;
 const contextSchema = z.strictObject({
@@ -132,8 +156,17 @@ async function readAccount(
       `SELECT id FROM ${tables[type]} WHERE id=$1 FOR UPDATE`,
       [id],
     );
+  const placementColumns =
+    type === 'DataResource'
+      ? resourcePlacements
+          .map(
+            ({ field, table, column }) =>
+              `, ARRAY(SELECT ${column} FROM ${table} WHERE data_resource_id=c.id ORDER BY ${column}) AS ${field}`,
+          )
+          .join('')
+      : '';
   const result = await connection.query(
-    `SELECT c.*, COALESCE((SELECT jsonb_agg(jsonb_build_object('key', b.key, 'url', b.url) ORDER BY b.key) FROM external_keys b WHERE b.object_type = '${type}' AND b.object_id = c.id), '[]'::jsonb) AS external_keys FROM ${tables[type]} c WHERE c.id = $1 `,
+    `SELECT c.*, COALESCE((SELECT jsonb_agg(jsonb_build_object('key', b.key, 'url', b.url) ORDER BY b.key) FROM external_keys b WHERE b.object_type = '${type}' AND b.object_id = c.id), '[]'::jsonb) AS external_keys${placementColumns} FROM ${tables[type]} c WHERE c.id = $1`,
     [id],
   );
   const row = result.rows[0];
@@ -264,6 +297,16 @@ async function slugConflict(
       });
   }
   return null;
+}
+
+function invalidRelation(field: string) {
+  return new DomainError(400, {
+    code: 'INVALID_RELATION',
+    message: 'Цель связи отсутствует или находится в архиве',
+    issues: [
+      { path: [field], message: 'Выберите существующий неархивный объект' },
+    ],
+  });
 }
 
 export async function createEntity(
@@ -419,23 +462,16 @@ async function writeAccount(
           !found.rows[0] ||
           (found.rows[0].archived_at && previous !== target)
         )
-          throw new DomainError(400, {
-            code: 'INVALID_RELATION',
-            message: 'Цель связи отсутствует или находится в архиве',
-            issues: [
-              {
-                path: [column],
-                message: 'Выберите существующий неархивный объект',
-              },
-            ],
-          });
+          throw invalidRelation(column);
       }
       if (previous !== target)
         for (const value of [previous, target])
           if (typeof value === 'string') references.push(value);
     }
     const columns = Object.keys(entityFieldsSchemas[type].shape).filter(
-      (key) => key !== 'external_keys',
+      (key) =>
+        key !== 'external_keys' &&
+        !resourcePlacements.some(({ field }) => field === key),
     );
     const parameters = columns.map((key) =>
       ['links', 'stack'].includes(key)
@@ -457,6 +493,32 @@ async function writeAccount(
         `UPDATE ${tables[type]} SET ${columns.map((column, i) => `${column}=$${i + 1}`).join(',')}, revision=revision+1, updated_at=clock_timestamp() WHERE id=$${parameters.length}`,
         parameters,
       );
+    }
+    if (type === 'DataResource') {
+      const previousResource = before ? dataResourceSchema.parse(before) : null;
+      for (const { field, table, column, target } of resourcePlacements) {
+        const previous = previousResource?.[field] ?? [];
+        const current = fields[field] as string[];
+        const added = current.filter((id) => !previous.includes(id));
+        const removed = previous.filter((id) => !current.includes(id));
+        if (added.length) {
+          const found = await client.query(
+            `SELECT id FROM ${target} WHERE id=ANY($1::uuid[]) AND archived_at IS NULL ORDER BY id FOR SHARE`,
+            [added],
+          );
+          if (found.rowCount !== added.length) throw invalidRelation(field);
+          await client.query(
+            `INSERT INTO ${table} (data_resource_id,${column}) SELECT $1,unnest($2::uuid[])`,
+            [objectId, added],
+          );
+        }
+        if (removed.length)
+          await client.query(
+            `DELETE FROM ${table} WHERE data_resource_id=$1 AND ${column}=ANY($2::uuid[])`,
+            [objectId, removed],
+          );
+        references.push(...added, ...removed);
+      }
     }
     await client.query(
       'DELETE FROM external_keys WHERE object_type=$1 AND object_id=$2',
@@ -652,7 +714,7 @@ export async function getRelations(
   let owner: string | null =
     'owner_team_id' in object ? object.owner_team_id : null;
   if (
-    type === 'Host' &&
+    inheritsAccountOwner(type) &&
     'cloud_account_id' in object &&
     object.cloud_account_id &&
     !owner
@@ -662,7 +724,7 @@ export async function getRelations(
       'CloudAccount',
       object.cloud_account_id,
     );
-    if ('owner_team_id' in account) {
+    if ('owner_team_id' in account && account.owner_team_id) {
       owner = account.owner_team_id;
       inheritedFrom = {
         id: account.id,
@@ -699,9 +761,14 @@ export async function getRelations(
   };
 }
 
-export async function relationOptions(pool: Pool) {
+export async function relationOptions(pool: Pool, includePlacements = false) {
   const result = await pool.query(
-    "SELECT object_type,id,name,slug,archived_at FROM catalog_objects WHERE object_type IN ('Team','CloudAccount') ORDER BY name,id",
+    'SELECT object_type,id,name,slug,archived_at FROM catalog_objects WHERE object_type=ANY($1::text[]) ORDER BY name,id',
+    [
+      includePlacements
+        ? ['Team', 'CloudAccount', 'Host', 'KubernetesCluster']
+        : ['Team', 'CloudAccount'],
+    ],
   );
   return result.rows.map((row) => ({
     object_type: row.object_type as ObjectType,
@@ -743,7 +810,9 @@ export async function getListSummaries(
     [type, ids],
   );
   const accountIds = items.flatMap((item) =>
-    'cloud_account_id' in item && item.cloud_account_id
+    inheritsAccountOwner(type) &&
+    'cloud_account_id' in item &&
+    item.cloud_account_id
       ? [item.cloud_account_id]
       : [],
   );
@@ -791,7 +860,7 @@ export async function getListSummaries(
           ? accounts.find((account) => account.id === item.cloud_account_id)
           : undefined;
       const inherited =
-        account && 'owner_team_id' in item && !item.owner_team_id
+        account?.owner_team_id && 'owner_team_id' in item && !item.owner_team_id
           ? account
           : null;
       const source = inherited ?? item;

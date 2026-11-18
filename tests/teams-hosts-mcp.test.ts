@@ -19,7 +19,7 @@ beforeEach(async () => {
   process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
   await applyMigrations(pool);
   await pool.query(
-    'TRUNCATE repositories, hosts, teams, cloud_accounts,external_keys,audit_events RESTART IDENTITY',
+    'TRUNCATE data_resource_hosts, data_resource_clusters, data_resources, external_dependencies, kubernetes_clusters, repositories, hosts, cloud_accounts, teams, external_keys, audit_events RESTART IDENTITY',
   );
 });
 afterAll(async () => {
@@ -316,6 +316,10 @@ test('MCP tool discovery publishes usable schemas for both models and relations'
       'list_hosts',
       'create_team',
       'update_host',
+      'create_data_resource',
+      'update_data_resource',
+      'list_external_dependencies',
+      'create_kubernetes_cluster',
       'get_object_relations',
       'find_object_by_external_key',
     ]),
@@ -323,6 +327,10 @@ test('MCP tool discovery publishes usable schemas for both models and relations'
   expect(
     tools.find((tool) => tool.name === 'create_host')?.inputSchema.properties,
   ).toHaveProperty('ip_addresses');
+  expect(
+    tools.find((tool) => tool.name === 'update_data_resource')?.inputSchema
+      .properties,
+  ).toHaveProperty('kubernetes_cluster_ids');
   expect(
     tools.find((tool) => tool.name === 'create_team')?.inputSchema.properties,
   ).not.toHaveProperty('lifecycle');
@@ -520,4 +528,127 @@ test('Repository shares URL uniqueness, revisions, search and history between we
   expect(
     (await call('list_changes', { object_type: 'Repository' })).data.items,
   ).toEqual(history);
+});
+
+test('MCP DataResource and ExternalDependency share web validation, revision and audit', async () => {
+  const cluster = (
+    await call('create_kubernetes_cluster', {
+      name: 'Kubernetes production',
+      management: 'self-managed',
+    })
+  ).data;
+  expect(cluster.id).toBeDefined();
+  const fields = {
+    name: 'Managed cache',
+    kind: 'redis',
+    kubernetes_cluster_ids: [cluster.id],
+    external_keys: [{ key: 'cache:42' }],
+  };
+  const data = await call('create_data_resource', fields, 'catalog-agent');
+  expect(data).toMatchObject({
+    ok: true,
+    data: { kind: 'redis', revision: 1 },
+  });
+  const id = data.data.id;
+  expect(id).toBeDefined();
+  expect(
+    (await call('list_data_resources', { kind: 'redis', q: 'cache:42' })).data,
+  ).toMatchObject({
+    total: 1,
+    items: [expect.objectContaining({ id })],
+  });
+  expect(
+    (
+      await call('get_object_relations', {
+        object_type: 'KubernetesCluster',
+        id: cluster.id,
+      })
+    ).data,
+  ).toMatchObject({
+    incoming: [
+      expect.objectContaining({ source_id: id, relation_type: 'runs_on' }),
+    ],
+  });
+  const ext = await call('create_external_dependency', {
+    name: 'OPERA',
+    external_keys: [{ key: 'opera:42' }],
+  });
+  expect(ext).toMatchObject({ ok: true, data: { revision: 1 } });
+  for (const [key, objectType, objectId] of [
+    ['cache:42', 'DataResource', id],
+    ['opera:42', 'ExternalDependency', ext.data.id],
+  ]) {
+    expect(
+      (await call('find_object_by_external_key', { key })).data,
+    ).toMatchObject({ id: objectId, object_type: objectType });
+  }
+  expect(
+    (
+      await call('create_external_dependency', {
+        name: 'Duplicate',
+        external_keys: fields.external_keys,
+      })
+    ).data,
+  ).toMatchObject({
+    error: { code: 'EXTERNAL_KEY_CONFLICT', existing: { id } },
+  });
+  const invalid = { ...fields, host_ids: [cluster.id], expected_revision: 1 };
+  expect(
+    (await call('update_data_resource', { ...invalid, id })).data,
+  ).toMatchObject({
+    error: { code: 'INVALID_RELATION' },
+  });
+  expect(await saveEntity('DataResource', id ?? null, invalid)).toMatchObject({
+    ok: false,
+    error: { code: 'INVALID_RELATION' },
+  });
+  expect(
+    await saveEntity('DataResource', id ?? null, {
+      ...fields,
+      name: 'Cache from form',
+      expected_revision: 1,
+    }),
+  ).toMatchObject({ ok: true });
+  expect(
+    (
+      await call('update_data_resource', {
+        ...fields,
+        id,
+        expected_revision: 1,
+      })
+    ).data,
+  ).toMatchObject({
+    error: { code: 'REVISION_CONFLICT' },
+  });
+  for (const [tool, objectId, revision] of [
+    ['data_resource', id, 2] as const,
+    ['external_dependency', ext.data.id, 1] as const,
+  ]) {
+    expect(
+      await call(`archive_${tool}`, {
+        id: objectId,
+        expected_revision: revision,
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      await call(`restore_${tool}`, {
+        id: objectId,
+        expected_revision: revision + 1,
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      await call(`revert_${tool}`, {
+        id: objectId,
+        expected_revision: revision + 2,
+        target_revision: 1,
+      }),
+    ).toMatchObject({ ok: true });
+    expect((await call(`get_${tool}`, { id: objectId })).data).toMatchObject({
+      id: objectId,
+      revision: revision + 3,
+    });
+    expect(
+      (await call(`list_${tool}_history`, { id: objectId })).data.items,
+    ).toHaveLength(revision + 3);
+  }
 });

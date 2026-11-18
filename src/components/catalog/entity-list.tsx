@@ -21,14 +21,20 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useLayoutEffect, useRef, useState, useTransition } from 'react';
 import {
+  clusterManagementLabels,
   criticalityLabels,
+  dataResourceKindLabels,
   lifecycleLabels,
   options,
   repositoryKindLabels,
 } from '@/components/cloud-accounts/labels';
 import { ContentState } from '@/components/ui/content-state';
 import type { ListSummary, RelationOptions } from '@/server/domain/catalog';
-import { type Entity, entityPaths } from '@/server/domain/catalog-schema';
+import {
+  type Entity,
+  entityPaths,
+  type ObjectType,
+} from '@/server/domain/catalog-schema';
 import styles from './catalog.module.css';
 import { ListRelations, ListStatus } from './list-context';
 export function EntityList({
@@ -38,7 +44,7 @@ export function EntityList({
   summaries,
   query,
 }: {
-  type: 'Team' | 'Host' | 'Repository';
+  type: Exclude<ObjectType, 'CloudAccount'>;
   data: { items: Entity[]; total: number; page: number; page_size: number };
   choices: RelationOptions;
   summaries: Record<string, ListSummary>;
@@ -91,7 +97,10 @@ export function EntityList({
   );
   const advancedCount = [
     'archive',
-    'kind',
+    ...(type === 'Host' ? ['kind'] : []),
+    ...(type === 'DataResource' || type === 'KubernetesCluster'
+      ? ['cloud_account_id']
+      : []),
     'lifecycle',
     'criticality',
     'owner_team_id',
@@ -124,6 +133,43 @@ export function EntityList({
       {value}
     </Highlight>
   );
+  const accountFilter = (
+    <Select
+      label="Облачный аккаунт"
+      placeholder="Все аккаунты"
+      searchable
+      clearable
+      clearButtonProps={{ 'aria-label': 'Очистить облачный аккаунт' }}
+      value={filters.cloud_account_id || null}
+      onChange={(value) => change('cloud_account_id', value)}
+      data={choices
+        .filter((choice) => choice.object_type === 'CloudAccount')
+        .map((choice) => ({
+          value: choice.id,
+          label: choice.name + (choice.archived_at ? ' (в архиве)' : ''),
+        }))}
+    />
+  );
+  const mainFilter = {
+    Team: null,
+    Host: null,
+    ExternalDependency: null,
+    Repository: {
+      label: 'Вид репозитория',
+      field: 'kind',
+      labels: repositoryKindLabels,
+    },
+    DataResource: {
+      label: 'Движок',
+      field: 'kind',
+      labels: dataResourceKindLabels,
+    },
+    KubernetesCluster: {
+      label: 'Управление кластером',
+      field: 'management',
+      labels: clusterManagementLabels,
+    },
+  }[type];
   return (
     <Stack gap="lg" aria-busy={pending}>
       {type !== 'Team' && (
@@ -140,9 +186,13 @@ export function EntityList({
               ref={searchRef}
               label="Поиск"
               placeholder={
-                type === 'Host'
-                  ? 'Название, hostname, IP, стек'
-                  : 'Название, URL или внешний ключ'
+                {
+                  Host: 'Название, hostname, IP, стек',
+                  Repository: 'Название, URL или внешний ключ',
+                  DataResource: 'Название, движок, стек, внешний ключ',
+                  KubernetesCluster: 'Название, стек, внешний ключ',
+                  ExternalDependency: 'Название, описание или внешний ключ',
+                }[type]
               }
               value={filters.q ?? ''}
               onChange={(event) => change('q', event.currentTarget.value)}
@@ -161,32 +211,17 @@ export function EntityList({
                 ) : null
               }
             />
-            {type === 'Host' ? (
+            {mainFilter ? (
               <Select
-                label="Облачный аккаунт"
-                placeholder="Все аккаунты"
-                searchable
+                label={mainFilter.label}
+                data={options(mainFilter.labels)}
                 clearable
                 clearButtonProps={{ 'aria-label': 'Очистить фильтр' }}
-                value={filters.cloud_account_id || null}
-                onChange={(value) => change('cloud_account_id', value)}
-                data={choices
-                  .filter((choice) => choice.object_type === 'CloudAccount')
-                  .map((choice) => ({
-                    value: choice.id,
-                    label:
-                      choice.name + (choice.archived_at ? ' (в архиве)' : ''),
-                  }))}
+                value={filters[mainFilter.field] || null}
+                onChange={(value) => change(mainFilter.field, value)}
               />
             ) : (
-              <Select
-                label="Вид репозитория"
-                data={options(repositoryKindLabels)}
-                clearable
-                clearButtonProps={{ 'aria-label': 'Очистить вид репозитория' }}
-                value={filters.kind || null}
-                onChange={(value) => change('kind', value)}
-              />
+              accountFilter
             )}
             <Group className={styles.filterActions} gap="xs">
               <Button
@@ -236,19 +271,23 @@ export function EntityList({
                 onChange={(value) => change('archive', value)}
                 allowDeselect={false}
               />
+              {(type === 'DataResource' || type === 'KubernetesCluster') &&
+                accountFilter}
               {type === 'Host' && (
+                <Select
+                  label="Вид сервера"
+                  data={[
+                    { value: 'vm', label: 'Виртуальная машина' },
+                    { value: 'bare-metal', label: 'Физический сервер' },
+                  ]}
+                  clearable
+                  clearButtonProps={{ 'aria-label': 'Очистить фильтр' }}
+                  value={filters.kind || null}
+                  onChange={(value) => change('kind', value)}
+                />
+              )}
+              {type !== 'Repository' && (
                 <>
-                  <Select
-                    label="Вид сервера"
-                    data={[
-                      { value: 'vm', label: 'Виртуальная машина' },
-                      { value: 'bare-metal', label: 'Физический сервер' },
-                    ]}
-                    clearable
-                    clearButtonProps={{ 'aria-label': 'Очистить фильтр' }}
-                    value={filters.kind || null}
-                    onChange={(value) => change('kind', value)}
-                  />
                   <Select
                     label="Состояние"
                     data={options(lifecycleLabels)}
@@ -303,6 +342,9 @@ export function EntityList({
               Host: 'Таблица серверов',
               Team: 'Таблица команд',
               Repository: 'Таблица репозиториев',
+              DataResource: 'Таблица ресурсов данных',
+              KubernetesCluster: 'Таблица Kubernetes-кластеров',
+              ExternalDependency: 'Таблица внешних зависимостей',
             }[type]
           }
         >
@@ -328,7 +370,11 @@ export function EntityList({
                   </>
                 ) : (
                   <>
-                    <Table.Th>Сервер</Table.Th>
+                    {type === 'Host' && <Table.Th>Сервер</Table.Th>}
+                    {type === 'DataResource' && <Table.Th>Движок</Table.Th>}
+                    {type === 'KubernetesCluster' && (
+                      <Table.Th>Управление</Table.Th>
+                    )}
                     <Table.Th>Размещение</Table.Th>
                     <Table.Th>Состояние</Table.Th>
                   </>
@@ -345,17 +391,18 @@ export function EntityList({
                     <Text size="sm" c="dimmed">
                       {highlight(item.slug)}
                     </Text>
-                    {type === 'Team' && item.description && (
-                      <Text
-                        size="sm"
-                        c="dimmed"
-                        lineClamp={2}
-                        title={item.description}
-                        mt={4}
-                      >
-                        {highlight(item.description)}
-                      </Text>
-                    )}
+                    {(type === 'Team' || type === 'ExternalDependency') &&
+                      item.description && (
+                        <Text
+                          size="sm"
+                          c="dimmed"
+                          lineClamp={2}
+                          title={item.description}
+                          mt={4}
+                        >
+                          {highlight(item.description)}
+                        </Text>
+                      )}
                     {'contact' in item && item.archived_at && (
                       <Badge color="gray" mt="xs">
                         В архиве
@@ -398,25 +445,43 @@ export function EntityList({
                         />
                       </Table.Td>
                     </>
-                  ) : 'hostname' in item ? (
+                  ) : 'cloud_account_id' in item ? (
                     <>
-                      <Table.Td>
-                        <Text size="sm" className={styles.technical}>
-                          {highlight(item.hostname || 'Hostname не указан')}
-                        </Text>
-                        <Text size="sm" c="dimmed" className={styles.technical}>
-                          {highlight(
-                            item.ip_addresses.join(', ') || 'IP не указаны',
-                          )}
-                        </Text>
-                        <Text size="sm">
-                          {item.kind === 'vm'
-                            ? 'Виртуальная машина'
-                            : item.kind === 'bare-metal'
-                              ? 'Физический сервер'
-                              : 'Вид не указан'}
-                        </Text>
-                      </Table.Td>
+                      {'hostname' in item && (
+                        <Table.Td>
+                          <Text size="sm" className={styles.technical}>
+                            {highlight(item.hostname || 'Hostname не указан')}
+                          </Text>
+                          <Text
+                            size="sm"
+                            c="dimmed"
+                            className={styles.technical}
+                          >
+                            {highlight(
+                              item.ip_addresses.join(', ') || 'IP не указаны',
+                            )}
+                          </Text>
+                          <Text size="sm">
+                            {item.kind === 'vm'
+                              ? 'Виртуальная машина'
+                              : item.kind === 'bare-metal'
+                                ? 'Физический сервер'
+                                : 'Вид не указан'}
+                          </Text>
+                        </Table.Td>
+                      )}
+                      {'host_ids' in item && (
+                        <Table.Td>
+                          {highlight(dataResourceKindLabels[item.kind])}
+                        </Table.Td>
+                      )}
+                      {'management' in item && (
+                        <Table.Td>
+                          {item.management
+                            ? clusterManagementLabels[item.management]
+                            : 'Не указано'}
+                        </Table.Td>
+                      )}
                       <Table.Td>
                         <div className={styles.metaLine}>
                           <CloudIcon size={16} aria-hidden="true" />
@@ -437,9 +502,14 @@ export function EntityList({
                                   'Не указано'
                                 );
                               })()
-                            : 'Не указано'}
+                            : 'host_ids' in item &&
+                                item.host_ids.length +
+                                  item.kubernetes_cluster_ids.length >
+                                  0
+                              ? `Площадки: ${item.host_ids.length + item.kubernetes_cluster_ids.length}`
+                              : 'Не указано'}
                         </div>
-                        {item.cloud_scope && (
+                        {'cloud_scope' in item && item.cloud_scope && (
                           <Text
                             size="sm"
                             c="dimmed"
@@ -452,7 +522,7 @@ export function EntityList({
                         )}
                         <div className={styles.rowRelations}>
                           <ListRelations
-                            href={`/hosts/${item.slug}`}
+                            href={`${entityPaths[type]}/${item.slug}`}
                             count={summaries[item.id].relations}
                           />
                         </div>
@@ -463,7 +533,7 @@ export function EntityList({
                           criticality={item.criticality}
                           archived={!!item.archived_at}
                         />
-                        {item.stack.length > 0 && (
+                        {'stack' in item && item.stack.length > 0 && (
                           <div
                             className={styles.metaLine}
                             style={{ marginTop: 8 }}
@@ -503,6 +573,9 @@ export function EntityList({
                   Team: 'Команд пока нет',
                   Host: 'Серверов пока нет',
                   Repository: 'Репозиториев пока нет',
+                  DataResource: 'Ресурсов данных пока нет',
+                  KubernetesCluster: 'Kubernetes-кластеров пока нет',
+                  ExternalDependency: 'Внешних зависимостей пока нет',
                 }[type]
           }
           description={

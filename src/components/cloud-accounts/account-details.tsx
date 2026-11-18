@@ -12,7 +12,6 @@ import {
 } from '@mantine/core';
 import { ArrowUpRightIcon } from '@phosphor-icons/react/dist/ssr/ArrowUpRight';
 import { ClockCounterClockwiseIcon } from '@phosphor-icons/react/dist/ssr/ClockCounterClockwise';
-import { CloudIcon } from '@phosphor-icons/react/dist/ssr/Cloud';
 import { FileTextIcon } from '@phosphor-icons/react/dist/ssr/FileText';
 import { GraphIcon } from '@phosphor-icons/react/dist/ssr/Graph';
 import { InfoIcon } from '@phosphor-icons/react/dist/ssr/Info';
@@ -39,7 +38,11 @@ import { PageHeader } from '../ui/page-header';
 import ui from '../ui/ui.module.css';
 import styles from './accounts.module.css';
 import { AccountHistory } from './history';
-import { repositoryKindLabels } from './labels';
+import {
+  clusterManagementLabels,
+  dataResourceKindLabels,
+  repositoryKindLabels,
+} from './labels';
 
 const date = (value: string) =>
   new Intl.DateTimeFormat('ru-RU', {
@@ -57,6 +60,16 @@ export function AccountDetails({
   type?: ObjectType;
   relations?: Relations;
 }) {
+  const placements = relations?.outgoing.filter(
+    (row) =>
+      row.relation_type === 'hosted_in' || row.relation_type === 'runs_on',
+  );
+  const hostedObjects =
+    relations?.incoming.filter((row) => row.relation_type === 'hosted_in') ??
+    [];
+  const hostCount = hostedObjects.filter(
+    (row) => row.source_type === 'Host',
+  ).length;
   const searchParams = useSearchParams();
   const requestedTab = searchParams.get('tab');
   const activeTab =
@@ -181,6 +194,26 @@ export function AccountDetails({
                 )}
               </dd>
             </div>
+          </>
+        )}
+        {'host_ids' in account && (
+          <div>
+            <dt>Движок</dt>
+            <dd>{dataResourceKindLabels[account.kind]}</dd>
+          </div>
+        )}
+        {'management' in account && (
+          <div>
+            <dt>Управление кластером</dt>
+            <dd>
+              {account.management
+                ? clusterManagementLabels[account.management]
+                : 'Не указано'}
+            </dd>
+          </div>
+        )}
+        {'stack' in account && (
+          <>
             <div>
               <dt>Стек</dt>
               <dd>
@@ -234,37 +267,42 @@ export function AccountDetails({
             <div className={presentation.contextGrid}>
               <div>
                 <Text size="sm" c="dimmed" mb={4}>
-                  {type === 'Host' ? 'Облачный аккаунт' : 'Размещение серверов'}
+                  {type === 'CloudAccount'
+                    ? 'Размещение'
+                    : type === 'DataResource'
+                      ? 'Площадки'
+                      : 'Облачный аккаунт'}
                 </Text>
-                {type === 'Host' ? (
-                  (() => {
-                    const placement = relations.outgoing.find(
-                      (row) => row.relation_type === 'hosted_in',
-                    );
-                    return placement ? (
+                {type === 'CloudAccount' ? (
+                  <>
+                    <Text size="sm">Серверов в аккаунте: {hostCount}</Text>
+                    {hostedObjects.length > hostCount && (
+                      <Text size="sm">
+                        Других объектов в аккаунте:{' '}
+                        {hostedObjects.length - hostCount}
+                      </Text>
+                    )}
+                  </>
+                ) : placements?.length ? (
+                  <Stack gap={4}>
+                    {placements.map((placement) => (
                       <Anchor
+                        key={placement.target_id}
                         component={Link}
-                        href={`/infrastructure/${placement.target_slug}`}
+                        href={`${entityPaths[placement.target_type]}/${placement.target_slug}`}
                         className={presentation.contextLink}
                       >
-                        <CloudIcon size={18} aria-hidden="true" />
-                        {placement.target_name}
-                        {placement.target_archived_at ? ' (в архиве)' : ''}
+                        <ObjectIcon type={placement.target_type} size={18} />
+                        <span>
+                          {placement.target_name}
+                          {placement.target_archived_at ? ' (в архиве)' : ''}
+                        </span>
                       </Anchor>
-                    ) : (
-                      <Text size="sm">Не указан</Text>
-                    );
-                  })()
+                    ))}
+                  </Stack>
                 ) : (
                   <Text size="sm">
-                    Серверов в аккаунте:{' '}
-                    {
-                      relations.incoming.filter(
-                        (row) =>
-                          row.relation_type === 'hosted_in' &&
-                          row.source_type === 'Host',
-                      ).length
-                    }
+                    {type === 'DataResource' ? 'Не указаны' : 'Не указан'}
                   </Text>
                 )}
               </div>

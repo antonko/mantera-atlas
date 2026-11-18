@@ -92,10 +92,12 @@
   margin: 0.5rem 0;
 }
 @media (max-width: 48em) {
-  .fields,
   .list,
   .diff {
     grid-template-columns: 1fr;
+  }
+  .fields {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (pointer: coarse), (max-width: 36em) {

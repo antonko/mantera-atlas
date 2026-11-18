@@ -1,10 +1,33 @@
 import type { Pool } from 'pg';
 import { createEntity, getEntityBySlug } from '../domain/catalog';
-import { createCloudAccount } from '../domain/cloud-accounts';
+import type { ObjectType } from '../domain/catalog-schema';
 import { DomainError } from '../domain/errors';
 
 export async function seed(pool: Pool) {
   const context = { origin: 'import' as const, actor_label: 'seed' };
+  async function add<T extends { slug: string; name: string }>(
+    type: ObjectType,
+    input: T,
+  ) {
+    try {
+      await getEntityBySlug(pool, type, input.slug);
+      return;
+    } catch (error) {
+      if (!(error instanceof DomainError && error.body.code === 'NOT_FOUND'))
+        throw error;
+    }
+    try {
+      await createEntity(pool, type, input, context);
+    } catch (error) {
+      if (
+        !(
+          error instanceof DomainError &&
+          ['SLUG_CONFLICT', 'REPOSITORY_URL_CONFLICT'].includes(error.body.code)
+        )
+      )
+        throw error;
+    }
+  }
   for (const input of [
     {
       name: 'Платформа',
@@ -12,16 +35,8 @@ export async function seed(pool: Pool) {
       contact: 'platform@example.com',
     },
     { name: 'Команда SHOP', slug: 'shop-team', contact: 'shop@example.com' },
-  ]) {
-    try {
-      await createEntity(pool, 'Team', input, context);
-    } catch (error) {
-      if (
-        !(error instanceof DomainError && error.body.code === 'SLUG_CONFLICT')
-      )
-        throw error;
-    }
-  }
+  ])
+    await add('Team', input);
   const team = await getEntityBySlug(pool, 'Team', 'platform');
   const accounts = [
     {
@@ -55,23 +70,8 @@ export async function seed(pool: Pool) {
       provider: 'other',
     },
   ];
-  for (const account of accounts) {
-    try {
-      await createCloudAccount(
-        pool,
-        { ...account, owner_team_id: team.id },
-        {
-          origin: 'import',
-          actor_label: 'seed',
-        },
-      );
-    } catch (error) {
-      if (
-        !(error instanceof DomainError && error.body.code === 'SLUG_CONFLICT')
-      )
-        throw error;
-    }
-  }
+  for (const account of accounts)
+    await add('CloudAccount', { ...account, owner_team_id: team.id });
   const account = await getEntityBySlug(pool, 'CloudAccount', 'yc-platform');
   const hostAccounts = await Promise.all(
     accounts.map(({ slug }) => getEntityBySlug(pool, 'CloudAccount', slug)),
@@ -118,16 +118,8 @@ export async function seed(pool: Pool) {
         owner_team_id: index % 2 === 0 ? team.id : null,
       };
     }),
-  ]) {
-    try {
-      await createEntity(pool, 'Host', input, context);
-    } catch (error) {
-      if (
-        !(error instanceof DomainError && error.body.code === 'SLUG_CONFLICT')
-      )
-        throw error;
-    }
-  }
+  ])
+    await add('Host', input);
   for (const input of [
     {
       name: 'Исходный код платформы заказов',
@@ -145,20 +137,72 @@ export async function seed(pool: Pool) {
       kind: 'gitops',
       default_branch: 'main',
     },
-  ]) {
-    try {
-      await createEntity(pool, 'Repository', input, context);
-    } catch (error) {
-      if (
-        !(
-          error instanceof DomainError &&
-          ['SLUG_CONFLICT', 'REPOSITORY_URL_CONFLICT'].includes(error.body.code)
-        )
-      )
-        throw error;
-    }
-  }
-  console.log(
-    'Демо-команды, аккаунты, серверы и репозитории созданы; существующие записи пропущены',
+  ])
+    await add('Repository', input);
+  const shop = hostAccounts[0];
+  const host = await getEntityBySlug(pool, 'Host', 'analytics-01');
+  const secondHost = await getEntityBySlug(pool, 'Host', 'shop-api-01');
+  const cluster = {
+    name: 'SHOP Production Kubernetes',
+    slug: 'k8s-prod',
+    description: 'Рабочий кластер витрины и общих компонентов SHOP.',
+    management: 'managed',
+    cloud_account_id: shop.id,
+    cloud_scope: 'Продукт SHOP / production',
+    stack: [{ name: 'kubernetes', version: '1.31' }],
+  };
+  await add('KubernetesCluster', cluster);
+  const { id: clusterId } = await getEntityBySlug(
+    pool,
+    'KubernetesCluster',
+    cluster.slug,
   );
+  for (const input of [
+    {
+      name: 'SHOP PostgreSQL',
+      slug: 'shop-postgres',
+      kind: 'postgres',
+      description: 'Управляемый кластер данных заказов и отчётности.',
+      cloud_account_id: shop.id,
+      cloud_scope: 'Продукт SHOP / production',
+      criticality: 'high',
+      stack: [{ name: 'postgres', version: '16.4' }],
+      external_keys: [{ key: 'yc-shop:managed-postgres/shop-postgres-demo' }],
+    },
+    {
+      name: 'Общий Redis для витрины и обработки заказов',
+      slug: 'shared-redis',
+      kind: 'redis',
+      description: 'Общий ресурс для кэша и очередей платформы SHOP.',
+      owner_team_id: team.id,
+      host_ids: [host.id, secondHost.id],
+      kubernetes_cluster_ids: [clusterId],
+      stack: [{ name: 'redis', version: '7.4' }],
+    },
+    { name: 'Архив отчётов', slug: 'report-archive', kind: 's3' },
+  ])
+    await add('DataResource', input);
+  for (const input of [
+    {
+      name: 'Postbox',
+      slug: 'postbox',
+      description: 'Отправка транзакционных писем из аккаунта YC SHOP.',
+      cloud_account_id: shop.id,
+      owner_team_id: team.id,
+      links: [
+        {
+          title: 'Документация Postbox',
+          url: 'https://yandex.cloud/ru/docs/postbox/',
+        },
+      ],
+    },
+    {
+      name: 'OPERA API',
+      slug: 'opera-api',
+      description: 'Внешний интерфейс получения сведений о бронированиях.',
+      external_keys: [{ key: 'opera:booking-api' }],
+    },
+  ])
+    await add('ExternalDependency', input);
+  console.log('Демоданные каталога созданы; существующие записи пропущены');
 }

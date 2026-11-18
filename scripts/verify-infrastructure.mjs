@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -32,6 +32,9 @@ const schema = () =>
   );
 const dir = await mkdtemp(join(tmpdir(), 'atlas-backup-'));
 const dump = join(dir, 'test.dump');
+const journal = JSON.parse(
+  await readFile('src/server/db/migrations/meta/_journal.json', 'utf8'),
+);
 const primaryBefore = schema();
 let probeCreated = false;
 let restoreCreated = false;
@@ -43,7 +46,7 @@ try {
   });
   assert.equal(
     sql('atlas_test', 'SELECT count(*) FROM drizzle.__drizzle_migrations'),
-    '1',
+    String(journal.entries.length),
   );
   sql(
     'atlas_test',

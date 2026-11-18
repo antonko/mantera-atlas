@@ -36,7 +36,7 @@ function editable(type: ObjectType, entity: Entity) {
 beforeEach(async () => {
   await applyMigrations(pool);
   await pool.query(
-    'TRUNCATE repositories, hosts,cloud_accounts,teams,external_keys,audit_events RESTART IDENTITY',
+    'TRUNCATE data_resource_hosts, data_resource_clusters, data_resources, external_dependencies, kubernetes_clusters, repositories, hosts, cloud_accounts, teams, external_keys, audit_events RESTART IDENTITY',
   );
 });
 afterAll(() => pool.end());
@@ -482,7 +482,7 @@ test('concurrent writes have one winner and one audit event', async () => {
   expect((await getEntityHistory(pool, 'Host', host.id)).items).toHaveLength(2);
 });
 
-test('seed preserves manually edited hosts and teams on repeat', async () => {
+test('seed preserves manually edited catalog objects on repeat', async () => {
   await seed(pool);
   const team = (await listEntities(pool, 'Team')).items[0];
   const host = (await listEntities(pool, 'Host')).items[0];
@@ -500,11 +500,22 @@ test('seed preserves manually edited hosts and teams on repeat', async () => {
     { ...editable('Host', host), hostname: 'manual.example.com' },
     context,
   );
+  const resource = (await listEntities(pool, 'DataResource', { kind: 'redis' }))
+    .items[0];
+  const edited = await updateEntity(
+    pool,
+    'DataResource',
+    resource.id,
+    { ...editable('DataResource', resource), name: 'Manual cache name' },
+    context,
+  );
   const before = await listChanges(pool, { limit: 100 });
   await seed(pool);
   expect(await listChanges(pool, { limit: 100 })).toEqual(before);
   expect((await listEntities(pool, 'Host')).total).toBe(180);
   expect((await listEntities(pool, 'Team')).total).toBe(2);
+  expect((await listEntities(pool, 'ExternalDependency')).total).toBe(2);
+  expect(await getEntity(pool, 'DataResource', resource.id)).toEqual(edited);
 });
 
 test('catalog defaults to 50 rows and paginates seeded hosts without loss', async () => {
@@ -656,4 +667,309 @@ test('list summaries match detail relations, inheritance, archives and page boun
   expect(Object.keys(page)).toEqual([hosts[0].id]);
   expect(page[hosts[0].id].responsibility.owner?.archived_at).toBeTruthy();
   expect(await getListSummaries(pool, 'Host', [])).toEqual({});
+});
+
+test('DataResource keeps typed placements, reverse links and atomic audit through update and revert', async () => {
+  const [host, otherHost, cluster, team] = await Promise.all([
+    createEntity(pool, 'Host', { name: 'Node A' }, context),
+    createEntity(pool, 'Host', { name: 'Node B' }, context),
+    createEntity(pool, 'KubernetesCluster', { name: 'Production' }, context),
+    createEntity(pool, 'Team', { name: 'Platform' }, context),
+  ]);
+  const fields = {
+    name: 'Shared cache',
+    kind: 'redis',
+    host_ids: [host.id, otherHost.id],
+    kubernetes_cluster_ids: [cluster.id],
+  };
+  const resource = await createEntity(pool, 'DataResource', fields, context);
+  for (const [type, target] of [
+    ['Host', host],
+    ['Host', otherHost],
+    ['KubernetesCluster', cluster],
+  ] as const) {
+    expect((await getRelations(pool, type, target.id)).incoming).toEqual([
+      expect.objectContaining({
+        relation_type: 'runs_on',
+        source_id: resource.id,
+        source_type: 'DataResource',
+      }),
+    ]);
+  }
+  const changed = await updateEntity(
+    pool,
+    'DataResource',
+    resource.id,
+    {
+      ...fields,
+      host_ids: [host.id],
+      kubernetes_cluster_ids: [],
+      expected_revision: 1,
+    },
+    context,
+  );
+  expect(changed).toMatchObject({ revision: 2, host_ids: [host.id] });
+  expect((await getRelations(pool, 'Host', otherHost.id)).incoming).toEqual([]);
+  expect(
+    (await getEntityHistory(pool, 'KubernetesCluster', cluster.id)).items[0],
+  ).toMatchObject({
+    object_id: resource.id,
+    changed_fields: expect.arrayContaining([
+      'host_ids',
+      'kubernetes_cluster_ids',
+    ]),
+  });
+  await expect(
+    updateEntity(
+      pool,
+      'DataResource',
+      resource.id,
+      {
+        ...fields,
+        host_ids: [team.id],
+        expected_revision: 2,
+      },
+      context,
+    ),
+  ).rejects.toMatchObject({ body: { code: 'INVALID_RELATION' } });
+  expect(await getEntity(pool, 'DataResource', resource.id)).toEqual(changed);
+  expect(
+    (await getEntityHistory(pool, 'DataResource', resource.id)).items,
+  ).toHaveLength(2);
+
+  const restored = await operateEntity(
+    pool,
+    'DataResource',
+    resource.id,
+    'revert',
+    { expected_revision: 2, target_revision: 1 },
+    context,
+  );
+  expect(restored).toMatchObject({
+    revision: 3,
+    host_ids: [...fields.host_ids].sort(),
+    kubernetes_cluster_ids: [cluster.id],
+  });
+  expect(
+    (await getRelations(pool, 'DataResource', resource.id)).outgoing,
+  ).toHaveLength(3);
+  await operateEntity(
+    pool,
+    'KubernetesCluster',
+    cluster.id,
+    'archive',
+    { expected_revision: 1 },
+    context,
+  );
+  expect(
+    await updateEntity(
+      pool,
+      'DataResource',
+      resource.id,
+      {
+        ...fields,
+        name: 'Renamed cache',
+        expected_revision: 3,
+      },
+      context,
+    ),
+  ).toMatchObject({ kubernetes_cluster_ids: [cluster.id], revision: 4 });
+  expect(
+    (await getRelations(pool, 'DataResource', resource.id)).outgoing,
+  ).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        target_id: cluster.id,
+        target_archived_at: expect.any(String),
+      }),
+    ]),
+  );
+  await updateEntity(
+    pool,
+    'DataResource',
+    resource.id,
+    {
+      ...fields,
+      kubernetes_cluster_ids: [],
+      expected_revision: 4,
+    },
+    context,
+  );
+  await expect(
+    operateEntity(
+      pool,
+      'DataResource',
+      resource.id,
+      'revert',
+      { expected_revision: 5, target_revision: 4 },
+      context,
+    ),
+  ).rejects.toMatchObject({
+    body: { code: 'INVALID_RELATION' },
+  });
+  expect(await getEntity(pool, 'DataResource', resource.id)).toMatchObject({
+    revision: 5,
+    kubernetes_cluster_ids: [],
+  });
+});
+
+test('managed DataResource and cluster inherit owners, external dependencies keep only explicit responsibility', async () => {
+  const team = await createEntity(pool, 'Team', { name: 'Platform' }, context);
+  const owner = await createEntity(pool, 'Team', { name: 'Support' }, context);
+  const account = await createEntity(
+    pool,
+    'CloudAccount',
+    {
+      name: 'Cloud',
+      provider: 'other',
+      owner_team_id: team.id,
+    },
+    context,
+  );
+  const fields = {
+    name: 'Orders',
+    kind: 'postgres',
+    cloud_account_id: account.id,
+    stack: [{ name: 'postgres', version: '16.4' }],
+    cloud_scope: 'Orders production',
+  };
+  const resource = await createEntity(pool, 'DataResource', fields, context);
+  const external = await createEntity(
+    pool,
+    'ExternalDependency',
+    {
+      name: 'Postbox',
+      cloud_account_id: account.id,
+    },
+    context,
+  );
+  const cluster = await createEntity(
+    pool,
+    'KubernetesCluster',
+    {
+      name: 'Production',
+      management: 'managed',
+      cloud_account_id: account.id,
+    },
+    context,
+  );
+  const responsibility = {
+    owner: expect.objectContaining({ id: team.id }),
+    inherited_from: expect.objectContaining({ id: account.id }),
+  };
+  for (const [type, entity] of [
+    ['DataResource', resource],
+    ['KubernetesCluster', cluster],
+  ] as const) {
+    expect((await getRelations(pool, type, entity.id)).responsibility).toEqual(
+      responsibility,
+    );
+    expect(
+      (await getListSummaries(pool, type, [entity]))[entity.id].responsibility,
+    ).toEqual(responsibility);
+  }
+  expect(
+    (await getRelations(pool, 'ExternalDependency', external.id))
+      .responsibility,
+  ).toEqual({
+    owner: null,
+    inherited_from: null,
+  });
+  expect(
+    (await getListSummaries(pool, 'ExternalDependency', [external]))[
+      external.id
+    ].responsibility,
+  ).toEqual({
+    owner: null,
+    inherited_from: null,
+  });
+  expect(
+    (await getRelations(pool, 'CloudAccount', account.id)).incoming
+      .map((row) => row.source_type)
+      .sort(),
+  ).toEqual(['DataResource', 'ExternalDependency', 'KubernetesCluster']);
+  expect(
+    await listEntities(pool, 'DataResource', {
+      q: 'postgres 16.4',
+      kind: 'postgres',
+      cloud_account_id: account.id,
+    }),
+  ).toMatchObject({
+    total: 1,
+    items: [expect.objectContaining({ id: resource.id })],
+  });
+  await updateEntity(
+    pool,
+    'DataResource',
+    resource.id,
+    {
+      ...fields,
+      owner_team_id: owner.id,
+      expected_revision: 1,
+    },
+    context,
+  );
+  expect(
+    (await getRelations(pool, 'DataResource', resource.id)).responsibility,
+  ).toEqual({
+    owner: expect.objectContaining({ id: owner.id }),
+    inherited_from: null,
+  });
+  const host = await createEntity(pool, 'Host', { name: 'Node' }, context);
+  for (const badInput of [
+    { name: 'Without kind' },
+    { name: 'Unknown kind', kind: 'sqlite' },
+    {
+      name: 'Duplicates',
+      kind: 'redis',
+      host_ids: [host.id, host.id.toUpperCase()],
+    },
+    {
+      name: 'Mixed',
+      kind: 'redis',
+      host_ids: [host.id],
+      cloud_account_id: account.id,
+    },
+  ]) {
+    await expect(
+      createEntity(pool, 'DataResource', badInput, context),
+    ).rejects.toMatchObject({ name: 'ZodError' });
+  }
+});
+
+test('DataResource rolls back placements together with failed external key claim', async () => {
+  const host = await createEntity(pool, 'Host', { name: 'Node' }, context);
+  const externalKeys = [{ key: 'provider:42' }];
+  await createEntity(
+    pool,
+    'ExternalDependency',
+    { name: 'OPERA', external_keys: externalKeys },
+    context,
+  );
+  const resource = await createEntity(
+    pool,
+    'DataResource',
+    { name: 'S3 archive', kind: 's3' },
+    context,
+  );
+  await expect(
+    updateEntity(
+      pool,
+      'DataResource',
+      resource.id,
+      {
+        name: 'Changed',
+        kind: 's3',
+        host_ids: [host.id],
+        external_keys: externalKeys,
+        expected_revision: 1,
+      },
+      context,
+    ),
+  ).rejects.toMatchObject({ body: { code: 'EXTERNAL_KEY_CONFLICT' } });
+  expect(await getEntity(pool, 'DataResource', resource.id)).toEqual(resource);
+  expect((await getRelations(pool, 'Host', host.id)).incoming).toEqual([]);
+  expect(
+    (await getEntityHistory(pool, 'DataResource', resource.id)).items,
+  ).toHaveLength(1);
 });

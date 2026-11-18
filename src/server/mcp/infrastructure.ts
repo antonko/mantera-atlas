@@ -175,6 +175,9 @@ export function createInfrastructureServer(
     ['Team', 'team', 'teams'],
     ['Host', 'host', 'hosts'],
     ['Repository', 'repository', 'repositories'],
+    ['KubernetesCluster', 'kubernetes_cluster', 'kubernetes_clusters'],
+    ['DataResource', 'data_resource', 'data_resources'],
+    ['ExternalDependency', 'external_dependency', 'external_dependencies'],
   ] as const) {
     server.registerTool(
       `list_${plural}`,
@@ -195,7 +198,7 @@ export function createInfrastructureServer(
     server.registerTool(
       `create_${singular}`,
       {
-        description: `Создать ${type}. Дубликат slug, внешнего ключа или URL репозитория возвращает конфликт.`,
+        description: `Создать ${type}. Повтор slug или внешнего ключа возвращает конфликт.`,
         inputSchema: createSchemas[type],
       },
       async (input: unknown) =>
@@ -205,7 +208,7 @@ export function createInfrastructureServer(
       `update_${singular}`,
       {
         description: `Заменить поля ${type} с expected_revision; связи редактируются на источнике.`,
-        inputSchema: updateSchemas[type].extend(idField),
+        inputSchema: updateSchemas[type].safeExtend(idField),
       },
       async ({ id, ...input }: { id: string; expected_revision: number }) =>
         run(() => updateEntity(pool, type, id, input, writeContext())),
