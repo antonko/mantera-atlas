@@ -7,7 +7,6 @@ import {
   Button,
   Group,
   Modal,
-  MultiSelect,
   Select,
   Stack,
   TagsInput,
@@ -38,6 +37,8 @@ import {
   hostFieldsSchema,
   kubernetesClusterFieldsSchema,
   type ObjectType,
+  placementFields,
+  placementTargets,
   repositoryFieldsSchema,
   teamFieldsSchema,
 } from '@/server/domain/catalog-schema';
@@ -65,9 +66,8 @@ const editorSchema = accountFieldsSchema
   .extend(repositoryFieldsSchema.pick({ default_branch: true }).shape)
   .extend({
     management: kubernetesClusterFieldsSchema.shape.management,
-    host_ids: dataResourceFieldsSchema.shape.host_ids,
-    kubernetes_cluster_ids:
-      dataResourceFieldsSchema.shape.kubernetes_cluster_ids,
+    host_id: dataResourceFieldsSchema.shape.host_id,
+    kubernetes_cluster_id: dataResourceFieldsSchema.shape.kubernetes_cluster_id,
   })
   .extend({
     url: safeUrlSchema.optional(),
@@ -633,55 +633,65 @@ export function AccountEditor({
                       {...form.getInputProps('owner_team_id')}
                     />
                   )}
-                  {'cloud_account_id' in schemaFields && (
+                  {type === 'DataResource' ? (
                     <Select
-                      label="Облачный аккаунт"
-                      description={
-                        type === 'ExternalDependency'
-                          ? 'Укажите, если внешний сервис принадлежит этому аккаунту.'
-                          : type === 'DataResource'
-                            ? 'Для управляемого ресурса укажите аккаунт. Для самостоятельного выберите площадки запуска.'
-                            : undefined
-                      }
-                      placeholder="Не указан"
+                      label="Место размещения"
+                      placeholder="Выберите аккаунт, сервер или кластер"
                       searchable
                       clearable
-                      clearButtonProps={{
-                        'aria-label': 'Очистить облачный аккаунт',
+                      clearButtonProps={{ 'aria-label': 'Очистить размещение' }}
+                      nothingFoundMessage="Площадки не найдены"
+                      data={placementFields.map((field) => ({
+                        group: {
+                          cloud_account_id: 'Облачные аккаунты',
+                          host_id: 'Серверы',
+                          kubernetes_cluster_id: 'Kubernetes-кластеры',
+                        }[field],
+                        items: relationChoices(placementTargets[field], [
+                          form.values[field],
+                        ]),
+                      }))}
+                      value={
+                        form.values.cloud_account_id ??
+                        form.values.host_id ??
+                        form.values.kubernetes_cluster_id
+                      }
+                      error={
+                        form.errors.cloud_account_id ??
+                        form.errors.host_id ??
+                        form.errors.kubernetes_cluster_id
+                      }
+                      onChange={(id) => {
+                        const target = choices.find(
+                          (choice) => choice.id === id,
+                        )?.object_type;
+                        form.setValues({
+                          cloud_account_id:
+                            target === 'CloudAccount' ? id : null,
+                          host_id: target === 'Host' ? id : null,
+                          kubernetes_cluster_id:
+                            target === 'KubernetesCluster' ? id : null,
+                        });
                       }}
-                      data={relationChoices('CloudAccount', [
-                        form.values.cloud_account_id,
-                      ])}
-                      {...form.getInputProps('cloud_account_id')}
                     />
+                  ) : (
+                    'cloud_account_id' in schemaFields && (
+                      <Select
+                        label="Облачный аккаунт"
+                        placeholder="Не указан"
+                        searchable
+                        clearable
+                        clearButtonProps={{
+                          'aria-label': 'Очистить облачный аккаунт',
+                        }}
+                        data={relationChoices('CloudAccount', [
+                          form.values.cloud_account_id,
+                        ])}
+                        {...form.getInputProps('cloud_account_id')}
+                      />
+                    )
                   )}
                 </div>
-                {type === 'DataResource' && (
-                  <Stack gap="sm">
-                    <Title order={3}>Площадки запуска</Title>
-                    <div className={styles.fields}>
-                      <MultiSelect
-                        label="Серверы запуска"
-                        placeholder="Выберите серверы"
-                        searchable
-                        nothingFoundMessage="Серверы не найдены"
-                        data={relationChoices('Host', form.values.host_ids)}
-                        {...form.getInputProps('host_ids')}
-                      />
-                      <MultiSelect
-                        label="Kubernetes-кластеры запуска"
-                        placeholder="Выберите кластеры"
-                        searchable
-                        nothingFoundMessage="Кластеры не найдены"
-                        data={relationChoices(
-                          'KubernetesCluster',
-                          form.values.kubernetes_cluster_ids,
-                        )}
-                        {...form.getInputProps('kubernetes_cluster_ids')}
-                      />
-                    </div>
-                  </Stack>
-                )}
                 {'stack' in schemaFields && (
                   <Stack gap="sm">
                     <Group justify="space-between">

@@ -36,6 +36,7 @@ const common = accountFieldsSchema.omit({
   billing_entity: true,
   owner_team_id: true,
 });
+const referenceId = uuidSchema.toLowerCase().nullable().default(null);
 export const stackSchema = z
   .array(
     z.strictObject({
@@ -67,10 +68,10 @@ export const teamFieldsSchema = common
     contact: z.string().trim().max(500).nullable().default(null),
   });
 export const externalDependencyFieldsSchema = common.extend({
-  cloud_account_id: uuidSchema.toLowerCase().nullable().default(null),
-  owner_team_id: uuidSchema.toLowerCase().nullable().default(null),
+  owner_team_id: referenceId,
 });
 const infrastructureFieldsSchema = externalDependencyFieldsSchema.extend({
+  cloud_account_id: referenceId,
   stack: stackSchema.default([]),
   cloud_scope: z.string().trim().max(2000).nullable().default(null),
 });
@@ -82,30 +83,28 @@ export const hostFieldsSchema = infrastructureFieldsSchema.extend({
 export const kubernetesClusterFieldsSchema = infrastructureFieldsSchema.extend({
   management: z.enum(clusterManagementKinds).nullable().default(null),
 });
-const placementIds = uuidSchema
-  .toLowerCase()
-  .array()
-  .refine(
-    (ids) => new Set(ids).size === ids.length,
-    'Площадки не должны повторяться',
-  )
-  .default([]);
+export const placementTargets = {
+  cloud_account_id: 'CloudAccount',
+  host_id: 'Host',
+  kubernetes_cluster_id: 'KubernetesCluster',
+} as const;
+export const placementFields = Object.keys(
+  placementTargets,
+) as (keyof typeof placementTargets)[];
 const dataResourceFields = infrastructureFieldsSchema.extend({
   kind: z.enum(dataResourceKinds, 'Выберите движок'),
-  host_ids: placementIds,
-  kubernetes_cluster_ids: placementIds,
+  host_id: referenceId,
+  kubernetes_cluster_id: referenceId,
 });
-const validPlacement = ({
-  cloud_account_id,
-  host_ids,
-  kubernetes_cluster_ids,
-}: Pick<
-  z.output<typeof dataResourceFields>,
-  'cloud_account_id' | 'host_ids' | 'kubernetes_cluster_ids'
->) => !cloud_account_id || (!host_ids.length && !kubernetes_cluster_ids.length);
+const validPlacement = (
+  fields: Pick<
+    z.output<typeof dataResourceFields>,
+    (typeof placementFields)[number]
+  >,
+) => placementFields.filter((field) => fields[field] !== null).length <= 1;
 const placementIssue = {
   path: ['cloud_account_id'],
-  message: 'Укажите облачный аккаунт или площадки запуска',
+  message: 'Выберите только одно место размещения',
 };
 export const dataResourceFieldsSchema = dataResourceFields.refine(
   validPlacement,
@@ -160,6 +159,16 @@ export const kubernetesClusterSchema = kubernetesClusterFieldsSchema.extend(
 export const dataResourceSchema = dataResourceFieldsSchema.safeExtend(
   metadata.shape,
 );
+export const legacyDataResourceSchema = dataResourceFields
+  .omit({ host_id: true, kubernetes_cluster_id: true })
+  .extend({
+    host_ids: uuidSchema.array(),
+    kubernetes_cluster_ids: uuidSchema.array(),
+    ...metadata.shape,
+  });
+export const legacyExternalDependencySchema = externalDependencySchema.extend({
+  cloud_account_id: referenceId.removeDefault(),
+});
 export const entitySchema = z.union([
   accountSchema,
   teamSchema,
@@ -206,10 +215,16 @@ export const updateHostSchema = createHostSchema.extend({
   external_keys: updateAccountSchema.shape.external_keys,
   expected_revision: revisionSchema,
 });
+const auditSnapshotSchema = z.union([
+  entitySchema,
+  legacyDataResourceSchema,
+  legacyExternalDependencySchema,
+]);
+export type AuditSnapshot = z.infer<typeof auditSnapshotSchema>;
 export const catalogEventSchema = eventSchema.extend({
   object_type: objectTypeSchema,
-  before: entitySchema.nullable(),
-  after: entitySchema,
+  before: auditSnapshotSchema.nullable(),
+  after: auditSnapshotSchema,
 });
 export type CatalogEvent = z.infer<typeof catalogEventSchema>;
 const filters = listQuerySchema.extend({
@@ -240,7 +255,9 @@ export const entityQuerySchemas = {
   DataResource: infrastructureQuerySchema.extend({
     kind: z.enum(dataResourceKinds).optional(),
   }),
-  ExternalDependency: infrastructureQuerySchema,
+  ExternalDependency: infrastructureQuerySchema.omit({
+    cloud_account_id: true,
+  }),
 };
 export const entityFieldsSchemas = {
   CloudAccount: accountFieldsSchema,

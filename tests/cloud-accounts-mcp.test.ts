@@ -13,7 +13,7 @@ beforeEach(async () => {
   process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
   await applyMigrations(pool);
   await pool.query(
-    'TRUNCATE data_resource_hosts, data_resource_clusters, data_resources, external_dependencies, kubernetes_clusters, repositories, hosts, cloud_accounts, teams, external_keys, audit_events RESTART IDENTITY',
+    'TRUNCATE data_resources, external_dependencies, kubernetes_clusters, repositories, hosts, cloud_accounts, teams, external_keys, audit_events RESTART IDENTITY',
   );
 });
 afterAll(async () => {

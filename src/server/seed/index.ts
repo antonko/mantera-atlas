@@ -141,7 +141,6 @@ export async function seed(pool: Pool) {
     await add('Repository', input);
   const shop = hostAccounts[0];
   const host = await getEntityBySlug(pool, 'Host', 'analytics-01');
-  const secondHost = await getEntityBySlug(pool, 'Host', 'shop-api-01');
   const cluster = {
     name: 'SHOP Production Kubernetes',
     slug: 'k8s-prod',
@@ -175,9 +174,15 @@ export async function seed(pool: Pool) {
       kind: 'redis',
       description: 'Общий ресурс для кэша и очередей платформы SHOP.',
       owner_team_id: team.id,
-      host_ids: [host.id, secondHost.id],
-      kubernetes_cluster_ids: [clusterId],
+      host_id: host.id,
       stack: [{ name: 'redis', version: '7.4' }],
+    },
+    {
+      name: 'Очередь событий SHOP',
+      slug: 'shop-event-queue',
+      kind: 'rabbitmq',
+      description: 'Очередь для передачи событий об изменениях заказов.',
+      kubernetes_cluster_id: clusterId,
     },
     { name: 'Архив отчётов', slug: 'report-archive', kind: 's3' },
   ])
@@ -186,8 +191,7 @@ export async function seed(pool: Pool) {
     {
       name: 'Postbox',
       slug: 'postbox',
-      description: 'Отправка транзакционных писем из аккаунта YC SHOP.',
-      cloud_account_id: shop.id,
+      description: 'Внешний сервис отправки транзакционных писем.',
       owner_team_id: team.id,
       links: [
         {

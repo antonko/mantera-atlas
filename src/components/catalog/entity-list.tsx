@@ -15,7 +15,6 @@ import {
 import { useDebouncedCallback } from '@mantine/hooks';
 import { CaretDownIcon } from '@phosphor-icons/react/dist/ssr/CaretDown';
 import { CaretUpIcon } from '@phosphor-icons/react/dist/ssr/CaretUp';
-import { CloudIcon } from '@phosphor-icons/react/dist/ssr/Cloud';
 import { StackIcon } from '@phosphor-icons/react/dist/ssr/Stack';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -37,6 +36,7 @@ import {
 } from '@/server/domain/catalog-schema';
 import styles from './catalog.module.css';
 import { ListRelations, ListStatus } from './list-context';
+import { ObjectIcon } from './object-icon';
 export function EntityList({
   type,
   data,
@@ -170,6 +170,27 @@ export function EntityList({
       labels: clusterManagementLabels,
     },
   }[type];
+  const placements = new Map(choices.map((choice) => [choice.id, choice]));
+  const renderPlacement = (item: Entity) => {
+    const id =
+      'host_id' in item
+        ? (item.host_id ?? item.kubernetes_cluster_id ?? item.cloud_account_id)
+        : 'cloud_account_id' in item
+          ? item.cloud_account_id
+          : null;
+    const placement = id ? placements.get(id) : undefined;
+    return placement ? (
+      <div className={styles.metaLine}>
+        <ObjectIcon type={placement.object_type} size={16} />
+        <Link href={`${entityPaths[placement.object_type]}/${placement.slug}`}>
+          {placement.name}
+          {placement.archived_at ? ' (в архиве)' : ''}
+        </Link>
+      </div>
+    ) : (
+      <Text size="sm">Не указано</Text>
+    );
+  };
   return (
     <Stack gap="lg" aria-busy={pending}>
       {type !== 'Team' && (
@@ -181,7 +202,9 @@ export function EntityList({
             apply(filters);
           }}
         >
-          <div className={styles.primaryFilters}>
+          <div
+            className={`${styles.primaryFilters} ${type === 'ExternalDependency' ? styles.searchOnly : ''}`}
+          >
             <TextInput
               ref={searchRef}
               label="Поиск"
@@ -220,9 +243,9 @@ export function EntityList({
                 value={filters[mainFilter.field] || null}
                 onChange={(value) => change(mainFilter.field, value)}
               />
-            ) : (
+            ) : type === 'Host' ? (
               accountFilter
-            )}
+            ) : null}
             <Group className={styles.filterActions} gap="xs">
               <Button
                 variant="subtle"
@@ -375,7 +398,9 @@ export function EntityList({
                     {type === 'KubernetesCluster' && (
                       <Table.Th>Управление</Table.Th>
                     )}
-                    <Table.Th>Размещение</Table.Th>
+                    <Table.Th>
+                      {type === 'ExternalDependency' ? 'Связи' : 'Размещение'}
+                    </Table.Th>
                     <Table.Th>Состояние</Table.Th>
                   </>
                 )}
@@ -445,7 +470,7 @@ export function EntityList({
                         />
                       </Table.Td>
                     </>
-                  ) : 'cloud_account_id' in item ? (
+                  ) : 'owner_team_id' in item ? (
                     <>
                       {'hostname' in item && (
                         <Table.Td>
@@ -470,7 +495,7 @@ export function EntityList({
                           </Text>
                         </Table.Td>
                       )}
-                      {'host_ids' in item && (
+                      {'host_id' in item && (
                         <Table.Td>
                           {highlight(dataResourceKindLabels[item.kind])}
                         </Table.Td>
@@ -483,32 +508,7 @@ export function EntityList({
                         </Table.Td>
                       )}
                       <Table.Td>
-                        <div className={styles.metaLine}>
-                          <CloudIcon size={16} aria-hidden="true" />
-                          {item.cloud_account_id
-                            ? (() => {
-                                const account = choices.find(
-                                  (choice) =>
-                                    choice.id === item.cloud_account_id,
-                                );
-                                return account ? (
-                                  <Link
-                                    href={`/infrastructure/${account.slug}`}
-                                  >
-                                    {account.name}
-                                    {account.archived_at ? ' (в архиве)' : ''}
-                                  </Link>
-                                ) : (
-                                  'Не указано'
-                                );
-                              })()
-                            : 'host_ids' in item &&
-                                item.host_ids.length +
-                                  item.kubernetes_cluster_ids.length >
-                                  0
-                              ? `Площадки: ${item.host_ids.length + item.kubernetes_cluster_ids.length}`
-                              : 'Не указано'}
-                        </div>
+                        {'cloud_account_id' in item && renderPlacement(item)}
                         {'cloud_scope' in item && item.cloud_scope && (
                           <Text
                             size="sm"
@@ -520,7 +520,13 @@ export function EntityList({
                             {item.cloud_scope}
                           </Text>
                         )}
-                        <div className={styles.rowRelations}>
+                        <div
+                          className={
+                            'cloud_account_id' in item
+                              ? styles.rowRelations
+                              : undefined
+                          }
+                        >
                           <ListRelations
                             href={`${entityPaths[type]}/${item.slug}`}
                             count={summaries[item.id].relations}

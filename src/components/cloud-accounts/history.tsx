@@ -33,6 +33,8 @@ export const fieldLabels: Record<string, string> = {
   management: 'Управление кластером',
   host_ids: 'Серверы запуска',
   kubernetes_cluster_ids: 'Kubernetes-кластеры запуска',
+  host_id: 'Сервер',
+  kubernetes_cluster_id: 'Kubernetes-кластер',
   cloud_scope: 'Папка / проект / сеть',
   cloud_account_id: 'Облачный аккаунт',
   owner_team_id: 'Команда-владелец',

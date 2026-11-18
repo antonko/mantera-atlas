@@ -60,7 +60,7 @@ export function AccountDetails({
   type?: ObjectType;
   relations?: Relations;
 }) {
-  const placements = relations?.outgoing.filter(
+  const placement = relations?.outgoing.find(
     (row) =>
       row.relation_type === 'hosted_in' || row.relation_type === 'runs_on',
   );
@@ -196,7 +196,7 @@ export function AccountDetails({
             </div>
           </>
         )}
-        {'host_ids' in account && (
+        {'host_id' in account && (
           <div>
             <dt>Движок</dt>
             <dd>{dataResourceKindLabels[account.kind]}</dd>
@@ -263,6 +263,8 @@ export function AccountDetails({
             <Text size="sm" c="dimmed">
               Явные связи с объектами: {relationCount}.
             </Text>
+          ) : type === 'ExternalDependency' ? (
+            <ListResponsibility value={relations.responsibility} />
           ) : (
             <div className={presentation.contextGrid}>
               <div>
@@ -270,7 +272,7 @@ export function AccountDetails({
                   {type === 'CloudAccount'
                     ? 'Размещение'
                     : type === 'DataResource'
-                      ? 'Площадки'
+                      ? 'Место размещения'
                       : 'Облачный аккаунт'}
                 </Text>
                 {type === 'CloudAccount' ? (
@@ -283,26 +285,21 @@ export function AccountDetails({
                       </Text>
                     )}
                   </>
-                ) : placements?.length ? (
-                  <Stack gap={4}>
-                    {placements.map((placement) => (
-                      <Anchor
-                        key={placement.target_id}
-                        component={Link}
-                        href={`${entityPaths[placement.target_type]}/${placement.target_slug}`}
-                        className={presentation.contextLink}
-                      >
-                        <ObjectIcon type={placement.target_type} size={18} />
-                        <span>
-                          {placement.target_name}
-                          {placement.target_archived_at ? ' (в архиве)' : ''}
-                        </span>
-                      </Anchor>
-                    ))}
-                  </Stack>
+                ) : placement ? (
+                  <Anchor
+                    component={Link}
+                    href={`${entityPaths[placement.target_type]}/${placement.target_slug}`}
+                    className={presentation.contextLink}
+                  >
+                    <ObjectIcon type={placement.target_type} size={18} />
+                    <span>
+                      {placement.target_name}
+                      {placement.target_archived_at ? ' (в архиве)' : ''}
+                    </span>
+                  </Anchor>
                 ) : (
                   <Text size="sm">
-                    {type === 'DataResource' ? 'Не указаны' : 'Не указан'}
+                    {type === 'DataResource' ? 'Не указано' : 'Не указан'}
                   </Text>
                 )}
               </div>

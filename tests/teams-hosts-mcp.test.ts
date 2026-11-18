@@ -19,7 +19,7 @@ beforeEach(async () => {
   process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
   await applyMigrations(pool);
   await pool.query(
-    'TRUNCATE data_resource_hosts, data_resource_clusters, data_resources, external_dependencies, kubernetes_clusters, repositories, hosts, cloud_accounts, teams, external_keys, audit_events RESTART IDENTITY',
+    'TRUNCATE data_resources, external_dependencies, kubernetes_clusters, repositories, hosts, cloud_accounts, teams, external_keys, audit_events RESTART IDENTITY',
   );
 });
 afterAll(async () => {
@@ -330,7 +330,15 @@ test('MCP tool discovery publishes usable schemas for both models and relations'
   expect(
     tools.find((tool) => tool.name === 'update_data_resource')?.inputSchema
       .properties,
-  ).toHaveProperty('kubernetes_cluster_ids');
+  ).toHaveProperty('kubernetes_cluster_id');
+  for (const name of [
+    'create_external_dependency',
+    'update_external_dependency',
+    'list_external_dependencies',
+  ])
+    expect(
+      tools.find((tool) => tool.name === name)?.inputSchema.properties,
+    ).not.toHaveProperty('cloud_account_id');
   expect(
     tools.find((tool) => tool.name === 'create_team')?.inputSchema.properties,
   ).not.toHaveProperty('lifecycle');
@@ -541,7 +549,7 @@ test('MCP DataResource and ExternalDependency share web validation, revision and
   const fields = {
     name: 'Managed cache',
     kind: 'redis',
-    kubernetes_cluster_ids: [cluster.id],
+    kubernetes_cluster_id: cluster.id,
     external_keys: [{ key: 'cache:42' }],
   };
   const data = await call('create_data_resource', fields, 'catalog-agent');
@@ -592,7 +600,23 @@ test('MCP DataResource and ExternalDependency share web validation, revision and
   ).toMatchObject({
     error: { code: 'EXTERNAL_KEY_CONFLICT', existing: { id } },
   });
-  const invalid = { ...fields, host_ids: [cluster.id], expected_revision: 1 };
+  expect(ext.data).not.toHaveProperty('cloud_account_id');
+  for (const [tool, input] of [
+    [
+      'create_external_dependency',
+      { name: 'With account', cloud_account_id: cluster.id },
+    ],
+    ['list_external_dependencies', { cloud_account_id: cluster.id }],
+    ['create_data_resource', { ...fields, host_id: cluster.id }],
+    ['create_data_resource', { ...fields, host_ids: [cluster.id] }],
+  ] as const)
+    expect((await call(tool, input)).ok).toBe(false);
+  const invalid = {
+    ...fields,
+    kubernetes_cluster_id: null,
+    host_id: cluster.id,
+    expected_revision: 1,
+  };
   expect(
     (await call('update_data_resource', { ...invalid, id })).data,
   ).toMatchObject({

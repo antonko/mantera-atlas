@@ -9,16 +9,15 @@ import {
   jsonb,
   pgTable,
   pgView,
-  primaryKey,
   text,
   timestamp,
   unique,
   uuid,
 } from 'drizzle-orm/pg-core';
 import {
+  type AuditSnapshot,
   clusterManagementKinds,
   dataResourceKinds,
-  type Entity,
   type Host,
   hostKinds,
   repositoryKinds,
@@ -88,51 +87,33 @@ export const kubernetesClusters = pgTable('kubernetes_clusters', {
   stack: jsonb().$type<Host['stack']>().notNull().default([]),
   cloud_scope: text(),
 });
-export const dataResources = pgTable('data_resources', {
-  ...objectColumns(),
-  ...teamReferences(),
-  ...accountReferences(),
-  kind: text({ enum: dataResourceKinds }).notNull(),
-  stack: jsonb().$type<Host['stack']>().notNull().default([]),
-  cloud_scope: text(),
-});
+export const dataResources = pgTable(
+  'data_resources',
+  {
+    ...objectColumns(),
+    ...teamReferences(),
+    ...accountReferences(),
+    host_id: uuid().references(() => hosts.id, { onDelete: 'restrict' }),
+    kubernetes_cluster_id: uuid().references(() => kubernetesClusters.id, {
+      onDelete: 'restrict',
+    }),
+    kind: text({ enum: dataResourceKinds }).notNull(),
+    stack: jsonb().$type<Host['stack']>().notNull().default([]),
+    cloud_scope: text(),
+  },
+  (table) => [
+    check(
+      'data_resource_single_placement',
+      sql`num_nonnulls(${table.cloud_account_id}, ${table.host_id}, ${table.kubernetes_cluster_id}) <= 1`,
+    ),
+    index('data_resources_host_idx').on(table.host_id),
+    index('data_resources_cluster_idx').on(table.kubernetes_cluster_id),
+  ],
+);
 export const externalDependencies = pgTable('external_dependencies', {
   ...objectColumns(),
   ...teamReferences(),
-  ...accountReferences(),
 });
-const dataResourceReference = () =>
-  uuid()
-    .notNull()
-    .references(() => dataResources.id, { onDelete: 'restrict' });
-export const dataResourceHosts = pgTable(
-  'data_resource_hosts',
-  {
-    data_resource_id: dataResourceReference(),
-    host_id: uuid()
-      .notNull()
-      .references(() => hosts.id, { onDelete: 'restrict' }),
-  },
-  (table) => [
-    primaryKey({ columns: [table.data_resource_id, table.host_id] }),
-    index('data_resource_hosts_host_idx').on(table.host_id),
-  ],
-);
-export const dataResourceClusters = pgTable(
-  'data_resource_clusters',
-  {
-    data_resource_id: dataResourceReference(),
-    kubernetes_cluster_id: uuid()
-      .notNull()
-      .references(() => kubernetesClusters.id, { onDelete: 'restrict' }),
-  },
-  (table) => [
-    primaryKey({
-      columns: [table.data_resource_id, table.kubernetes_cluster_id],
-    }),
-    index('data_resource_clusters_cluster_idx').on(table.kubernetes_cluster_id),
-  ],
-);
 export const externalKeys = pgTable(
   'external_keys',
   {
@@ -164,8 +145,8 @@ export const auditEvents = pgTable(
     revision: integer().notNull(),
     reverted_to_revision: integer(),
     changed_fields: text().array().notNull(),
-    before: jsonb().$type<Entity>(),
-    after: jsonb().$type<Entity>().notNull(),
+    before: jsonb().$type<AuditSnapshot>(),
+    after: jsonb().$type<AuditSnapshot>().notNull(),
   },
   (table) => [
     check(
@@ -234,7 +215,6 @@ const placedObjects = [
   ['Host', 'hosts'],
   ['KubernetesCluster', 'kubernetes_clusters'],
   ['DataResource', 'data_resources'],
-  ['ExternalDependency', 'external_dependencies'],
 ] as const;
 const graphViewSql = [
   edgeRows(
@@ -257,19 +237,27 @@ const graphViewSql = [
     ),
   ]),
   edgeRows(
+    'owned_by',
+    'ExternalDependency',
+    'Team',
+    'external_dependencies',
+    'id',
+    'owner_team_id',
+  ),
+  edgeRows(
     'runs_on',
     'DataResource',
     'Host',
-    'data_resource_hosts',
-    'data_resource_id',
+    'data_resources',
+    'id',
     'host_id',
   ),
   edgeRows(
     'runs_on',
     'DataResource',
     'KubernetesCluster',
-    'data_resource_clusters',
-    'data_resource_id',
+    'data_resources',
+    'id',
     'kubernetes_cluster_id',
   ),
 ].join(' UNION ALL ');

@@ -4,11 +4,12 @@ import { z } from 'zod';
 import {
   catalogEventSchema,
   createSchemas,
-  dataResourceSchema,
   type Entity,
   entityFieldsSchemas,
   entityQuerySchemas,
   entitySchemas,
+  legacyDataResourceSchema,
+  legacyExternalDependencySchema,
   type ObjectType,
   objectTypeSchema,
   objectTypes,
@@ -35,20 +36,11 @@ const tables = {
   DataResource: 'data_resources',
   ExternalDependency: 'external_dependencies',
 } as const;
-const relationColumns = ['cloud_account_id', 'owner_team_id'] as const;
-const resourcePlacements = [
-  {
-    field: 'host_ids',
-    table: 'data_resource_hosts',
-    column: 'host_id',
-    target: 'hosts',
-  },
-  {
-    field: 'kubernetes_cluster_ids',
-    table: 'data_resource_clusters',
-    column: 'kubernetes_cluster_id',
-    target: 'kubernetes_clusters',
-  },
+const relationColumns = [
+  ['cloud_account_id', 'cloud_accounts'],
+  ['owner_team_id', 'teams'],
+  ['host_id', 'hosts'],
+  ['kubernetes_cluster_id', 'kubernetes_clusters'],
 ] as const;
 
 function inheritsAccountOwner(type: ObjectType) {
@@ -87,6 +79,34 @@ function catalogSnapshot(snapshot: Record<string, unknown> | null) {
       },
     ),
   };
+}
+
+function restorableSnapshot(type: ObjectType, raw: Record<string, unknown>) {
+  const snapshot = catalogSnapshot(raw);
+  if (snapshot && type === 'DataResource' && 'host_ids' in snapshot) {
+    const { host_ids, kubernetes_cluster_ids, ...fields } =
+      legacyDataResourceSchema.parse(snapshot);
+    if (host_ids.length + kubernetes_cluster_ids.length > 1)
+      throw new DomainError(409, {
+        code: 'INVALID_RELATION',
+        message: 'В этой версии несколько площадок. Выберите одну в редакторе.',
+      });
+    return entitySchemas.DataResource.parse({
+      ...fields,
+      host_id: host_ids[0] ?? null,
+      kubernetes_cluster_id: kubernetes_cluster_ids[0] ?? null,
+    });
+  }
+  if (
+    snapshot &&
+    type === 'ExternalDependency' &&
+    'cloud_account_id' in snapshot
+  ) {
+    const { cloud_account_id: _account, ...fields } =
+      legacyExternalDependencySchema.parse(snapshot);
+    return entitySchemas.ExternalDependency.parse(fields);
+  }
+  return entitySchemas[type].parse(snapshot);
 }
 
 function generatedSlug(name: string) {
@@ -156,17 +176,8 @@ async function readAccount(
       `SELECT id FROM ${tables[type]} WHERE id=$1 FOR UPDATE`,
       [id],
     );
-  const placementColumns =
-    type === 'DataResource'
-      ? resourcePlacements
-          .map(
-            ({ field, table, column }) =>
-              `, ARRAY(SELECT ${column} FROM ${table} WHERE data_resource_id=c.id ORDER BY ${column}) AS ${field}`,
-          )
-          .join('')
-      : '';
   const result = await connection.query(
-    `SELECT c.*, COALESCE((SELECT jsonb_agg(jsonb_build_object('key', b.key, 'url', b.url) ORDER BY b.key) FROM external_keys b WHERE b.object_type = '${type}' AND b.object_id = c.id), '[]'::jsonb) AS external_keys${placementColumns} FROM ${tables[type]} c WHERE c.id = $1`,
+    `SELECT c.*, COALESCE((SELECT jsonb_agg(jsonb_build_object('key', b.key, 'url', b.url) ORDER BY b.key) FROM external_keys b WHERE b.object_type = '${type}' AND b.object_id = c.id), '[]'::jsonb) AS external_keys FROM ${tables[type]} c WHERE c.id = $1`,
     [id],
   );
   const row = result.rows[0];
@@ -417,9 +428,7 @@ async function writeAccount(
           [type, id, targetRevision],
         );
         if (!past.rows[0]) throw missing();
-        const snapshot = entitySchemas[type].parse(
-          catalogSnapshot(past.rows[0].after),
-        );
+        const snapshot = restorableSnapshot(type, past.rows[0].after);
         const {
           id: _pastId,
           revision: _pastRevision,
@@ -447,13 +456,11 @@ async function writeAccount(
       });
     const objectId = id ?? randomUUID();
     const references: string[] = [];
-    for (const column of relationColumns) {
+    for (const [column, targetTable] of relationColumns) {
       const target = fields[column];
       const previous =
         before && column in before ? before[column as keyof Entity] : null;
       if (target) {
-        const targetTable =
-          column === 'cloud_account_id' ? 'cloud_accounts' : 'teams';
         const found = await client.query(
           `SELECT archived_at FROM ${targetTable} WHERE id=$1 FOR SHARE`,
           [target],
@@ -469,9 +476,7 @@ async function writeAccount(
           if (typeof value === 'string') references.push(value);
     }
     const columns = Object.keys(entityFieldsSchemas[type].shape).filter(
-      (key) =>
-        key !== 'external_keys' &&
-        !resourcePlacements.some(({ field }) => field === key),
+      (key) => key !== 'external_keys',
     );
     const parameters = columns.map((key) =>
       ['links', 'stack'].includes(key)
@@ -493,32 +498,6 @@ async function writeAccount(
         `UPDATE ${tables[type]} SET ${columns.map((column, i) => `${column}=$${i + 1}`).join(',')}, revision=revision+1, updated_at=clock_timestamp() WHERE id=$${parameters.length}`,
         parameters,
       );
-    }
-    if (type === 'DataResource') {
-      const previousResource = before ? dataResourceSchema.parse(before) : null;
-      for (const { field, table, column, target } of resourcePlacements) {
-        const previous = previousResource?.[field] ?? [];
-        const current = fields[field] as string[];
-        const added = current.filter((id) => !previous.includes(id));
-        const removed = previous.filter((id) => !current.includes(id));
-        if (added.length) {
-          const found = await client.query(
-            `SELECT id FROM ${target} WHERE id=ANY($1::uuid[]) AND archived_at IS NULL ORDER BY id FOR SHARE`,
-            [added],
-          );
-          if (found.rowCount !== added.length) throw invalidRelation(field);
-          await client.query(
-            `INSERT INTO ${table} (data_resource_id,${column}) SELECT $1,unnest($2::uuid[])`,
-            [objectId, added],
-          );
-        }
-        if (removed.length)
-          await client.query(
-            `DELETE FROM ${table} WHERE data_resource_id=$1 AND ${column}=ANY($2::uuid[])`,
-            [objectId, removed],
-          );
-        references.push(...added, ...removed);
-      }
     }
     await client.query(
       'DELETE FROM external_keys WHERE object_type=$1 AND object_id=$2',
@@ -761,14 +740,14 @@ export async function getRelations(
   };
 }
 
-export async function relationOptions(pool: Pool, includePlacements = false) {
+export async function relationOptions(
+  pool: Pool,
+  types: readonly ObjectType[],
+  ids: readonly string[] = [],
+) {
   const result = await pool.query(
-    'SELECT object_type,id,name,slug,archived_at FROM catalog_objects WHERE object_type=ANY($1::text[]) ORDER BY name,id',
-    [
-      includePlacements
-        ? ['Team', 'CloudAccount', 'Host', 'KubernetesCluster']
-        : ['Team', 'CloudAccount'],
-    ],
+    'SELECT object_type,id,name,slug,archived_at FROM catalog_objects WHERE object_type=ANY($1::text[]) OR id=ANY($2::uuid[]) ORDER BY name,id',
+    [types, ids],
   );
   return result.rows.map((row) => ({
     object_type: row.object_type as ObjectType,

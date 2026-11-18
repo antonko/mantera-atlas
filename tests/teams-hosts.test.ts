@@ -36,7 +36,7 @@ function editable(type: ObjectType, entity: Entity) {
 beforeEach(async () => {
   await applyMigrations(pool);
   await pool.query(
-    'TRUNCATE data_resource_hosts, data_resource_clusters, data_resources, external_dependencies, kubernetes_clusters, repositories, hosts, cloud_accounts, teams, external_keys, audit_events RESTART IDENTITY',
+    'TRUNCATE data_resources, external_dependencies, kubernetes_clusters, repositories, hosts, cloud_accounts, teams, external_keys, audit_events RESTART IDENTITY',
   );
 });
 afterAll(() => pool.end());
@@ -669,56 +669,58 @@ test('list summaries match detail relations, inheritance, archives and page boun
   expect(await getListSummaries(pool, 'Host', [])).toEqual({});
 });
 
-test('DataResource keeps typed placements, reverse links and atomic audit through update and revert', async () => {
-  const [host, otherHost, cluster, team] = await Promise.all([
-    createEntity(pool, 'Host', { name: 'Node A' }, context),
-    createEntity(pool, 'Host', { name: 'Node B' }, context),
-    createEntity(pool, 'KubernetesCluster', { name: 'Production' }, context),
-    createEntity(pool, 'Team', { name: 'Platform' }, context),
+test('DataResource replaces its one placement, tracks reverse links and checks archived targets on revert', async () => {
+  const host = await createEntity(pool, 'Host', { name: 'Node A' }, context);
+  const cluster = await createEntity(
+    pool,
+    'KubernetesCluster',
+    { name: 'Production' },
+    context,
+  );
+  const fields = { name: 'Shared cache', kind: 'redis' };
+  const resource = await createEntity(
+    pool,
+    'DataResource',
+    { ...fields, host_id: host.id },
+    context,
+  );
+  expect((await getRelations(pool, 'Host', host.id)).incoming).toEqual([
+    expect.objectContaining({
+      relation_type: 'runs_on',
+      source_id: resource.id,
+    }),
   ]);
-  const fields = {
-    name: 'Shared cache',
-    kind: 'redis',
-    host_ids: [host.id, otherHost.id],
-    kubernetes_cluster_ids: [cluster.id],
-  };
-  const resource = await createEntity(pool, 'DataResource', fields, context);
-  for (const [type, target] of [
-    ['Host', host],
-    ['Host', otherHost],
-    ['KubernetesCluster', cluster],
-  ] as const) {
-    expect((await getRelations(pool, type, target.id)).incoming).toEqual([
-      expect.objectContaining({
-        relation_type: 'runs_on',
-        source_id: resource.id,
-        source_type: 'DataResource',
-      }),
-    ]);
-  }
+
   const changed = await updateEntity(
     pool,
     'DataResource',
     resource.id,
     {
       ...fields,
-      host_ids: [host.id],
-      kubernetes_cluster_ids: [],
+      kubernetes_cluster_id: cluster.id,
       expected_revision: 1,
     },
     context,
   );
-  expect(changed).toMatchObject({ revision: 2, host_ids: [host.id] });
-  expect((await getRelations(pool, 'Host', otherHost.id)).incoming).toEqual([]);
+  expect(changed).toMatchObject({
+    revision: 2,
+    host_id: null,
+    kubernetes_cluster_id: cluster.id,
+  });
+  expect((await getRelations(pool, 'Host', host.id)).incoming).toEqual([]);
   expect(
-    (await getEntityHistory(pool, 'KubernetesCluster', cluster.id)).items[0],
+    (await getRelations(pool, 'KubernetesCluster', cluster.id)).incoming,
+  ).toHaveLength(1);
+  expect(
+    (await getEntityHistory(pool, 'Host', host.id)).items[0],
   ).toMatchObject({
     object_id: resource.id,
     changed_fields: expect.arrayContaining([
-      'host_ids',
-      'kubernetes_cluster_ids',
+      'host_id',
+      'kubernetes_cluster_id',
     ]),
   });
+
   await expect(
     updateEntity(
       pool,
@@ -726,7 +728,7 @@ test('DataResource keeps typed placements, reverse links and atomic audit throug
       resource.id,
       {
         ...fields,
-        host_ids: [team.id],
+        host_id: cluster.id,
         expected_revision: 2,
       },
       context,
@@ -737,22 +739,6 @@ test('DataResource keeps typed placements, reverse links and atomic audit throug
     (await getEntityHistory(pool, 'DataResource', resource.id)).items,
   ).toHaveLength(2);
 
-  const restored = await operateEntity(
-    pool,
-    'DataResource',
-    resource.id,
-    'revert',
-    { expected_revision: 2, target_revision: 1 },
-    context,
-  );
-  expect(restored).toMatchObject({
-    revision: 3,
-    host_ids: [...fields.host_ids].sort(),
-    kubernetes_cluster_ids: [cluster.id],
-  });
-  expect(
-    (await getRelations(pool, 'DataResource', resource.id)).outgoing,
-  ).toHaveLength(3);
   await operateEntity(
     pool,
     'KubernetesCluster',
@@ -768,48 +754,50 @@ test('DataResource keeps typed placements, reverse links and atomic audit throug
       resource.id,
       {
         ...fields,
-        name: 'Renamed cache',
-        expected_revision: 3,
+        kubernetes_cluster_id: cluster.id,
+        expected_revision: 2,
       },
       context,
     ),
-  ).toMatchObject({ kubernetes_cluster_ids: [cluster.id], revision: 4 });
+  ).toMatchObject({ kubernetes_cluster_id: cluster.id, revision: 3 });
   expect(
     (await getRelations(pool, 'DataResource', resource.id)).outgoing,
-  ).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({
-        target_id: cluster.id,
-        target_archived_at: expect.any(String),
-      }),
-    ]),
-  );
-  await updateEntity(
-    pool,
-    'DataResource',
-    resource.id,
-    {
-      ...fields,
-      kubernetes_cluster_ids: [],
-      expected_revision: 4,
-    },
-    context,
-  );
+  ).toEqual([
+    expect.objectContaining({
+      target_id: cluster.id,
+      target_archived_at: expect.any(String),
+    }),
+  ]);
+
+  expect(
+    await operateEntity(
+      pool,
+      'DataResource',
+      resource.id,
+      'revert',
+      { expected_revision: 3, target_revision: 1 },
+      context,
+    ),
+  ).toMatchObject({
+    revision: 4,
+    host_id: host.id,
+    kubernetes_cluster_id: null,
+  });
   await expect(
     operateEntity(
       pool,
       'DataResource',
       resource.id,
       'revert',
-      { expected_revision: 5, target_revision: 4 },
+      { expected_revision: 4, target_revision: 3 },
       context,
     ),
   ).rejects.toMatchObject({
     body: { code: 'INVALID_RELATION' },
   });
   expect(await getEntity(pool, 'DataResource', resource.id)).toMatchObject({
-    revision: 5,
-    kubernetes_cluster_ids: [],
+    revision: 4,
+    host_id: host.id,
   });
 });
 
@@ -839,7 +827,6 @@ test('managed DataResource and cluster inherit owners, external dependencies kee
     'ExternalDependency',
     {
       name: 'Postbox',
-      cloud_account_id: account.id,
     },
     context,
   );
@@ -887,7 +874,7 @@ test('managed DataResource and cluster inherit owners, external dependencies kee
     (await getRelations(pool, 'CloudAccount', account.id)).incoming
       .map((row) => row.source_type)
       .sort(),
-  ).toEqual(['DataResource', 'ExternalDependency', 'KubernetesCluster']);
+  ).toEqual(['DataResource', 'KubernetesCluster']);
   expect(
     await listEntities(pool, 'DataResource', {
       q: 'postgres 16.4',
@@ -920,14 +907,15 @@ test('managed DataResource and cluster inherit owners, external dependencies kee
     { name: 'Without kind' },
     { name: 'Unknown kind', kind: 'sqlite' },
     {
-      name: 'Duplicates',
+      name: 'Multiple launch targets',
       kind: 'redis',
-      host_ids: [host.id, host.id.toUpperCase()],
+      host_id: host.id,
+      kubernetes_cluster_id: cluster.id,
     },
     {
       name: 'Mixed',
       kind: 'redis',
-      host_ids: [host.id],
+      host_id: host.id,
       cloud_account_id: account.id,
     },
   ]) {
@@ -937,7 +925,7 @@ test('managed DataResource and cluster inherit owners, external dependencies kee
   }
 });
 
-test('DataResource rolls back placements together with failed external key claim', async () => {
+test('DataResource rolls back placement together with failed external key claim', async () => {
   const host = await createEntity(pool, 'Host', { name: 'Node' }, context);
   const externalKeys = [{ key: 'provider:42' }];
   await createEntity(
@@ -960,7 +948,7 @@ test('DataResource rolls back placements together with failed external key claim
       {
         name: 'Changed',
         kind: 's3',
-        host_ids: [host.id],
+        host_id: host.id,
         external_keys: externalKeys,
         expected_revision: 1,
       },

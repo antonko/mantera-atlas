@@ -1,6 +1,6 @@
 # Метамодель Atlas P0
 
-**Версия:** 0.30 · **Дата:** 18 ноября 2026 года · соответствует [ТЗ](Atlas_Development_DevOps_Spec_v02.md) v0.30
+**Версия:** 0.31 · **Дата:** 18 ноября 2026 года · соответствует [ТЗ](Atlas_Development_DevOps_Spec_v02.md) v0.31
 
 Проектная детализация полей, связей и хранения по ТЗ, разделы 3–6 и 9. Требования остаются
 в ТЗ; здесь — их раскладка в таблицы и ограничения.
@@ -127,7 +127,7 @@ SQL-представления. Размещение и ответственно
 | Связь | Источник → цель | Хранение | У источника |
 |---|---|---|---|
 | `part_of` | Service → Product | `services.product_id` | 0..1 |
-| `hosted_in` | Host, KubernetesCluster, DataResource, ExternalDependency → CloudAccount | `cloud_account_id` в `hosts`, `kubernetes_clusters`, `data_resources`, `external_dependencies` | 0..1 |
+| `hosted_in` | Host, KubernetesCluster, DataResource → CloudAccount | `cloud_account_id` в `hosts`, `kubernetes_clusters`, `data_resources` | 0..1 |
 | `owned_by` | Product, Service, Host, KubernetesCluster, DataResource, CloudAccount, ExternalDependency → Team | `owner_team_id` в таблицах этих типов | 0..1 |
 | `depends_on` | Service → Service | `service_dependencies` | 0..n |
 | `integrates_with` | Service → ExternalDependency | `service_integrations` | 0..n |
@@ -135,13 +135,12 @@ SQL-представления. Размещение и ответственно
 | `runs_on` | Service → Host | `service_hosts` | 0..n |
 | `runs_on` | Service → KubernetesCluster | `service_clusters` | 0..n |
 | `uses` | Service → DataResource | `service_data_resources` | 0..n |
-| `runs_on` | DataResource → Host | `data_resource_hosts` | 0..n |
-| `runs_on` | DataResource → KubernetesCluster | `data_resource_clusters` | 0..n |
+| `runs_on` | DataResource → Host | `data_resources.host_id` | 0..1 |
+| `runs_on` | DataResource → KubernetesCluster | `data_resources.kubernetes_cluster_id` | 0..1 |
 
-`hosted_in` у ExternalDependency — только для сервиса этого аккаунта (Postbox), не для чужой системы вроде OPERA.
-`runs_on` у DataResource — для самостоятельно развёрнутого ресурса.
-Управляемое размещение задаётся через `hosted_in`. Агрегат принимает один из
-этих вариантов или пустое размещение.
+`DataResource` имеет максимум одно место размещения из `cloud_account_id`, `host_id`
+и `kubernetes_cluster_id`. Ограничение проверяют доменный слой и PostgreSQL.
+Связи `ExternalDependency` ограничены командой-владельцем и входящими интеграциями Service.
 `runs_on` у Service — только production-площадки; один Service на нескольких Host или в нескольких кластерах — несколько строк, а не несколько объектов.
 
 Таблицы связей: составной PK исключает дубли, обе колонки — внешние ключи `ON DELETE RESTRICT` (раздел 1). Строки принадлежат агрегату источника: добавляются и удаляются только его записью; архивация цели строку не трогает (раздел 2).
@@ -154,8 +153,6 @@ SQL-представления. Размещение и ответственно
 | `service_hosts` | `service_id`, `host_id`, `runtime` | PK по паре; FK на `services` и `hosts` |
 | `service_clusters` | `service_id`, `kubernetes_cluster_id` | PK по паре; FK на `services` и `kubernetes_clusters`; runtime всегда `kubernetes`, колонки нет |
 | `service_data_resources` | `service_id`, `data_resource_id`, `required`, `purpose` | PK по паре; FK на `services` и `data_resources`; один DataResource может использоваться несколькими Service |
-| `data_resource_hosts` | `data_resource_id`, `host_id` | PK по паре |
-| `data_resource_clusters` | `data_resource_id`, `kubernetes_cluster_id` | PK по паре |
 
 Атрибуты связей:
 
@@ -287,7 +284,7 @@ SQL-представления. Размещение и ответственно
 
 | От затронутого | По связи | К |
 |---|---|---|
-| CloudAccount | `hosted_in`, обратно | Host, KubernetesCluster, DataResource, ExternalDependency |
+| CloudAccount | `hosted_in`, обратно | Host, KubernetesCluster, DataResource |
 | Host, KubernetesCluster | `runs_on`, обратно | Service, DataResource |
 | DataResource | `uses`, обратно | Service |
 | ExternalDependency | `integrates_with`, обратно | Service |
@@ -299,10 +296,10 @@ SQL-представления. Размещение и ответственно
 - Участвуют только неархивные объекты. Product — итоговый узел, от него обход не продолжается; Team в обход не входит.
 - Каждый объект попадает в результат один раз, поэтому циклы `depends_on` и повторные пути не зацикливают обход. Для объекта сохраняется путь — цепочка связей от отказавшего объекта.
 - **Сила пути:** если на пути есть связь с `required = false` — «через optional»; иначе если есть `required IS NULL` — «неизвестно»; иначе — «обязательная». Связи без атрибута `required` (`hosted_in`, `runs_on`, `part_of`) путь не ослабляют. Объект, достижимый несколькими путями, показывается с самым сильным, при равной силе — с кратчайшим.
-- **Частичное размещение:** Service или DataResource, затронутый по `runs_on`, у которого есть неархивные `runs_on` на площадки вне затронутых, получает пометку «есть площадки вне отказа» с числом затронутых и всех площадок. Это не меняет силу пути и не исключает объект из результата: Atlas показывает потенциальное влияние и не делает вывода о доступности.
+- **Частичное размещение:** Service, затронутый по `runs_on`, у которого есть неархивные `runs_on` на площадки вне затронутых, получает пометку «есть площадки вне отказа» с числом затронутых и всех площадок. Это не меняет силу пути и не исключает объект из результата: Atlas показывает потенциальное влияние и не делает вывода о доступности.
 - Ответственные в результате: эффективный владелец отказавшего объекта и эффективные владельцы затронутых Service и Product.
 
-Экспорт JSON: `{ format_version, exported_at, objects: { products, services, repositories, hosts, kubernetes_clusters, data_resources, cloud_accounts, teams, external_dependencies }, relations: { service_dependencies, service_integrations, service_repositories, service_hosts, service_clusters, service_data_resources, data_resource_hosts, data_resource_clusters }, external_keys, diagrams }`; ссылки с одной целью — колонками внутри объектов, атрибуты связей — полями строк `relations`, у `diagrams` вложены `nodes` и `edges`. Аудит не экспортируется.
+Экспорт JSON: `{ format_version, exported_at, objects: { products, services, repositories, hosts, kubernetes_clusters, data_resources, cloud_accounts, teams, external_dependencies }, relations: { service_dependencies, service_integrations, service_repositories, service_hosts, service_clusters, service_data_resources }, external_keys, diagrams }`; ссылки с одной целью — колонками внутри объектов, атрибуты связей — полями строк `relations`, у `diagrams` вложены `nodes` и `edges`. Аудит не экспортируется.
 
 Импорт — только в пустой каталог, иначе ошибка без изменений. Он идёт через доменный сервис с `origin = import`, одной транзакцией, и сохраняет UUID; UUID проверяется на уникальность по всем типам. Ссылки-колонки между типами не образуют циклов, поэтому объекты вставляются сразу со ссылками в порядке Team → CloudAccount → Product, Repository → ExternalDependency, Host, KubernetesCluster, DataResource → Service, затем строки таблиц связей и binding, затем схемы. После вставки на каждый агрегат пишется одно событие `create` с полным снимком; `revision` начинается с 1.
 

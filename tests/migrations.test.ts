@@ -14,7 +14,9 @@ import { createPool } from '@/server/db/client';
 import { applyMigrations } from '@/server/db/migrate';
 import {
   findEntityByExternalKey,
+  getEntity,
   getEntityHistory,
+  getRelations,
   operateEntity,
   updateEntity,
 } from '@/server/domain/catalog';
@@ -148,8 +150,6 @@ test('catalog migrations are idempotent and preserve legacy objects', async () =
         { tablename: 'repositories' },
         { tablename: 'external_dependencies' },
         { tablename: 'data_resources' },
-        { tablename: 'data_resource_hosts' },
-        { tablename: 'data_resource_clusters' },
         { tablename: 'kubernetes_clusters' },
         { tablename: 'external_keys' },
         { tablename: 'audit_events' },
@@ -269,4 +269,196 @@ test('seed requires a database configuration', () => {
       stdio: 'pipe',
     }),
   ).toThrow();
+});
+
+test('single-placement upgrade protects ambiguous data and keeps legacy audit readable', async () => {
+  const pool = createPool('TEST_DATABASE_URL');
+  const folder = await mkdtemp(join(tmpdir(), 'atlas-placement-'));
+  const migrationDir = 'src/server/db/migrations';
+  const context = { origin: 'web' as const };
+  try {
+    await pool.query('DROP SCHEMA IF EXISTS drizzle CASCADE');
+    await pool.query('DROP SCHEMA public CASCADE');
+    await pool.query('CREATE SCHEMA public');
+    const journal = JSON.parse(
+      await readFile(join(migrationDir, 'meta/_journal.json'), 'utf8'),
+    );
+    const entries = journal.entries.filter(
+      ({ idx }: { idx: number }) => idx <= 4,
+    );
+    await mkdir(join(folder, 'meta'));
+    await writeFile(
+      join(folder, 'meta/_journal.json'),
+      JSON.stringify({ ...journal, entries }),
+    );
+    for (const { tag } of entries)
+      await copyFile(
+        join(migrationDir, `${tag}.sql`),
+        join(folder, `${tag}.sql`),
+      );
+    await applyMigrations(pool, folder);
+
+    const {
+      rows: [host],
+    } = await pool.query(
+      "INSERT INTO hosts (slug,name) VALUES ('server','Server') RETURNING id",
+    );
+    const {
+      rows: [cluster],
+    } = await pool.query(
+      "INSERT INTO kubernetes_clusters (slug,name) VALUES ('cluster','Cluster') RETURNING id",
+    );
+    const {
+      rows: [account],
+    } = await pool.query(
+      "INSERT INTO cloud_accounts (slug,name,provider) VALUES ('cloud','Cloud','other') RETURNING id",
+    );
+    const {
+      rows: [external],
+    } = await pool.query(
+      "INSERT INTO external_dependencies (slug,name,cloud_account_id) VALUES ('postbox','Postbox',$1) RETURNING *",
+      [account.id],
+    );
+    const {
+      rows: [resource],
+    } = await pool.query(
+      "INSERT INTO data_resources (slug,name,kind,revision) VALUES ('shared-cache','Cache','redis',2) RETURNING *",
+    );
+    await pool.query(
+      'INSERT INTO data_resource_hosts (data_resource_id, host_id) VALUES ($1,$2)',
+      [resource.id, host.id],
+    );
+    await pool.query(
+      'INSERT INTO data_resource_clusters (data_resource_id, kubernetes_cluster_id) VALUES ($1,$2)',
+      [resource.id, cluster.id],
+    );
+    await pool.query(
+      "INSERT INTO external_keys (key,object_type,object_id) VALUES ('provider:postbox','ExternalDependency',$1)",
+      [external.id],
+    );
+    const oldData = { ...resource, host_ids: [host.id], external_keys: [] };
+    for (const [type, snapshot] of [
+      [
+        'DataResource',
+        { ...oldData, revision: 1, kubernetes_cluster_ids: [cluster.id] },
+      ],
+      ['DataResource', { ...oldData, kubernetes_cluster_ids: [] }],
+      [
+        'ExternalDependency',
+        {
+          ...external,
+          external_keys: [{ key: 'provider:postbox', url: null }],
+        },
+      ],
+    ] as const) {
+      await pool.query(
+        `INSERT INTO audit_events (transaction_id,object_type,object_id,action,origin,actor_kind,revision,changed_fields,after)
+         VALUES (gen_random_uuid(),$1,$2,'create','web','anonymous',$3,ARRAY['name'],$4)`,
+        [type, snapshot.id, snapshot.revision, JSON.stringify(snapshot)],
+      );
+    }
+
+    await expect(applyMigrations(pool)).rejects.toMatchObject({
+      cause: {
+        code: '23514',
+        message: 'DataResource has multiple placements: shared-cache',
+      },
+    });
+    expect(
+      (
+        await pool.query(
+          'SELECT count(*)::int AS count FROM data_resource_clusters',
+        )
+      ).rows[0].count,
+    ).toBe(1);
+    expect(
+      (
+        await pool.query(
+          'SELECT revision, cloud_account_id FROM external_dependencies',
+        )
+      ).rows[0],
+    ).toEqual({ revision: 1, cloud_account_id: account.id });
+
+    await pool.query(
+      'DELETE FROM data_resource_clusters WHERE data_resource_id=$1',
+      [resource.id],
+    );
+    await applyMigrations(pool);
+    await applyMigrations(pool);
+    expect(await getEntity(pool, 'DataResource', resource.id)).toMatchObject({
+      host_id: host.id,
+      kubernetes_cluster_id: null,
+      revision: 2,
+    });
+    expect((await getRelations(pool, 'Host', host.id)).incoming).toHaveLength(
+      1,
+    );
+    await expect(
+      pool.query(
+        'UPDATE data_resources SET kubernetes_cluster_id=$1 WHERE id=$2',
+        [cluster.id, resource.id],
+      ),
+    ).rejects.toMatchObject({
+      code: '23514',
+      constraint: 'data_resource_single_placement',
+    });
+    const history = (await getEntityHistory(pool, 'DataResource', resource.id))
+      .items;
+    expect(history[1].after).toMatchObject({
+      host_ids: [host.id],
+      kubernetes_cluster_ids: [cluster.id],
+    });
+    await expect(
+      operateEntity(
+        pool,
+        'DataResource',
+        resource.id,
+        'revert',
+        { expected_revision: 2, target_revision: 1 },
+        context,
+      ),
+    ).rejects.toMatchObject({ body: { code: 'INVALID_RELATION' } });
+    expect(
+      await operateEntity(
+        pool,
+        'DataResource',
+        resource.id,
+        'revert',
+        { expected_revision: 2, target_revision: 2 },
+        context,
+      ),
+    ).toMatchObject({ host_id: host.id, revision: 3 });
+
+    const migrated = await getEntity(pool, 'ExternalDependency', external.id);
+    expect(migrated).toMatchObject({
+      revision: 2,
+      external_keys: [{ key: 'provider:postbox' }],
+    });
+    expect(migrated).not.toHaveProperty('cloud_account_id');
+    const externalHistory = (
+      await getEntityHistory(pool, 'ExternalDependency', external.id)
+    ).items;
+    expect(externalHistory).toHaveLength(2);
+    expect(externalHistory[0]).toMatchObject({
+      actor_label: 'migration-0005',
+      before: { cloud_account_id: account.id },
+      related_object_ids: [account.id],
+    });
+    expect(
+      (await getRelations(pool, 'CloudAccount', account.id)).incoming,
+    ).toEqual([]);
+    expect(
+      await operateEntity(
+        pool,
+        'ExternalDependency',
+        external.id,
+        'revert',
+        { expected_revision: 2, target_revision: 1 },
+        context,
+      ),
+    ).not.toHaveProperty('cloud_account_id');
+  } finally {
+    await pool.end();
+    await rm(folder, { recursive: true, force: true });
+  }
 });

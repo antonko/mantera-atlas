@@ -38,7 +38,14 @@ export async function EntityPage({
           choices={
             type === 'Repository'
               ? []
-              : await relationOptions(pool, type === 'DataResource')
+              : await relationOptions(
+                  pool,
+                  type === 'DataResource'
+                    ? ['Team', 'CloudAccount', 'Host', 'KubernetesCluster']
+                    : type === 'ExternalDependency'
+                      ? ['Team']
+                      : ['Team', 'CloudAccount'],
+                )
           }
           relations={relations}
         />
@@ -69,7 +76,23 @@ export async function CatalogPage({
         type={type}
         data={data}
         summaries={await getListSummaries(pool, type, data.items)}
-        choices={type === 'Repository' ? [] : await relationOptions(pool)}
+        choices={
+          type === 'Repository'
+            ? []
+            : await relationOptions(
+                pool,
+                type === 'ExternalDependency'
+                  ? ['Team']
+                  : ['Team', 'CloudAccount'],
+                data.items.flatMap((item) =>
+                  'host_id' in item
+                    ? [item.host_id, item.kubernetes_cluster_id].filter(
+                        (id): id is string => id !== null,
+                      )
+                    : [],
+                ),
+              )
+        }
         query={query}
       />
     );

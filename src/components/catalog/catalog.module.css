@@ -22,6 +22,11 @@
   gap: 16px;
   align-items: end;
 }
+.searchOnly {
+  @media (min-width: 75em) {
+    grid-template-columns: minmax(220px, 1fr) auto;
+  }
+}
 .filterActions {
   flex-wrap: wrap;
 
