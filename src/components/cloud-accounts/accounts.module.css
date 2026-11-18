@@ -190,3 +190,14 @@
     min-width: 44px;
   }
 }
+
+.externalKey {
+  padding-block: var(--mantine-spacing-xs);
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse), (max-width: 36em) {
+  .externalKeys :is(button, input) {
+    min-height: 44px;
+  }
+}

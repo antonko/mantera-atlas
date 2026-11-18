@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import {
@@ -16,6 +16,7 @@ import {
 import {
   activeOrigins,
   changesQuerySchema,
+  externalKeySchema,
   historyQuerySchema,
   listQuerySchema,
   operationSchema,
@@ -43,22 +44,26 @@ const missing = () =>
     code: 'NOT_FOUND',
     message: 'Объект или версия не найдены',
   });
-const bindingKey = (
-  binding:
-    | Entity['external_bindings'][number]
-    | {
-        system: string;
-        kind: string | null;
-        scope: string | null;
-        external_id: string;
+// Миграция использует тот же формат. Снимки аудита остаются неизменными.
+function catalogSnapshot(snapshot: Record<string, unknown> | null) {
+  if (!snapshot || !Array.isArray(snapshot.external_bindings)) return snapshot;
+  const { external_bindings, ...fields } = snapshot;
+  return {
+    ...fields,
+    external_keys: external_bindings.map(
+      ({ system, kind, scope, external_id, url }) => {
+        const key = `legacy:${JSON.stringify([system, kind, scope, external_id])}`;
+        return {
+          key:
+            Buffer.byteLength(key) <= 2400
+              ? key
+              : `legacy:sha256/${createHash('sha256').update(key).digest('hex')}`,
+          url,
+        };
       },
-) =>
-  JSON.stringify([
-    binding.system,
-    binding.kind,
-    binding.scope,
-    binding.external_id,
-  ]);
+    ),
+  };
+}
 
 function generatedSlug(name: string) {
   const letters: Record<string, string> = {
@@ -128,7 +133,7 @@ async function readAccount(
       [id],
     );
   const result = await connection.query(
-    `SELECT c.*, COALESCE((SELECT jsonb_agg(jsonb_build_object('id', b.id, 'system', b.system, 'kind', b.kind, 'scope', b.scope, 'external_id', b.external_id, 'url', b.url) ORDER BY b.id) FROM external_bindings b WHERE b.object_type = '${type}' AND b.object_id = c.id), '[]'::jsonb) AS external_bindings FROM ${tables[type]} c WHERE c.id = $1 `,
+    `SELECT c.*, COALESCE((SELECT jsonb_agg(jsonb_build_object('key', b.key, 'url', b.url) ORDER BY b.key) FROM external_keys b WHERE b.object_type = '${type}' AND b.object_id = c.id), '[]'::jsonb) AS external_keys FROM ${tables[type]} c WHERE c.id = $1 `,
     [id],
   );
   const row = result.rows[0];
@@ -138,13 +143,33 @@ async function readAccount(
     created_at: row.created_at.toISOString(),
     updated_at: row.updated_at.toISOString(),
     archived_at: row.archived_at?.toISOString() ?? null,
-    external_bindings: row.external_bindings,
   });
 }
 export async function getEntity(pool: Pool, type: ObjectType, id: unknown) {
   objectTypeSchema.parse(type);
   return readAccount(pool, type, uuidSchema.parse(id));
 }
+async function externalKeyOwner(connection: Connection, key: string) {
+  const {
+    rows: [row],
+  } = await connection.query<{
+    id: string;
+    object_type: ObjectType;
+    slug: string;
+    archived_at: Date | null;
+  }>(
+    'SELECT c.id, c.object_type, c.slug, c.archived_at FROM external_keys k JOIN catalog_objects c ON c.object_type=k.object_type AND c.id=k.object_id WHERE k.key=$1',
+    [key],
+  );
+  return row
+    ? { ...row, archived_at: row.archived_at?.toISOString() ?? null }
+    : null;
+}
+
+export function findEntityByExternalKey(pool: Pool, key: unknown) {
+  return externalKeyOwner(pool, externalKeySchema.parse(key));
+}
+
 export async function getEntityBySlug(
   pool: Pool,
   type: ObjectType,
@@ -220,7 +245,7 @@ export async function listEntities(
   }
 }
 
-async function uniqueConflict(
+async function slugConflict(
   pool: Connection,
   type: ObjectType,
   fields: Record<string, unknown> | undefined,
@@ -244,27 +269,7 @@ async function uniqueConflict(
         },
       });
   }
-  for (const binding of (fields?.external_bindings ??
-    []) as Entity['external_bindings']) {
-    const found = await pool.query(
-      `SELECT c.id, c.slug, c.archived_at, c.object_type FROM external_bindings b JOIN catalog_objects c ON c.id = b.object_id AND c.object_type = b.object_type WHERE b.system = $1 AND b.kind IS NOT DISTINCT FROM $2 AND b.scope IS NOT DISTINCT FROM $3 AND b.external_id = $4`,
-      [binding.system, binding.kind, binding.scope, binding.external_id],
-    );
-    if (found.rows[0])
-      return new DomainError(409, {
-        code: 'BINDING_CONFLICT',
-        message: 'Внешний объект уже привязан к объекту',
-        existing: {
-          ...found.rows[0],
-          object_type: found.rows[0].object_type ?? type,
-          archived_at: found.rows[0].archived_at?.toISOString() ?? null,
-        },
-      });
-  }
-  return new DomainError(409, {
-    code: 'BINDING_CONFLICT',
-    message: 'Внешняя привязка повторяется в запросе',
-  });
+  return null;
 }
 
 export async function createEntity(
@@ -338,13 +343,16 @@ async function writeAccount(
     let archivedAt = before?.archived_at ?? null;
     let targetRevision: number | null = null;
     if (action === 'create' || action === 'update') {
-      fields = entityFieldsSchemas[type].parse(
-        Object.fromEntries(
+      fields = entityFieldsSchemas[type].parse({
+        ...Object.fromEntries(
           Object.entries(parsed).filter(
             ([key]) => key !== 'comment' && key !== 'expected_revision',
           ),
         ),
-      );
+        external_keys:
+          ('external_keys' in parsed ? parsed.external_keys : undefined) ??
+          before?.external_keys,
+      });
       fields.slug ??= before?.slug ?? generatedSlug(String(fields.name));
     } else {
       if (!before) throw missing();
@@ -362,11 +370,6 @@ async function writeAccount(
             ([key]) => key in entityFieldsSchemas[type].shape,
           ),
         ),
-        ...(type !== 'Team' && {
-          external_bindings: editable.external_bindings.map(
-            ({ id: _bindingId, ...binding }) => binding,
-          ),
-        }),
       });
       if (action === 'archive') archivedAt = new Date().toISOString();
       if (action === 'restore') archivedAt = null;
@@ -377,7 +380,9 @@ async function writeAccount(
           [type, id, targetRevision],
         );
         if (!past.rows[0]) throw missing();
-        const snapshot = entitySchemas[type].parse(past.rows[0].after);
+        const snapshot = entitySchemas[type].parse(
+          catalogSnapshot(past.rows[0].after),
+        );
         const {
           id: _pastId,
           revision: _pastRevision,
@@ -392,22 +397,16 @@ async function writeAccount(
               ([key]) => key in entityFieldsSchemas[type].shape,
             ),
           ),
-          ...(type !== 'Team' && {
-            external_bindings: pastFields.external_bindings.map(
-              ({ id: _bindingId, ...binding }) => binding,
-            ),
-          }),
         });
         archivedAt = archived_at;
       }
     }
-    const bindings = (fields.external_bindings ??
-      []) as Entity['external_bindings'];
-    const keys = bindings.map(bindingKey);
+    const externalKeys = fields.external_keys as Entity['external_keys'];
+    const keys = externalKeys.map(({ key }) => key);
     if (new Set(keys).size !== keys.length)
       throw new DomainError(409, {
-        code: 'BINDING_CONFLICT',
-        message: 'Внешняя привязка повторяется в запросе',
+        code: 'EXTERNAL_KEY_CONFLICT',
+        message: 'Внешний ключ повторяется в запросе',
       });
     const objectId = id ?? randomUUID();
     const references: string[] = [];
@@ -442,7 +441,7 @@ async function writeAccount(
           if (typeof value === 'string') references.push(value);
     }
     const columns = Object.keys(entityFieldsSchemas[type].shape).filter(
-      (key) => key !== 'external_bindings',
+      (key) => key !== 'external_keys',
     );
     const parameters = columns.map((key) =>
       ['links', 'stack'].includes(key)
@@ -465,29 +464,22 @@ async function writeAccount(
         parameters,
       );
     }
-    if (type !== 'Team') {
-      await client.query(
-        'DELETE FROM external_bindings WHERE object_type=$1 AND object_id=$2',
-        [type, objectId],
+    await client.query(
+      'DELETE FROM external_keys WHERE object_type=$1 AND object_id=$2',
+      [type, objectId],
+    );
+    for (const { key, url } of externalKeys) {
+      const inserted = await client.query(
+        'INSERT INTO external_keys (key,object_type,object_id,url) VALUES ($1,$2,$3,$4) ON CONFLICT (key) DO NOTHING RETURNING key',
+        [key, type, objectId, url],
       );
-      for (const binding of bindings) {
-        const bindingId =
-          before?.external_bindings.find(
-            (entry) => bindingKey(entry) === bindingKey(binding),
-          )?.id ?? randomUUID();
-        await client.query(
-          'INSERT INTO external_bindings (id,object_type,object_id,system,kind,scope,external_id,url) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
-          [
-            bindingId,
-            type,
-            objectId,
-            binding.system,
-            binding.kind,
-            binding.scope,
-            binding.external_id,
-            binding.url,
-          ],
-        );
+      if (!inserted.rowCount) {
+        const existing = await externalKeyOwner(client, key);
+        throw new DomainError(409, {
+          code: 'EXTERNAL_KEY_CONFLICT',
+          message: 'Внешний ключ уже указан у другого объекта',
+          ...(existing && { existing }),
+        });
       }
     }
     const after = await readAccount(client, type, objectId);
@@ -529,8 +521,10 @@ async function writeAccount(
       typeof error === 'object' &&
       'code' in error &&
       error.code === '23505'
-    )
-      throw await uniqueConflict(client, type, fields, id);
+    ) {
+      const conflict = await slugConflict(client, type, fields, id);
+      if (conflict) throw conflict;
+    }
     throw error;
   } finally {
     client.release();
@@ -577,6 +571,11 @@ export async function listChanges(pool: Pool, input: unknown = {}) {
       ...row,
       seq: String(row.seq),
       occurred_at: row.occurred_at.toISOString(),
+      before: catalogSnapshot(row.before),
+      after: catalogSnapshot(row.after),
+      changed_fields: (row.changed_fields as string[]).map((field) =>
+        field === 'external_bindings' ? 'external_keys' : field,
+      ),
     }),
   );
   return {

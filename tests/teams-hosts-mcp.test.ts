@@ -19,7 +19,7 @@ beforeEach(async () => {
   process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
   await applyMigrations(pool);
   await pool.query(
-    'TRUNCATE hosts, teams, cloud_accounts,external_bindings,audit_events RESTART IDENTITY',
+    'TRUNCATE hosts, teams, cloud_accounts,external_keys,audit_events RESTART IDENTITY',
   );
 });
 afterAll(async () => {
@@ -317,6 +317,7 @@ test('MCP tool discovery publishes usable schemas for both models and relations'
       'create_team',
       'update_host',
       'get_object_relations',
+      'find_object_by_external_key',
     ]),
   );
   expect(
@@ -328,7 +329,7 @@ test('MCP tool discovery publishes usable schemas for both models and relations'
   for (const name of ['create_team', 'update_team'])
     expect(
       tools.find((tool) => tool.name === name)?.inputSchema.properties,
-    ).not.toHaveProperty('external_bindings');
+    ).toHaveProperty('external_keys');
   for (const tool of tools) {
     expect(tool.inputSchema.properties).not.toHaveProperty('tags');
     expect(tool.inputSchema.properties).not.toHaveProperty('tag');
@@ -345,4 +346,63 @@ test('MCP tool discovery publishes usable schemas for both models and relations'
     ).toBe(false);
   for (const name of ['list_teams', 'list_hosts'])
     expect((await call(name, { tag: 'retired' })).ok).toBe(false);
+});
+
+test('MCP finds exact keys across catalog types and preserves omitted keys', async () => {
+  const key = 'new-cloud:group/DevOps';
+  const team = (
+    await call('create_team', {
+      name: 'Operations',
+      external_keys: [{ key }],
+    })
+  ).data;
+  expect(team.id).toBeTruthy();
+  const lookup = {
+    id: team.id,
+    slug: 'operations',
+    object_type: 'Team',
+    archived_at: null,
+  };
+  await expect(
+    call('find_object_by_external_key', { key }),
+  ).resolves.toMatchObject({ ok: true, data: lookup });
+  for (const missing of [
+    'new-cloud:group/Dev',
+    'new-cloud:group/devops',
+    'another-cloud:group/DevOps',
+  ])
+    await expect(
+      call('find_object_by_external_key', { key: missing }),
+    ).resolves.toMatchObject({ ok: true, data: null });
+  await expect(
+    call('create_host', {
+      name: 'Duplicate',
+      external_keys: [{ key }],
+    }),
+  ).resolves.toMatchObject({
+    ok: false,
+    data: { error: { code: 'EXTERNAL_KEY_CONFLICT', existing: lookup } },
+  });
+  await expect(
+    call('update_team', {
+      id: team.id,
+      expected_revision: team.revision,
+      name: 'Renamed',
+    }),
+  ).resolves.toMatchObject({ ok: true });
+  await expect(
+    call('find_object_by_external_key', { key }),
+  ).resolves.toMatchObject({ ok: true, data: lookup });
+  await expect(
+    call('archive_team', {
+      id: team.id,
+      expected_revision: 2,
+    }),
+  ).resolves.toMatchObject({ ok: true });
+  await expect(
+    call('find_object_by_external_key', { key }),
+  ).resolves.toMatchObject({
+    ok: true,
+    data: { ...lookup, archived_at: expect.any(String) },
+  });
 });

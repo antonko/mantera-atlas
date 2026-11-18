@@ -25,22 +25,20 @@ const editable = (account: Awaited<ReturnType<typeof createCloudAccount>>) => ({
   lifecycle: account.lifecycle,
   criticality: account.criticality,
   links: account.links,
-  external_bindings: account.external_bindings.map(
-    ({ id: _id, ...binding }) => binding,
-  ),
+  external_keys: account.external_keys,
   expected_revision: account.revision,
 });
 beforeEach(async () => {
   await applyMigrations(pool);
   await pool.query(
-    'TRUNCATE hosts, teams, cloud_accounts, external_bindings, audit_events RESTART IDENTITY',
+    'TRUNCATE hosts, teams, cloud_accounts, external_keys, audit_events RESTART IDENTITY',
   );
 });
 afterAll(async () => {
   await pool.end();
 });
 
-test('CRUD keeps UUID, slug, all fields, binding identity and account isolation', async () => {
+test('CRUD keeps UUID, slug, all fields, external keys and account isolation', async () => {
   const first = await createCloudAccount(
     pool,
     {
@@ -48,9 +46,7 @@ test('CRUD keeps UUID, slug, all fields, binding identity and account isolation'
       account_identifier: 'cloud-shop',
       billing_entity: 'ООО «Мантера»',
       links: [{ title: 'Консоль', url: 'https://console.yandex.cloud' }],
-      external_bindings: [
-        { system: 'yandex-cloud', kind: 'cloud', external_id: 'cloud-one' },
-      ],
+      external_keys: [{ key: 'yc-prod:cloud/cloud-one' }],
     },
     context,
   );
@@ -82,7 +78,7 @@ test('CRUD keeps UUID, slug, all fields, binding identity and account isolation'
   });
   expect(changed.id).toBe(first.id);
   expect(changed.slug).toBe('yc-shop');
-  expect(changed.external_bindings).toEqual(first.external_bindings);
+  expect(changed.external_keys).toEqual(first.external_keys);
   const view = await pool.query(
     'SELECT object_type, search_text FROM catalog_objects WHERE id=$1',
     [first.id],
@@ -115,15 +111,13 @@ test('CRUD keeps UUID, slug, all fields, binding identity and account isolation'
   );
 });
 
-test('strict validation rejects invalid provider, secrets in URLs, retired tags, unknown keys and invalid bindings without writes', async () => {
+test('strict validation rejects invalid provider, secrets in URLs, retired tags, unknown keys and invalid external keys without writes', async () => {
   for (const invalid of [
     { provider: '   ' },
     { account_identifier: 'x'.repeat(501) },
     { billing_entity: 123 },
     {
-      external_bindings: [
-        { system: 'yandex-cloud', external_id: 'x', scope: '   ' },
-      ],
+      external_keys: [{ key: 'new-cloud:' }],
     },
     { owner_team_id: 'anything' },
     { revision: 3 },
@@ -132,7 +126,7 @@ test('strict validation rejects invalid provider, secrets in URLs, retired tags,
     { links: [{ title: 'x', url: 'https://user:pass@example.com' }] },
     { links: [{ title: 'x', url: 'javascript:alert(1)' }] },
     {
-      external_bindings: [
+      external_keys: [
         {
           system: 'kubernetes',
           kind: 'Deployment',
@@ -142,9 +136,7 @@ test('strict validation rejects invalid provider, secrets in URLs, retired tags,
       ],
     },
     {
-      external_bindings: [
-        { system: 'argocd', kind: 'vm', scope: 'main', external_id: 'x' },
-      ],
+      external_keys: [{ key: 'new-cloud:app/x', url: 'javascript:alert(1)' }],
     },
   ])
     await expect(
@@ -160,14 +152,12 @@ test('strict validation rejects invalid provider, secrets in URLs, retired tags,
   expect(account.slug).toBe('oblachnyy-akkaunt');
 });
 
-test('slug and binding conflicts include owner, archive retains uniqueness', async () => {
+test('slug and external key conflicts include owner, archive retains uniqueness', async () => {
   const account = await createCloudAccount(
     pool,
     {
       ...base,
-      external_bindings: [
-        { system: 'selectel', kind: 'account', external_id: '123' },
-      ],
+      external_keys: [{ key: 'selectel:account/123' }],
     },
     context,
   );
@@ -181,15 +171,13 @@ test('slug and binding conflicts include owner, archive retains uniqueness', asy
       {
         ...base,
         name: 'Another',
-        external_bindings: [
-          { system: 'selectel', kind: 'account', external_id: '123' },
-        ],
+        external_keys: [{ key: 'selectel:account/123' }],
       },
       context,
     ),
   ).rejects.toMatchObject({
     status: 409,
-    body: { code: 'BINDING_CONFLICT', existing: { id: account.id } },
+    body: { code: 'EXTERNAL_KEY_CONFLICT', existing: { id: account.id } },
   });
   const other = await createCloudAccount(
     pool,
@@ -202,15 +190,13 @@ test('slug and binding conflicts include owner, archive retains uniqueness', asy
       other.id,
       {
         ...editable(other),
-        external_bindings: [
-          { system: 'selectel', kind: 'account', external_id: '123' },
-        ],
+        external_keys: [{ key: 'selectel:account/123' }],
       },
       context,
     ),
   ).rejects.toMatchObject({
     status: 409,
-    body: { code: 'BINDING_CONFLICT', existing: { id: account.id } },
+    body: { code: 'EXTERNAL_KEY_CONFLICT', existing: { id: account.id } },
   });
   expect(await getCloudAccount(pool, other.id)).toEqual(other);
   await operateCloudAccount(
@@ -270,7 +256,7 @@ test('archive, restore and revert append history with correct snapshots, filters
     {
       ...editable(account),
       name: 'Changed',
-      external_bindings: [{ system: 'timeweb', external_id: '42' }],
+      external_keys: [{ key: 'timeweb:42' }],
     },
     context,
   );
@@ -304,7 +290,7 @@ test('archive, restore and revert append history with correct snapshots, filters
   expect(reverted).toMatchObject({
     name: account.name,
     revision: 5,
-    external_bindings: [],
+    external_keys: [],
   });
   const history = await getCloudAccountHistory(pool, account.id, { limit: 2 });
   expect(history.items.map((event) => event.action)).toEqual([
@@ -353,7 +339,7 @@ test('archive, restore and revert append history with correct snapshots, filters
   ).rejects.toMatchObject({ status: 404 });
 });
 
-test('audit failure rolls back account and binding changes', async () => {
+test('audit failure rolls back account and external key changes', async () => {
   const account = await createCloudAccount(pool, base, context);
   await pool.query(
     "CREATE FUNCTION reject_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test audit failure'; END $$",
@@ -369,7 +355,7 @@ test('audit failure rolls back account and binding changes', async () => {
         {
           ...editable(account),
           name: 'Lost',
-          external_bindings: [{ system: 'other', external_id: 'rollback' }],
+          external_keys: [{ key: 'custom-prod:rollback' }],
         },
         context,
       ),

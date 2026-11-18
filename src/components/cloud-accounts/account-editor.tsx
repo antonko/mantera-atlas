@@ -39,10 +39,8 @@ import {
 } from '@/server/domain/catalog-schema';
 import {
   accountFieldsSchema,
-  bindingKinds,
   type DomainErrorBody,
   safeUrlSchema,
-  systems,
 } from '@/server/domain/cloud-account-schema';
 import { PageHeader } from '../ui/page-header';
 import ui from '../ui/ui.module.css';
@@ -63,9 +61,6 @@ function fields(account: Entity | null): EditorFields {
           ([key]) => key in withoutName.shape,
         ),
       ),
-      external_bindings:
-        account?.external_bindings.map(({ id: _id, ...binding }) => binding) ??
-        [],
     }),
     name: account?.name ?? '',
     provider: account && 'provider' in account ? account.provider : '',
@@ -328,12 +323,6 @@ export function AccountEditor({
           ...account,
           ...form.values,
           slug: form.values.slug ?? account.slug,
-          external_bindings: form.values.external_bindings.map(
-            (binding, index) => ({
-              ...binding,
-              id: account.external_bindings[index]?.id ?? account.id,
-            }),
-          ),
         }
       : null;
   return (
@@ -688,125 +677,64 @@ export function AccountEditor({
                     </div>
                   ))}
                 </div>
-                {type !== 'Team' && (
-                  <div>
-                    <Group justify="space-between">
-                      <Title order={3}>Внешние привязки</Title>
+                <div className={styles.externalKeys}>
+                  <Group justify="space-between">
+                    <Title order={3}>Внешние ключи</Title>
+                    <Button
+                      variant="default"
+                      size="sm"
+                      disabled={form.values.external_keys.length >= 50}
+                      onClick={() =>
+                        form.insertListItem('external_keys', {
+                          key: '',
+                          url: null,
+                        })
+                      }
+                    >
+                      Добавить внешний ключ
+                    </Button>
+                  </Group>
+                  <Text size="sm" c="dimmed" mt="xs">
+                    Для поиска из выгрузок используйте формат «источник:ресурс».
+                  </Text>
+                  {form.values.external_keys.map((entry, index) => (
+                    <Stack
+                      gap="sm"
+                      className={styles.entry}
+                      key={form.key(`external_keys.${index}`)}
+                      mt="md"
+                    >
+                      <div className={styles.fields}>
+                        <TextInput
+                          label={`Внешний ключ ${index + 1}`}
+                          placeholder="cloud-prod:vm/84721"
+                          withAsterisk
+                          {...form.getInputProps(`external_keys.${index}.key`)}
+                        />
+                        <TextInput
+                          label={`URL внешнего ресурса ${index + 1}`}
+                          {...form.getInputProps(`external_keys.${index}.url`)}
+                          value={entry.url ?? ''}
+                          onChange={(event) =>
+                            form.setFieldValue(
+                              `external_keys.${index}.url`,
+                              event.currentTarget.value || null,
+                            )
+                          }
+                        />
+                      </div>
                       <Button
                         variant="default"
-                        size="sm"
-                        disabled={form.values.external_bindings.length >= 50}
                         onClick={() =>
-                          form.insertListItem('external_bindings', {
-                            system:
-                              systems.find(
-                                (system) => system === form.values.provider,
-                              ) ?? 'other',
-                            kind: null,
-                            scope: null,
-                            external_id: '',
-                            url: null,
-                          })
+                          form.removeListItem('external_keys', index)
                         }
+                        style={{ alignSelf: 'start' }}
                       >
-                        Добавить привязку
+                        Удалить внешний ключ {index + 1}
                       </Button>
-                    </Group>
-                    <Text size="sm" c="dimmed" mt="xs">
-                      Production-объекты внешних систем: идентичность, область и
-                      ссылка.
-                    </Text>
-                    {form.values.external_bindings.map((_binding, index) => (
-                      <Stack
-                        gap="sm"
-                        className={styles.entry}
-                        key={form.key(`external_bindings.${index}`)}
-                        mt="md"
-                      >
-                        <div className={styles.fields}>
-                          <Select
-                            label={`Система привязки ${index + 1}`}
-                            data={[...systems]}
-                            allowDeselect={false}
-                            {...form.getInputProps(
-                              `external_bindings.${index}.system`,
-                            )}
-                          />
-                          <Select
-                            label={`Вид привязки ${index + 1}`}
-                            data={[...bindingKinds]}
-                            clearable
-                            {...form.getInputProps(
-                              `external_bindings.${index}.kind`,
-                            )}
-                          />
-                          <TextInput
-                            label={`Scope привязки ${index + 1}`}
-                            description="Kubernetes: кластер/namespace; Argo CD: инстанс"
-                            value={
-                              form.values.external_bindings[index].scope ?? ''
-                            }
-                            onChange={(event) =>
-                              form.setFieldValue(
-                                `external_bindings.${index}.scope`,
-                                event.currentTarget.value || null,
-                              )
-                            }
-                            error={
-                              form.errors[`external_bindings.${index}.scope`]
-                            }
-                          />
-                          <TextInput
-                            label={`Внешний ID ${index + 1}`}
-                            withAsterisk
-                            {...form.getInputProps(
-                              `external_bindings.${index}.external_id`,
-                            )}
-                          />
-                          <TextInput
-                            label={`URL привязки ${index + 1}`}
-                            value={
-                              form.values.external_bindings[index].url ?? ''
-                            }
-                            onChange={(event) =>
-                              form.setFieldValue(
-                                `external_bindings.${index}.url`,
-                                event.currentTarget.value || null,
-                              )
-                            }
-                            error={
-                              form.errors[`external_bindings.${index}.url`]
-                            }
-                          />
-                        </div>
-                        {safeUrlSchema.safeParse(
-                          form.values.external_bindings[index].url,
-                        ).success && (
-                          <Anchor
-                            href={
-                              form.values.external_bindings[index].url ??
-                              undefined
-                            }
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            size="sm"
-                          >
-                            Открыть внешний объект {index + 1}
-                          </Anchor>
-                        )}
-                        <Button
-                          variant="default"
-                          onClick={() =>
-                            form.removeListItem('external_bindings', index)
-                          }
-                          style={{ alignSelf: 'start' }}
-                        >
-                          Удалить привязку {index + 1}
-                        </Button>
-                      </Stack>
-                    ))}
-                  </div>
-                )}
+                    </Stack>
+                  ))}
+                </div>
                 <Textarea
                   label="Комментарий к изменению"
                   value={comment}

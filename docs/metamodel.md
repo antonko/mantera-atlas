@@ -1,6 +1,6 @@
 # Метамодель Atlas P0
 
-**Версия:** 0.27 · **Дата:** 17 ноября 2026 года · соответствует [ТЗ](Atlas_Development_DevOps_Spec_v02.md) v0.27
+**Версия:** 0.29 · **Дата:** 18 ноября 2026 года · соответствует [ТЗ](Atlas_Development_DevOps_Spec_v02.md) v0.29
 
 Проектная детализация полей, связей и хранения по ТЗ, разделы 3–6 и 9. Требования остаются
 в ТЗ; здесь — их раскладка в таблицы и ограничения.
@@ -20,7 +20,7 @@
 Срезы [003-cloud-accounts](../specs/003-cloud-accounts/spec.md),
 [004-infrastructure-mcp](../specs/004-infrastructure-mcp/spec.md) и
 [005-teams-hosts](../specs/005-teams-hosts/spec.md) реализуют CloudAccount, Team и Host,
-их ExternalBinding, аудит и SQL-представления. У CloudAccount и Host работают
+их внешние ключи, аудит и SQL-представления. У CloudAccount и Host работают
 owner_team_id, у Host — hosted_in через cloud_account_id.
 Агенты работают через MCP. Обратные связи и вычисляемое наследование команд доступны
 в карточках; графическая визуализация и impact в текущий срез не входят по решению
@@ -50,7 +50,7 @@ owner_team_id, у Host — hosted_in через cloud_account_id.
 | Собственные поля | Строка таблицы типа |
 | Исходящие связи с одной целью | Колонки-ссылки этой строки |
 | Исходящие связи «многие ко многим» | Строки таблиц связей, где объект — источник |
-| ExternalBinding | Строки `external_bindings` этого объекта |
+| Внешние ключи | Строки `external_keys` этого объекта |
 
 - Любое изменение агрегата — одна транзакция: проверка `expected_revision`, запись, `revision + 1`, `updated_at`, событие аудита.
 - Связь редактируется в форме исходного объекта и в MCP — так же; на карточке цели она только для чтения.
@@ -70,7 +70,7 @@ owner_team_id, у Host — hosted_in через cloud_account_id.
 | `description` | text | нет | Markdown; пустое попадает в обзор качества |
 | `lifecycle` | enum | да | `planned`, `active` (по умолчанию), `deprecated`; выведенный из работы объект архивируется |
 | `criticality` | enum | нет | `low`, `medium`, `high`, `critical` |
-| `links` | jsonb | да | `[{ title, url }]`, по умолчанию `[]`; документация, дашборды, staging-адреса, Swagger, pipeline. Связей и объектов не создаёт. Production-объекты внешних систем — в `external_bindings` |
+| `links` | jsonb | да | `[{ title, url }]`, по умолчанию `[]`; документация, дашборды, staging-адреса, Swagger, pipeline. Связей и объектов не создаёт. Идентификаторы production-ресурсов — в `external_keys` |
 | `revision` | int | да | С 1; optimistic locking, ETag = ревизия |
 | `created_at`, `updated_at` | timestamptz | да | `updated_at` — для «давно не обновлявшихся» |
 | `archived_at` | timestamptz | нет | `null` — активен |
@@ -101,7 +101,7 @@ owner_team_id, у Host — hosted_in через cloud_account_id.
 | | `stack` | jsonb | да | Версия движка и расширения: `postgres 16.4`, `postgis 3.4` |
 | | `cloud_scope` | text | нет | Как у `hosts` |
 | `cloud_accounts` (`CloudAccount`) | `provider` | text | да | Непустая строка до 200 символов, пробелы по краям удаляются; произвольная площадка |
-| | `account_identifier` | text | нет | ID облака / аккаунта или логин; до 500 символов, без уникальности и автоматического создания ExternalBinding |
+| | `account_identifier` | text | нет | ID облака / аккаунта или логин; до 500 символов, без уникальности и автоматического создания внешнего ключа |
 | | `billing_entity` | text | нет | Юрлицо-плательщик, свободный текст до 500 символов; отдельной сущности не создаёт |
 | `teams` (`Team`) | `contact` | text | нет | Канал или адрес команды, до 500 символов; состав и роли не моделируются |
 | `external_dependencies` (`ExternalDependency`) | — | | | Только общие колонки и ссылки; внутреннее устройство не моделируется |
@@ -163,25 +163,32 @@ owner_team_id, у Host — hosted_in через cloud_account_id.
 | `protocol` | text | `http`, `grpc`, `amqp`… — свободная строка |
 | `runtime` | enum | Только `service_hosts`, необязательно: `docker`, `swarm`, `vm-native`, `other`; `NULL` — неизвестно. Kubernetes на Host не указывается: самостоятельно развёрнутый кластер — объект `KubernetesCluster` |
 
-## 6. ExternalBinding
+## 6. Внешние ключи
 
-Таблица `external_bindings` — ссылка объекта на production-объект внешней системы, часть агрегата объекта. Team внешних привязок не имеет: ввод в формах и MCP запрещён. Старые записи и снимки истории сохраняются для совместимости, в карточке и редакторе команд не показываются и при изменении команды не перезаписываются.
+Таблица `external_keys` хранит до 50 ключей на объект любого типа, включая Team. Ключи входят в агрегат и аудит объекта. Внутренние связи каталога отражаются в `graph_edges`.
 
 | Колонка | Тип | Обяз. | Правило |
 |---|---|---|---|
-| `id` | uuid | да | PK |
-| `object_type`, `object_id` | enum, uuid | да | Владелец; существование проверяет доменный сервис (внешнего ключа на «любую» таблицу нет) |
-| `system` | enum | да | `gitlab`, `argocd`, `kubernetes`, `yandex-cloud`, `selectel`, `timeweb`, `other`; независимый от свободного `provider` код системы, для иной системы — `other` |
-| `kind` | enum | нет | Вид внешнего объекта; список на каждую `system` в коде: `argocd` — `Application`; `kubernetes` — `Deployment`, `StatefulSet`; `gitlab` — `project`; провайдеры — `account`, `cloud`, `vm`, `cluster`, `database`, `bucket` |
-| `scope` | text | нет | Где ID уникален; формат на каждую `system` задан в Zod, значения — имена из внешней системы, а не slug Atlas: `kubernetes` — `<имя кластера>/<namespace>`, `argocd` — имя инстанса |
-| `external_id` | text | да | Стабильный ID или имя во внешней системе; для Kubernetes — имя объекта, а не UID, который меняется при пересоздании |
-| `url` | text | нет | Ссылка на карточке |
+| `key` | text | да | Первичный ключ. Формат `источник:ресурс`, до 2400 байт UTF-8 |
+| `object_type`, `object_id` | enum, uuid | да | Владелец. Индекс по паре, существование проверяет доменный сервис |
+| `url` | text | нет | HTTP(S) без логина и пароля. Переход к внешнему ресурсу |
 
-`UNIQUE NULLS NOT DISTINCT (system, kind, scope, external_id)`: внешний объект привязан не больше чем к одному объекту Atlas — на этом в P1 строится сопоставление Discovery. Попытка занять привязку другого объекта возвращает конфликт со ссылкой на владельца. Индекс по `(object_type, object_id)`.
+Источник обозначает конкретный кластер, инстанс или аккаунт. Код источника начинается
+со строчной латинской буквы или цифры и может включать строчные латинские буквы,
+цифры, точку, дефис и подчёркивание. Состав части ресурса зависит от области
+уникальности его ID. Например, `k8s-shop-prod:deployment/shop/shop-api` и
+`my-cloud-prod:vm/84721`. MCP `find_object_by_external_key` сравнивает весь ключ
+с учётом регистра после удаления пробелов по краям и включает архивные объекты.
 
-Workload Kubernetes (`Deployment`, `StatefulSet`) и Argo CD Application привязываются к `Service`: сами они объектами Atlas не являются. Service, работающий в нескольких production-кластерах, имеет по привязке на каждый. Staging-объекты внешних систем не привязываются — их адреса хранятся в `links`.
+В формах и MCP запись представлена массивом `external_keys` с элементами
+`{ key, url? }`. При обновлении пропущенный массив сохраняется, пустой очищает ключи.
+Конфликт ключа возвращает сведения о владельце. Изменение ключей и аудит сохраняются
+одной транзакцией. Staging и справочные URL хранятся в обычных `links`.
 
-Примеры: Argo CD — `argocd / Application / argocd-main / shop-api` у Service `shop-api`; Kubernetes — `kubernetes / Deployment / yc-k8s-prod/shop / shop-api` у того же Service; GitLab — `gitlab / project / — / shop/shop-api` у Repository; Yandex Cloud — `yandex-cloud / cloud / — / <cloud_id>` у CloudAccount (ресурсы лежат в облаке, платёжный аккаунт — другая сущность); Selectel — `selectel / account / — / <номер аккаунта>`.
+Миграция переносит старые привязки в ключи `legacy:[system,kind,scope,external_id]`
+вместе с URL, без определения инстанса по косвенным данным. Для значений длиннее
+2400 байт используется `legacy:sha256/<хеш>`. Старые снимки читаются и
+восстанавливаются в новом формате, события в БД остаются прежними.
 
 ## 7. Схема объекта
 
@@ -258,7 +265,7 @@ Workload Kubernetes (`Deployment`, `StatefulSet`) и Argo CD Application при�
 
 | Представление | Колонки | Для чего |
 |---|---|---|
-| `catalog_objects` | `object_type`, общие колонки раздела 3, `search_text` (hostname, IP, URL репозитория, `stack`, `external_id` привязок) | Поиск `Cmd/Ctrl+K`, обзор качества, проверка ссылок «на любой объект», журнал |
+| `catalog_objects` | `object_type`, общие колонки раздела 3, `search_text` (hostname, IP, URL репозитория, `stack`, внешние ключи) | Поиск `Cmd/Ctrl+K`, обзор качества, проверка ссылок «на любой объект», журнал |
 | `graph_edges` | `relation_type`, `source_type`, `source_id`, `target_type`, `target_id`, `required`, `purpose`, `protocol`, `runtime` | Связи в обе стороны на карточке, рецепты схем, impact, обзор качества |
 
 Оба — `UNION ALL` по таблицам объектов и связей; колонки-ссылки попадают в `graph_edges` строками, где ссылка не `NULL`. Атрибут, которого нет у таблицы, — `NULL`; `runtime` берётся из `service_hosts`, у строк `service_clusters` — константа `kubernetes`. Всё содержимое `graph_edges` — исходные связи; выведенных рёбер нет.
@@ -293,7 +300,7 @@ Workload Kubernetes (`Deployment`, `StatefulSet`) и Argo CD Application при�
 - **Частичное размещение:** Service или DataResource, затронутый по `runs_on`, у которого есть неархивные `runs_on` на площадки вне затронутых, получает пометку «есть площадки вне отказа» с числом затронутых и всех площадок. Это не меняет силу пути и не исключает объект из результата: Atlas показывает потенциальное влияние и не делает вывода о доступности.
 - Ответственные в результате: эффективный владелец отказавшего объекта и эффективные владельцы затронутых Service и Product.
 
-Экспорт JSON: `{ format_version, exported_at, objects: { products, services, repositories, hosts, kubernetes_clusters, data_resources, cloud_accounts, teams, external_dependencies }, relations: { service_dependencies, service_integrations, service_repositories, service_hosts, service_clusters, service_data_resources, data_resource_hosts, data_resource_clusters }, external_bindings, diagrams }`; ссылки с одной целью — колонками внутри объектов, атрибуты связей — полями строк `relations`, у `diagrams` вложены `nodes` и `edges`. Аудит не экспортируется.
+Экспорт JSON: `{ format_version, exported_at, objects: { products, services, repositories, hosts, kubernetes_clusters, data_resources, cloud_accounts, teams, external_dependencies }, relations: { service_dependencies, service_integrations, service_repositories, service_hosts, service_clusters, service_data_resources, data_resource_hosts, data_resource_clusters }, external_keys, diagrams }`; ссылки с одной целью — колонками внутри объектов, атрибуты связей — полями строк `relations`, у `diagrams` вложены `nodes` и `edges`. Аудит не экспортируется.
 
 Импорт — только в пустой каталог, иначе ошибка без изменений. Он идёт через доменный сервис с `origin = import`, одной транзакцией, и сохраняет UUID; UUID проверяется на уникальность по всем типам. Ссылки-колонки между типами не образуют циклов, поэтому объекты вставляются сразу со ссылками в порядке Team → CloudAccount → Product, Repository → ExternalDependency, Host, KubernetesCluster, DataResource → Service, затем строки таблиц связей и binding, затем схемы. После вставки на каждый агрегат пишется одно событие `create` с полным снимком; `revision` начинается с 1.
 
@@ -306,7 +313,7 @@ P1 добавит миграциями `sources`, `observations`, `discovery_run
 | 1 | 3.2 | Product у Service необязателен | `services.product_id` может быть `NULL` |
 | 2 | 3.3 | Кардинальность `part_of` не задана | 0..1 — однозначный drill-down и хлебные крошки |
 | 3 | 3.2 | Где хранить runtime, если площадок несколько | Колонка `service_hosts.runtime`; у `service_clusters` колонки нет — всегда `kubernetes`. Сочетание runtime с типом площадки обеспечивает схема, отдельная проверка не нужна |
-| 4 | 1, 3.2 | Как указать staging, если окружений нет | Только `links`; поля `staging_url` нет; `external_bindings` — только production-объекты внешних систем |
+| 4 | 1, 3.2 | Как указать staging, если окружений нет | Только `links`; поля `staging_url` нет; `external_keys` — только production-ресурсы |
 | 5 | 3.2 | Что значит «без своей команды» при наследовании | Нет своего владельца; иначе наследования нет |
 | 6 | 3.1 | Значения `lifecycle` и `criticality` не заданы | Раздел 3; отдельного `retired` нет — выведенный из работы объект архивируется |
 | 7 | 3.2 | Значения `kind` у Service, Repository, Host не заданы | Раздел 4; новые значения, как и runtime, — правкой константы в коде |

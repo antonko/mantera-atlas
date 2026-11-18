@@ -40,7 +40,7 @@ export const fieldLabels: Record<string, string> = {
   lifecycle: 'Состояние',
   criticality: 'Критичность',
   links: 'Ссылки',
-  external_bindings: 'Внешние привязки',
+  external_keys: 'Внешние ключи',
   archived_at: 'Архив',
   id: 'UUID',
 };

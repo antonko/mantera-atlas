@@ -1,5 +1,9 @@
 # Данные CloudAccount
 
+> С 18.11.2026 универсальные внешние ключи заменяют прежние привязки у всех типов.
+> Действующие правила описаны в [метамодели](../../docs/metamodel.md#6-внешние-ключи) и
+> [контракте MCP](../004-infrastructure-mcp/contracts/mcp.md).
+
 Источник: [метамодель](../../docs/metamodel.md), §1–4, 6, 8.
 
 `cloud_accounts`: id UUID, slug UNIQUE (включая архив), name (1–200), description nullable,

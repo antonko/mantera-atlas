@@ -12,6 +12,12 @@ import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { createPool } from '@/server/db/client';
 import { applyMigrations } from '@/server/db/migrate';
+import {
+  findEntityByExternalKey,
+  getEntityHistory,
+  operateEntity,
+  updateEntity,
+} from '@/server/domain/catalog';
 
 test('migrations are idempotent and create the cloud account schema', async () => {
   const pool = createPool('TEST_DATABASE_URL');
@@ -59,13 +65,23 @@ test('migrations are idempotent and create the cloud account schema', async () =
       "INSERT INTO hosts (name,slug,cloud_account_id,operator_team_id) VALUES ('Сервер','host',$1,$2)",
       [account.id, retired],
     );
+    const {
+      rows: [binding],
+    } = await pool.query(
+      "INSERT INTO external_bindings (object_type,object_id,system,kind,scope,external_id,url) VALUES ('CloudAccount',$1,'other','cloud','scope/production',$2,'https://example.net/cloud') RETURNING id,system,kind,scope,external_id,url",
+      [account.id, 'old/"key"'],
+    );
+    await pool.query(
+      "INSERT INTO external_bindings (object_type,object_id,system,external_id) VALUES ('Team',$1,'gitlab','legacy-team')",
+      [owner],
+    );
     await pool.query(
       `INSERT INTO audit_events
       (transaction_id,object_type,object_id,action,origin,actor_kind,revision,changed_fields,"after",related_object_ids)
-      VALUES (gen_random_uuid(),'CloudAccount',$1,'create','web','anonymous',1,ARRAY['name','owner_team_id','operator_team_id'],$2,$3)`,
+      VALUES (gen_random_uuid(),'CloudAccount',$1,'create','web','anonymous',1,ARRAY['name','owner_team_id','operator_team_id','external_bindings'],$2,$3)`,
       [
         account.id,
-        JSON.stringify({ ...account, external_bindings: [] }),
+        JSON.stringify({ ...account, external_bindings: [binding] }),
         [owner, retired],
       ],
     );
@@ -87,7 +103,12 @@ test('migrations are idempotent and create the cloud account schema', async () =
     ).rows[0];
     expect(event.after).not.toHaveProperty('operator_team_id');
     expect(event.after.owner_team_id).toBe(owner);
-    expect(event.changed_fields).toEqual(['name', 'owner_team_id']);
+    expect(event.changed_fields).toEqual([
+      'name',
+      'owner_team_id',
+      'external_bindings',
+    ]);
+    expect(event.after.external_bindings).toEqual([binding]);
     expect(event.related_object_ids).toEqual([owner]);
     expect(
       (
@@ -106,7 +127,7 @@ test('migrations are idempotent and create the cloud account schema', async () =
           'SELECT count(*)::int AS count FROM drizzle.__drizzle_migrations',
         )
       ).rows[0].count,
-    ).toBe(2);
+    ).toBe(3);
     expect(
       (
         await pool.query(
@@ -125,10 +146,62 @@ test('migrations are idempotent and create the cloud account schema', async () =
         { tablename: 'cloud_accounts' },
         { tablename: 'teams' },
         { tablename: 'hosts' },
-        { tablename: 'external_bindings' },
+        { tablename: 'external_keys' },
         { tablename: 'audit_events' },
       ]),
     );
+    expect(
+      (
+        await pool.query(
+          "SELECT to_regclass('public.external_bindings') AS old_table",
+        )
+      ).rows[0].old_table,
+    ).toBeNull();
+    const key = `legacy:${JSON.stringify([binding.system, binding.kind, binding.scope, binding.external_id])}`;
+    const externalKeys = [{ key, url: binding.url }];
+    expect(await findEntityByExternalKey(pool, key)).toMatchObject({
+      id: account.id,
+      object_type: 'CloudAccount',
+    });
+    expect(
+      await findEntityByExternalKey(
+        pool,
+        'legacy:["gitlab",null,null,"legacy-team"]',
+      ),
+    ).toMatchObject({ id: owner, object_type: 'Team' });
+    expect(
+      (await getEntityHistory(pool, 'CloudAccount', account.id)).items[0],
+    ).toMatchObject({
+      changed_fields: ['name', 'owner_team_id', 'external_keys'],
+      after: { external_keys: externalKeys },
+    });
+    const context = { origin: 'web' as const };
+    await updateEntity(
+      pool,
+      'CloudAccount',
+      account.id,
+      {
+        name: account.name,
+        provider: account.provider,
+        external_keys: [],
+        expected_revision: 1,
+      },
+      context,
+    );
+    expect(await findEntityByExternalKey(pool, key)).toBeNull();
+    expect(
+      await operateEntity(
+        pool,
+        'CloudAccount',
+        account.id,
+        'revert',
+        {
+          expected_revision: 2,
+          target_revision: 1,
+        },
+        context,
+      ),
+    ).toMatchObject({ external_keys: externalKeys, owner_team_id: owner });
   } finally {
     await pool.end();
   }

@@ -48,7 +48,7 @@ export const ipAddressesSchema = z
     'IP-адреса не должны повторяться',
   );
 export const teamFieldsSchema = common
-  .omit({ lifecycle: true, criticality: true, external_bindings: true })
+  .omit({ lifecycle: true, criticality: true })
   .extend({
     contact: z.string().trim().max(500).nullable().default(null),
   });
@@ -68,7 +68,6 @@ const metadata = accountSchema.pick({
   created_at: true,
   updated_at: true,
   archived_at: true,
-  external_bindings: true,
 });
 export const teamSchema = teamFieldsSchema.extend(metadata.shape).extend({
   lifecycle: z.literal('active').default('active'),
@@ -86,9 +85,11 @@ export const createHostSchema = hostFieldsSchema.extend({
   comment: z.string().trim().max(2000).nullable().optional(),
 });
 export const updateTeamSchema = createTeamSchema.extend({
+  external_keys: updateAccountSchema.shape.external_keys,
   expected_revision: revisionSchema,
 });
 export const updateHostSchema = createHostSchema.extend({
+  external_keys: updateAccountSchema.shape.external_keys,
   expected_revision: revisionSchema,
 });
 export const catalogEventSchema = eventSchema.extend({

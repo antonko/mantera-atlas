@@ -30,18 +30,13 @@ function editable(type: ObjectType, entity: Entity) {
         ([key]) => key in entityFieldsSchemas[type].shape,
       ),
     ),
-    ...(type !== 'Team' && {
-      external_bindings: entity.external_bindings.map(
-        ({ id: _id, ...value }) => value,
-      ),
-    }),
     expected_revision: entity.revision,
   };
 }
 beforeEach(async () => {
   await applyMigrations(pool);
   await pool.query(
-    'TRUNCATE hosts,cloud_accounts,teams,external_bindings,audit_events RESTART IDENTITY',
+    'TRUNCATE hosts,cloud_accounts,teams,external_keys,audit_events RESTART IDENTITY',
   );
 });
 afterAll(() => pool.end());
@@ -185,7 +180,7 @@ test('strict fields, IP normalization, ordered unique stack and input validation
   expect(host.stack.map((item) => item.name)).toEqual(['ubuntu', 'docker']);
 });
 
-test('combined filters are applied before pagination; literals, contact, hostname, IP, stack and bindings are searchable', async () => {
+test('combined filters are applied before pagination; literals, contact, hostname, IP, stack and external keys are searchable', async () => {
   const owner = await createEntity(
     pool,
     'Team',
@@ -211,9 +206,7 @@ test('combined filters are applied before pagination; literals, contact, hostnam
         cloud_account_id: account.id,
         ip_addresses: [`10.0.0.${index + 1}`],
         stack: [{ name: 'ubuntu', version: '24.04' }],
-        external_bindings: [
-          { system: 'other', external_id: `node-id-${index}` },
-        ],
+        external_keys: [{ key: `custom-prod:node-id-${index}` }],
       },
       context,
     );
@@ -379,24 +372,24 @@ test('relations, inherited responsibility, related audit, archive restrictions, 
   ]);
 });
 
-test('binding identity is global across types and failed audit rolls back the entire aggregate', async () => {
-  const binding = { system: 'other', kind: 'vm', external_id: 'global-id' };
+test('external keys are unique across types and failed audit rolls back the entire aggregate', async () => {
+  const externalKey = { key: 'new-cloud:vm/global-id' };
   const account = await createEntity(
     pool,
     'CloudAccount',
-    { name: 'Account', provider: 'other', external_bindings: [binding] },
+    { name: 'Account', provider: 'other', external_keys: [externalKey] },
     context,
   );
   await expect(
     createEntity(
       pool,
       'Host',
-      { name: 'Other', external_bindings: [binding] },
+      { name: 'Other', external_keys: [externalKey] },
       context,
     ),
   ).rejects.toMatchObject({
     body: {
-      code: 'BINDING_CONFLICT',
+      code: 'EXTERNAL_KEY_CONFLICT',
       existing: { id: account.id, object_type: 'CloudAccount' },
     },
   });
@@ -427,63 +420,44 @@ test('binding identity is global across types and failed audit rolls back the en
   ).toHaveLength(1);
 });
 
-test('Team rejects bindings and preserves legacy records through edits and revert', async () => {
-  const team = await createEntity(
+test('Team keys support edits, archive and revert', async () => {
+  const original = await createEntity(
     pool,
     'Team',
-    { name: 'Legacy team' },
+    { name: 'DevOps', external_keys: [{ key: 'gitlab-main:group/60' }] },
     context,
   );
-  await pool.query(
-    "INSERT INTO external_bindings (object_type,object_id,system,external_id) VALUES ('Team',$1,'other','legacy-team')",
-    [team.id],
-  );
-  const original = await getEntity(pool, 'Team', team.id);
-  await expect(
-    updateEntity(
-      pool,
-      'Team',
-      team.id,
-      {
-        ...editable('Team', original),
-        external_bindings: [{ system: 'other', external_id: 'new-team' }],
-      },
-      context,
-    ),
-  ).rejects.toThrow();
   const changed = await updateEntity(
     pool,
     'Team',
-    team.id,
+    original.id,
     {
       ...editable('Team', original),
-      contact: 'ops@example.com',
+      external_keys: [{ key: 'gitlab-main:group/67' }],
     },
     context,
   );
   const archived = await operateEntity(
     pool,
     'Team',
-    team.id,
+    original.id,
     'archive',
-    {
-      expected_revision: changed.revision,
-    },
+    { expected_revision: changed.revision },
     context,
   );
+  expect(archived.external_keys).toEqual(changed.external_keys);
   const reverted = await operateEntity(
     pool,
     'Team',
-    team.id,
+    original.id,
     'revert',
-    {
-      expected_revision: archived.revision,
-      target_revision: 1,
-    },
+    { expected_revision: archived.revision, target_revision: 1 },
     context,
   );
-  expect(reverted.external_bindings).toEqual(original.external_bindings);
-  expect((await getEntityHistory(pool, 'Team', team.id)).items).toHaveLength(4);
+  expect(reverted.external_keys).toEqual(original.external_keys);
+  expect(
+    (await getEntityHistory(pool, 'Team', original.id)).items,
+  ).toHaveLength(4);
 });
 
 test('concurrent writes have one winner and one audit event', async () => {

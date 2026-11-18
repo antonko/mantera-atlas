@@ -15,6 +15,13 @@
       "when": 1794943733079,
       "tag": "0001_remove_operator",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795017324167,
+      "tag": "0002_universal_external_keys",
+      "breakpoints": true
     }
   ]
 }

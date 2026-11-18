@@ -3,6 +3,7 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 import {
   createEntity,
+  findEntityByExternalKey,
   getEntity,
   getEntityHistory,
   getRelations,
@@ -20,6 +21,7 @@ import {
 import {
   changesQuerySchema,
   createAccountSchema,
+  externalKeySchema,
   historyQuerySchema,
   listQuerySchema,
   operationSchema,
@@ -193,10 +195,7 @@ export function createInfrastructureServer(
     server.registerTool(
       `create_${singular}`,
       {
-        description:
-          type === 'Team'
-            ? 'Создать Team; занятый slug возвращает конфликт, внешние привязки недоступны.'
-            : 'Создать Host; занятый slug и внешняя идентичность возвращают конфликт.',
+        description: `Создать ${type}. Занятый slug или внешний ключ возвращает конфликт.`,
         inputSchema: createSchemas[type],
       },
       async (input: unknown) =>
@@ -237,6 +236,15 @@ export function createInfrastructureServer(
         run(() => getEntityHistory(pool, type, id, input)),
     );
   }
+  server.registerTool(
+    'find_object_by_external_key',
+    {
+      description:
+        'Точное совпадение внешнего ключа среди всех объектов, включая архивные. Возвращает ссылку на объект или null.',
+      inputSchema: z.strictObject({ key: externalKeySchema }),
+    },
+    async ({ key }) => run(() => findEntityByExternalKey(pool, key)),
+  );
   server.registerTool(
     'get_object_relations',
     {

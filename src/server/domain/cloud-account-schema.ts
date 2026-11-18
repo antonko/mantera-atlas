@@ -14,27 +14,6 @@ export const actions = [
   'restore',
   'revert',
 ] as const;
-export const systems = [
-  'gitlab',
-  'argocd',
-  'kubernetes',
-  'yandex-cloud',
-  'selectel',
-  'timeweb',
-  'other',
-] as const;
-export const bindingKinds = [
-  'project',
-  'Application',
-  'Deployment',
-  'StatefulSet',
-  'account',
-  'cloud',
-  'vm',
-  'cluster',
-  'database',
-  'bucket',
-] as const;
 export const slugSchema = z
   .string()
   .min(1)
@@ -61,45 +40,22 @@ export const linkSchema = z.strictObject({
   title: z.string().trim().min(1).max(200),
   url: safeUrlSchema,
 });
-export const bindingSchema = z
-  .strictObject({
-    system: z.enum(systems),
-    kind: z.enum(bindingKinds).nullable().default(null),
-    scope: z.string().trim().min(1).max(500).nullable().default(null),
-    external_id: z.string().trim().min(1).max(500),
-    url: safeUrlSchema.nullable().default(null),
-  })
-  .superRefine((value, ctx) => {
-    const kinds =
-      value.system === 'gitlab'
-        ? ['project']
-        : value.system === 'argocd'
-          ? ['Application']
-          : value.system === 'kubernetes'
-            ? ['Deployment', 'StatefulSet']
-            : ['account', 'cloud', 'vm', 'cluster', 'database', 'bucket'];
-    if (value.kind && !kinds.includes(value.kind))
-      ctx.addIssue({
-        code: 'custom',
-        path: ['kind'],
-        message: 'Вид привязки не соответствует системе',
-      });
-    if (
-      value.system === 'kubernetes' &&
-      !/^[^/\s]+\/[^/\s]+$/.test(value.scope ?? '')
-    )
-      ctx.addIssue({
-        code: 'custom',
-        path: ['scope'],
-        message: 'Укажите кластер/namespace',
-      });
-    if (value.system === 'argocd' && !value.scope?.trim())
-      ctx.addIssue({
-        code: 'custom',
-        path: ['scope'],
-        message: 'Укажите имя инстанса Argo CD',
-      });
-  });
+export const externalKeySchema = z
+  .string()
+  .trim()
+  .regex(
+    /^[a-z0-9][a-z0-9._-]*:\S[^\r\n]*$/,
+    'Используйте формат источник:ресурс',
+  )
+  .refine(
+    (value) =>
+      !value.includes('\0') && new TextEncoder().encode(value).length <= 2400,
+    'Ключ не должен содержать нулевой символ или превышать 2400 байт',
+  );
+const externalKeyEntrySchema = z.strictObject({
+  key: externalKeySchema,
+  url: safeUrlSchema.nullable().default(null),
+});
 export const accountFieldsSchema = z.strictObject({
   name: z.string().trim().min(1, 'Укажите название').max(200),
   slug: slugSchema.optional(),
@@ -111,13 +67,16 @@ export const accountFieldsSchema = z.strictObject({
   lifecycle: z.enum(lifecycles).default('active'),
   criticality: z.enum(criticalities).nullable().default(null),
   links: z.array(linkSchema).max(50).default([]),
-  external_bindings: z.array(bindingSchema).max(50).default([]),
+  external_keys: z.array(externalKeyEntrySchema).max(50).default([]),
 });
 export const createAccountSchema = accountFieldsSchema.extend({
   comment: nullableText(2000).optional(),
 });
 export const revisionSchema = z.number().int().positive();
 export const updateAccountSchema = createAccountSchema.extend({
+  external_keys: accountFieldsSchema.shape.external_keys
+    .removeDefault()
+    .optional(),
   expected_revision: revisionSchema,
 });
 export const operationSchema = z.strictObject({
@@ -134,7 +93,6 @@ export const accountSchema = accountFieldsSchema.extend({
   created_at: z.iso.datetime(),
   updated_at: z.iso.datetime(),
   archived_at: z.iso.datetime().nullable(),
-  external_bindings: z.array(bindingSchema.extend({ id: uuidSchema })),
 });
 export const listQuerySchema = z.strictObject({
   page: z.coerce.number().int().min(1).max(100000).default(1),

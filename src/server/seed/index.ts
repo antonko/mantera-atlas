@@ -29,11 +29,9 @@ export async function seed(pool: Pool) {
       slug: 'yc-shop',
       provider: 'yandex-cloud',
       description: 'Production-аккаунт продукта SHOP',
-      external_bindings: [
+      external_keys: [
         {
-          system: 'yandex-cloud',
-          kind: 'cloud',
-          external_id: 'demo-cloud-shop',
+          key: 'yc-shop:cloud/demo-cloud-shop',
           url: 'https://console.yandex.cloud/',
         },
       ],

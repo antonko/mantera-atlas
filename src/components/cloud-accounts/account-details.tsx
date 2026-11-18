@@ -16,8 +16,8 @@ import { CloudIcon } from '@phosphor-icons/react/dist/ssr/Cloud';
 import { FileTextIcon } from '@phosphor-icons/react/dist/ssr/FileText';
 import { GraphIcon } from '@phosphor-icons/react/dist/ssr/Graph';
 import { InfoIcon } from '@phosphor-icons/react/dist/ssr/Info';
+import { KeyIcon } from '@phosphor-icons/react/dist/ssr/Key';
 import { LinkSimpleIcon } from '@phosphor-icons/react/dist/ssr/LinkSimple';
-import { PlugsConnectedIcon } from '@phosphor-icons/react/dist/ssr/PlugsConnected';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
@@ -296,61 +296,6 @@ export function AccountDetails({
       </Stack>
     </section>
   );
-  const bindings = (
-    <section className={ui.card}>
-      <Title order={2} mb="md" className={presentation.sectionTitle}>
-        <PlugsConnectedIcon size={20} aria-hidden="true" />
-        Внешние привязки{' '}
-        <Badge color="gray">{account.external_bindings.length}</Badge>
-      </Title>
-      {account.external_bindings.length ? (
-        <Stack gap="md">
-          {account.external_bindings.map((binding) => (
-            <div key={binding.id} className={styles.entry}>
-              <dl className={styles.details}>
-                <div>
-                  <dt>Система</dt>
-                  <dd>{binding.system}</dd>
-                </div>
-                <div>
-                  <dt>Вид</dt>
-                  <dd>{binding.kind || 'Не указан'}</dd>
-                </div>
-                <div>
-                  <dt>Scope</dt>
-                  <dd>{binding.scope || 'Не указан'}</dd>
-                </div>
-                <div>
-                  <dt>Внешний ID</dt>
-                  <dd>
-                    <code>{binding.external_id}</code>
-                  </dd>
-                </div>
-                <div>
-                  <dt>Ссылка</dt>
-                  <dd>
-                    {binding.url ? (
-                      <Anchor
-                        href={binding.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        {binding.url}
-                      </Anchor>
-                    ) : (
-                      'Не указана'
-                    )}
-                  </dd>
-                </div>
-              </dl>
-            </div>
-          ))}
-        </Stack>
-      ) : (
-        <Text c="dimmed">Внешние привязки не указаны</Text>
-      )}
-    </section>
-  );
   const metadata = (
     <section className={ui.card}>
       <Title order={2} mb="md" className={presentation.sectionTitle}>
@@ -447,6 +392,44 @@ export function AccountDetails({
               {information}
               {description}
               {links}
+              {account.external_keys.length > 0 && (
+                <section className={ui.card}>
+                  <Title
+                    order={2}
+                    mb="md"
+                    className={presentation.sectionTitle}
+                  >
+                    <KeyIcon size={20} aria-hidden="true" />
+                    Внешние ключи
+                  </Title>
+                  <ul className={presentation.linkList}>
+                    {account.external_keys.map(({ key, url }) => (
+                      <li
+                        key={key}
+                        className={url ? undefined : styles.externalKey}
+                      >
+                        {url ? (
+                          <Anchor
+                            href={url}
+                            className={presentation.linkRow}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            <span className={presentation.rowText}>
+                              <span>
+                                <code>{key}</code>
+                              </span>
+                            </span>
+                            <ArrowUpRightIcon size={18} aria-hidden="true" />
+                          </Anchor>
+                        ) : (
+                          <code>{key}</code>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
             </div>
             <aside
               className={`${ui.surfaceStack} ${styles.detailSidebar}`}
@@ -465,7 +448,6 @@ export function AccountDetails({
                 grouped
               />
             )}
-            {type !== 'Team' && bindings}
           </div>
         </Tabs.Panel>
         <Tabs.Panel value="history">{history}</Tabs.Panel>
