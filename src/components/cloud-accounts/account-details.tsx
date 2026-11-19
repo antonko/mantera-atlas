@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  ActionIcon,
   Anchor,
   Badge,
   Button,
@@ -110,19 +111,22 @@ export function AccountDetails({
     });
   }
   function editButton(section: EditorScope) {
+    const label =
+      section === 'details' ? 'Редактировать кластер' : 'Редактировать связи';
     return (
-      <Button
+      <ActionIcon
         variant="light"
-        leftSection={<PencilSimpleIcon size={18} aria-hidden="true" />}
+        aria-label={label}
         aria-haspopup="dialog"
         aria-disabled={refreshing || undefined}
+        title={label}
         ml="auto"
         onClick={() => {
           if (!refreshing) setEditor(section);
         }}
       >
-        {section === 'details' ? 'Редактировать' : 'Редактировать связи'}
-      </Button>
+        <PencilSimpleIcon size={20} aria-hidden="true" />
+      </ActionIcon>
     );
   }
   const relationCount =
