@@ -777,12 +777,17 @@ export function AccountEditor({
                     {form.errors.stack}
                   </Text>
                   {form.values.stack.map((_, index) => (
-                    <Group key={form.key(`stack.${index}`)} align="end">
+                    <div
+                      key={form.key(`stack.${index}`)}
+                      className={styles.row}
+                    >
                       <TextInput
+                        className={styles.rowField}
                         label={`Компонент ${index + 1}`}
                         {...form.getInputProps(`stack.${index}.name`)}
                       />
                       <TextInput
+                        className={styles.rowField}
                         label={`Версия ${index + 1}`}
                         maxLength={50}
                         {...form.getInputProps(`stack.${index}.version`)}
@@ -794,7 +799,7 @@ export function AccountEditor({
                       >
                         Удалить
                       </Button>
-                    </Group>
+                    </div>
                   ))}
                 </Stack>
               )}
@@ -836,13 +841,22 @@ export function AccountEditor({
                     className={`${styles.row} ${styles.entry}`}
                   >
                     <TextInput
+                      className={styles.rowField}
                       label={`Название ссылки ${index + 1}`}
                       {...form.getInputProps(`links.${index}.title`)}
                     />
                     <TextInput
+                      className={styles.rowField}
                       label={`URL ссылки ${index + 1}`}
                       {...form.getInputProps(`links.${index}.url`)}
                     />
+                    <Button
+                      variant="default"
+                      onClick={() => form.removeListItem('links', index)}
+                      aria-label={`Удалить ссылку ${index + 1}`}
+                    >
+                      Удалить
+                    </Button>
                     {safeUrlSchema.safeParse(form.values.links[index].url)
                       .success && (
                       <Anchor
@@ -854,13 +868,6 @@ export function AccountEditor({
                         Открыть ссылку {index + 1}
                       </Anchor>
                     )}
-                    <Button
-                      variant="default"
-                      onClick={() => form.removeListItem('links', index)}
-                      aria-label={`Удалить ссылку ${index + 1}`}
-                    >
-                      Удалить
-                    </Button>
                   </div>
                 ))}
               </div>
@@ -892,14 +899,16 @@ export function AccountEditor({
                     key={form.key(`external_keys.${index}`)}
                     mt="md"
                   >
-                    <div className={styles.fields}>
+                    <div className={styles.row}>
                       <TextInput
+                        className={styles.rowField}
                         label={`Внешний ключ ${index + 1}`}
                         placeholder="Например, 84721"
                         withAsterisk
                         {...form.getInputProps(`external_keys.${index}.key`)}
                       />
                       <TextInput
+                        className={styles.rowField}
                         label={`URL внешнего ресурса ${index + 1}`}
                         {...form.getInputProps(`external_keys.${index}.url`)}
                         value={entry.url ?? ''}

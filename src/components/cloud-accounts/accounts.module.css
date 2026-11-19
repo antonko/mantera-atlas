@@ -20,17 +20,37 @@
   margin-bottom: var(--mantine-spacing-md);
 }
 .row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: 1rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--mantine-spacing-sm);
 }
-.row > * {
-  flex: 1 1 10rem;
-  min-width: 0;
+.row > button,
+.row > a {
+  justify-self: start;
 }
-.row > button {
-  flex: 0 0 auto;
+@supports (grid-template-rows: subgrid) {
+  @media (min-width: 36em) {
+    .row {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0 var(--mantine-spacing-md);
+    }
+    .rowField {
+      display: grid;
+      grid-row: 1 / span 3;
+      grid-template-rows: subgrid;
+    }
+    .row > button {
+      grid-area: 2 / 3;
+      align-self: start;
+    }
+    .row > a {
+      grid-area: 4 / 2;
+      margin-block-start: var(--mantine-spacing-xs);
+    }
+  }
+}
+.row.entry {
+  margin-block-start: var(--mantine-spacing-sm);
 }
 .entry {
   border-top: 1px solid var(--atlas-divider);
