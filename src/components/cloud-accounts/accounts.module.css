@@ -221,3 +221,18 @@
 .historyDrawer {
   overflow-wrap: anywhere;
 }
+
+.historyDrawerContent {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.historyDrawerHeader {
+  flex-shrink: 0;
+}
+
+.historyDrawerBody {
+  min-height: 0;
+  overflow: auto;
+}

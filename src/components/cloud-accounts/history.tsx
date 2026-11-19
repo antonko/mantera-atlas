@@ -150,9 +150,10 @@ export function EventList({
   onRestore?: RestoreVersion;
 }) {
   const [selected, setSelected] = useState<AuditEvent | null>(null);
-  useFocusReturn({ opened: selected !== null });
+  const [opened, setOpened] = useState(false);
+  useFocusReturn({ opened });
 
-  if (!items.length && !selected)
+  if (!items.length && !opened)
     return (
       <ContentState
         kind="empty"
@@ -176,7 +177,10 @@ export function EventList({
                 className={styles.historyRow}
                 w="100%"
                 aria-haspopup="dialog"
-                onClick={() => setSelected(event)}
+                onClick={() => {
+                  setSelected(event);
+                  setOpened(true);
+                }}
               >
                 <Group
                   component="span"
@@ -235,15 +239,13 @@ export function EventList({
           );
         })}
       </Stack>
-      {selected && (
-        <EventDrawer
-          key={selected.event_id}
-          event={selected}
-          object={object}
-          onRestore={onRestore}
-          onClose={() => setSelected(null)}
-        />
-      )}
+      <EventDrawer
+        event={selected}
+        object={object}
+        onRestore={onRestore}
+        opened={opened}
+        onClose={() => setOpened(false)}
+      />
     </>
   );
 }
@@ -252,29 +254,34 @@ function EventDrawer({
   event,
   object,
   onRestore,
+  opened,
   onClose,
 }: {
-  event: AuditEvent;
+  event: AuditEvent | null;
   object?: HistoryObject;
   onRestore?: RestoreVersion;
+  opened: boolean;
   onClose: () => void;
 }) {
-  const [opened, setOpened] = useState(true);
   const [expected, setExpected] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [operationError, setOperationError] = useState('');
   const own =
-    object?.id === event.object_id && object?.type === event.object_type;
-  const canRestore = own && event.revision < object.revision && onRestore;
-  const target = event.revision;
+    event &&
+    object?.id === event.object_id &&
+    object.type === event.object_type;
+  const target = event?.revision;
+  const canRestore =
+    own && target !== undefined && target < object.revision && onRestore;
 
   async function restore() {
-    if (!onRestore || expected === null || saving) return;
+    if (!onRestore || target === undefined || expected === null || saving)
+      return;
     setSaving(true);
     try {
       const error = await onRestore(target, expected);
       if (error) setOperationError(error);
-      else setOpened(false);
+      else onClose();
     } catch {
       setOperationError('Не удалось откатить версию. Повторите попытку.');
     } finally {
@@ -286,96 +293,111 @@ function EventDrawer({
   return (
     <Drawer
       opened={opened}
-      onClose={() => setOpened(false)}
-      onExitTransitionEnd={onClose}
+      onClose={onClose}
+      onExitTransitionEnd={() => setOperationError('')}
       position="right"
       size="min(100%, 48rem)"
       padding="lg"
-      title={`${actionLabels[event.action]} · версия ${target}`}
+      title={event && `${actionLabels[event.action]} · версия ${target}`}
+      classNames={{
+        content: styles.historyDrawerContent,
+        header: styles.historyDrawerHeader,
+        body: styles.historyDrawerBody,
+      }}
       closeButtonProps={{ 'aria-label': 'Закрыть подробности изменения' }}
       returnFocus={false}
       trapFocus={expected === null}
       closeOnEscape={expected === null}
       closeOnClickOutside={expected === null}
     >
-      <Stack gap="lg" className={styles.historyDrawer}>
-        <Stack gap={4}>
-          <Text fw={600}>{event.after.name}</Text>
-          <Text size="sm" c="dimmed">
-            {entityLabels[event.object_type]} ·{' '}
-            {eventTime.format(new Date(event.occurred_at))} МСК
-          </Text>
-          {event.reverted_to_revision !== null && (
-            <Text size="sm">
-              Восстановлена версия {event.reverted_to_revision}
+      {event && (
+        <Stack gap="lg" className={styles.historyDrawer}>
+          <Stack gap={4}>
+            <Text fw={600}>{event.after.name}</Text>
+            <Text size="sm" c="dimmed">
+              {entityLabels[event.object_type]} ·{' '}
+              {eventTime.format(new Date(event.occurred_at))} МСК
             </Text>
+            {event.reverted_to_revision !== null && (
+              <Text size="sm">
+                Восстановлена версия {event.reverted_to_revision}
+              </Text>
+            )}
+          </Stack>
+          {canRestore ? (
+            <div>
+              <Button
+                variant="light"
+                onClick={() => {
+                  setOperationError('');
+                  setExpected(object.revision);
+                }}
+              >
+                Откатить к версии {target}
+              </Button>
+            </div>
+          ) : (
+            object && (
+              <Text size="sm" c="dimmed">
+                {own
+                  ? 'Для восстановления выберите предыдущую версию объекта.'
+                  : 'Это входящее изменение. Восстановление доступно в истории объекта-источника.'}
+              </Text>
+            )
           )}
-        </Stack>
-        {canRestore && (
-          <div>
-            <Button
-              variant="light"
-              onClick={() => {
-                setOperationError('');
-                setExpected(object.revision);
-              }}
-            >
-              Откатить к версии {target}
-            </Button>
-          </div>
-        )}
-        {operationError && (
-          <Alert color="red" role="alert">
-            {operationError}
-          </Alert>
-        )}
-        <Divider />
-        <Stack gap="sm">
-          <Title order={3} size="h4">
-            Сравнение изменений
-          </Title>
-          <SnapshotDiff
-            before={event.before}
-            after={event.after}
-            fields={event.changed_fields}
-          />
-        </Stack>
-        <Divider />
-        <Stack gap="sm">
-          <Title order={3} size="h4">
-            Сведения о событии
-          </Title>
-          <Stack component="dl" gap="xs" m={0}>
-            {[
-              ['Источник', originLabels[event.origin]],
-              [
-                'Инициатор',
-                event.actor_label
-                  ? `${event.actor_label} · ${event.actor_kind}${event.actor_kind === 'anonymous' ? ' (неподтверждённая подпись)' : ''}`
-                  : actorLabels[event.actor_kind],
-              ],
-              ['UUID объекта', event.object_id],
-              ['UUID события', event.event_id],
-              ['UUID транзакции', event.transaction_id],
-              ...(event.comment ? [['Комментарий', event.comment]] : []),
-            ].map(([label, value]) => (
-              <div key={label}>
-                <Text component="dt" size="xs" c="dimmed">
-                  {label}
-                </Text>
-                <Text
-                  component="dd"
-                  size="sm"
-                  m={0}
-                  style={{ whiteSpace: 'pre-wrap' }}
-                >
-                  {value}
-                </Text>
-              </div>
-            ))}
+          {operationError && (
+            <Alert color="red" role="alert">
+              {operationError}
+            </Alert>
+          )}
+          <Divider />
+          <Stack gap="sm">
+            <Title order={3} size="h4">
+              Сравнение изменений
+            </Title>
+            <SnapshotDiff
+              before={event.before}
+              after={event.after}
+              fields={event.changed_fields}
+            />
+          </Stack>
+          <Divider />
+          <Stack gap="sm">
+            <Title order={3} size="h4">
+              Сведения о событии
+            </Title>
+            <Stack component="dl" gap="xs" m={0}>
+              {[
+                ['Источник', originLabels[event.origin]],
+                [
+                  'Инициатор',
+                  event.actor_label
+                    ? `${event.actor_label} · ${event.actor_kind}${event.actor_kind === 'anonymous' ? ' (неподтверждённая подпись)' : ''}`
+                    : actorLabels[event.actor_kind],
+                ],
+                ['UUID объекта', event.object_id],
+                ['UUID события', event.event_id],
+                ['UUID транзакции', event.transaction_id],
+                ...(event.comment ? [['Комментарий', event.comment]] : []),
+              ].map(([label, value]) => (
+                <div key={label}>
+                  <Text component="dt" size="xs" c="dimmed">
+                    {label}
+                  </Text>
+                  <Text
+                    component="dd"
+                    size="sm"
+                    m={0}
+                    style={{ whiteSpace: 'pre-wrap' }}
+                  >
+                    {value}
+                  </Text>
+                </div>
+              ))}
+            </Stack>
           </Stack>
         </Stack>
-      </Stack>
+      )}
       <Modal
         opened={expected !== null}
         onClose={() => setExpected(null)}
