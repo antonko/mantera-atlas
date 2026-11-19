@@ -50,6 +50,15 @@ function inheritsAccountOwner(type: ObjectType) {
 }
 
 type Connection = Pool | PoolClient;
+type EntityRow = Record<string, unknown> & {
+  created_at: Date;
+  updated_at: Date;
+  archived_at: Date | null;
+};
+const entityColumns = `o.*, COALESCE((
+  SELECT jsonb_agg(jsonb_build_object('key', b.key, 'url', b.url) ORDER BY b.key)
+  FROM external_keys b WHERE b.object_type = $1 AND b.object_id = o.id
+), '[]'::jsonb) AS external_keys`;
 const contextSchema = z.strictObject({
   origin: z.enum(activeOrigins),
   actor_label: z.string().trim().max(200).nullable().optional(),
@@ -165,23 +174,7 @@ function generatedSlug(name: string) {
   return slugSchema.parse(value);
 }
 
-async function readAccount(
-  connection: Connection,
-  type: ObjectType,
-  id: string,
-  lock = false,
-): Promise<Entity> {
-  if (lock)
-    await connection.query(
-      `SELECT id FROM ${tables[type]} WHERE id=$1 FOR UPDATE`,
-      [id],
-    );
-  const result = await connection.query(
-    `SELECT c.*, COALESCE((SELECT jsonb_agg(jsonb_build_object('key', b.key, 'url', b.url) ORDER BY b.key) FROM external_keys b WHERE b.object_type = '${type}' AND b.object_id = c.id), '[]'::jsonb) AS external_keys FROM ${tables[type]} c WHERE c.id = $1`,
-    [id],
-  );
-  const row = result.rows[0];
-  if (!row) throw missing();
+function parseEntityRow(type: ObjectType, row: EntityRow): Entity {
   return entitySchemas[type].parse({
     ...row,
     created_at: row.created_at.toISOString(),
@@ -189,9 +182,25 @@ async function readAccount(
     archived_at: row.archived_at?.toISOString() ?? null,
   });
 }
+
+async function readEntity(
+  connection: Connection,
+  type: ObjectType,
+  value: string,
+  column: 'id' | 'slug' = 'id',
+): Promise<Entity> {
+  const {
+    rows: [row],
+  } = await connection.query<EntityRow>(
+    `SELECT ${entityColumns} FROM ${tables[type]} o WHERE o.${column} = $2`,
+    [type, value],
+  );
+  if (!row) throw missing();
+  return parseEntityRow(type, row);
+}
 export async function getEntity(pool: Pool, type: ObjectType, id: unknown) {
   objectTypeSchema.parse(type);
-  return readAccount(pool, type, uuidSchema.parse(id));
+  return readEntity(pool, type, uuidSchema.parse(id));
 }
 async function externalKeyOwner(connection: Connection, key: string) {
   const {
@@ -220,12 +229,7 @@ export async function getEntityBySlug(
   slug: unknown,
 ) {
   objectTypeSchema.parse(type);
-  const result = await pool.query(
-    `SELECT id FROM ${tables[type]} WHERE slug = $1`,
-    [slugSchema.parse(slug)],
-  );
-  if (!result.rows[0]) throw missing();
-  return getEntity(pool, type, result.rows[0].id);
+  return readEntity(pool, type, slugSchema.parse(slug), 'slug');
 }
 export async function listEntities(
   pool: Pool,
@@ -266,13 +270,11 @@ export async function listEntities(
     const total = (
       await client.query(`SELECT count(*)::int AS count ${from}`, values)
     ).rows[0].count as number;
-    const rows = await client.query(
-      `SELECT c.id ${from} ORDER BY c.name, c.id LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+    const { rows } = await client.query<EntityRow>(
+      `SELECT ${entityColumns} ${from} ORDER BY c.name, c.id LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
       [...values, query.page_size, (query.page - 1) * query.page_size],
     );
-    const items: Entity[] = [];
-    for (const row of rows.rows)
-      items.push(await readAccount(client, type, row.id));
+    const items = rows.map((row) => parseEntityRow(type, row));
     await client.query('COMMIT');
     return { items, total, page: query.page, page_size: query.page_size };
   } catch (error) {
@@ -377,7 +379,15 @@ async function writeAccount(
   let fields: Record<string, unknown> | undefined;
   try {
     await client.query('BEGIN');
-    const before = id ? await readAccount(client, type, id, true) : null;
+    let before: Entity | null = null;
+    if (id) {
+      // Читаем внешние ключи после блокировки, чтобы увидеть предыдущую завершённую запись.
+      await client.query(
+        `SELECT id FROM ${tables[type]} WHERE id=$1 FOR UPDATE`,
+        [id],
+      );
+      before = await readEntity(client, type, id);
+    }
     if (
       before &&
       'expected_revision' in parsed &&
@@ -517,7 +527,7 @@ async function writeAccount(
         });
       }
     }
-    const after = await readAccount(client, type, objectId);
+    const after = await readEntity(client, type, objectId);
     const changed = Object.keys(after).filter(
       (key) =>
         !['revision', 'updated_at', 'created_at'].includes(key) &&
@@ -656,7 +666,7 @@ export async function getEntityHistory(
 ) {
   const objectId = uuidSchema.parse(id);
   const query = historyQuerySchema.parse(input);
-  await readAccount(pool, type, objectId);
+  await getEntity(pool, type, objectId);
   return listChanges(pool, { ...query, object_id: objectId });
 }
 

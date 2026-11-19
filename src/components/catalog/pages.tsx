@@ -75,29 +75,29 @@ export async function CatalogPage({
   try {
     const pool = getDatabasePool();
     const data = await listEntities(pool, type, query);
+    const [summaries, choices] = await Promise.all([
+      getListSummaries(pool, type, data.items),
+      type === 'Team' || type === 'Repository'
+        ? []
+        : relationOptions(
+            pool,
+            type === 'ExternalDependency' ? ['Team'] : ['Team', 'CloudAccount'],
+            data.items.flatMap((item) =>
+              'host_id' in item
+                ? [item.host_id, item.kubernetes_cluster_id].filter(
+                    (id): id is string => id !== null,
+                  )
+                : [],
+            ),
+          ),
+    ]);
     content = (
       <EntityList
         key={type}
         type={type}
         data={data}
-        summaries={await getListSummaries(pool, type, data.items)}
-        choices={
-          type === 'Repository'
-            ? []
-            : await relationOptions(
-                pool,
-                type === 'ExternalDependency'
-                  ? ['Team']
-                  : ['Team', 'CloudAccount'],
-                data.items.flatMap((item) =>
-                  'host_id' in item
-                    ? [item.host_id, item.kubernetes_cluster_id].filter(
-                        (id): id is string => id !== null,
-                      )
-                    : [],
-                ),
-              )
-        }
+        summaries={summaries}
+        choices={choices}
         query={query}
       />
     );

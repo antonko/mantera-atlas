@@ -5,6 +5,7 @@ import { applyMigrations } from '@/server/db/migrate';
 import {
   createEntity,
   getEntity,
+  getEntityBySlug,
   getEntityHistory,
   getListSummaries,
   getRelations,
@@ -193,12 +194,14 @@ test('combined filters are applied before pagination; literals, contact, hostnam
     { name: 'Account', provider: 'other' },
     context,
   );
-  for (let index = 0; index < 3; index++)
-    await createEntity(
+  const hostIds: string[] = [];
+  for (let index = 0; index < 3; index++) {
+    const host = await createEntity(
       pool,
       'Host',
       {
-        name: `Node ${index}`,
+        name: index === 0 ? 'Node 0' : 'Other node',
+        slug: `node-${index}`,
         kind: 'vm',
         hostname: `node-${index}`,
         criticality: 'high',
@@ -206,10 +209,18 @@ test('combined filters are applied before pagination; literals, contact, hostnam
         cloud_account_id: account.id,
         ip_addresses: [`10.0.0.${index + 1}`],
         stack: [{ name: 'ubuntu', version: '24.04' }],
-        external_keys: [{ key: `custom-prod:node-id-${index}` }],
+        external_keys:
+          index === 0
+            ? [
+                { key: 'custom-prod:node-id-0' },
+                { key: 'a:node', url: 'https://example.com/node' },
+              ]
+            : [],
       },
       context,
     );
+    hostIds.push(host.id);
+  }
   const filter = {
     q: 'ubuntu 24.04',
     kind: 'vm',
@@ -223,7 +234,22 @@ test('combined filters are applied before pagination; literals, contact, hostnam
   const second = await listEntities(pool, 'Host', { ...filter, page: 2 });
   expect(first.total).toBe(3);
   expect(first.items).toHaveLength(1);
-  expect(second.items[0].id).not.toBe(first.items[0].id);
+  expect(first.items[0].external_keys).toEqual([
+    { key: 'a:node', url: 'https://example.com/node' },
+    { key: 'custom-prod:node-id-0', url: null },
+  ]);
+  expect(second.items[0].id).toBe(hostIds.slice(1).sort()[0]);
+  expect(second.items[0].external_keys).toEqual([]);
+  for (const item of [...first.items, ...second.items]) {
+    expect(await getEntityBySlug(pool, 'Host', item.slug)).toEqual(item);
+    expect(await getEntity(pool, 'Host', item.id)).toEqual(item);
+  }
+  expect(await listEntities(pool, 'Host', { ...filter, page: 4 })).toEqual({
+    items: [],
+    total: 3,
+    page: 4,
+    page_size: 1,
+  });
   for (const q of ['node-0', '10.0.0.1', 'node-id-0'])
     expect((await listEntities(pool, 'Host', { q })).total).toBe(1);
   expect(
@@ -244,10 +270,8 @@ test('combined filters are applied before pagination; literals, contact, hostnam
     context,
   );
   expect(
-    (await listEntities(pool, 'Host', { archive: 'archived' })).items.map(
-      (item) => item.id,
-    ),
-  ).toEqual([archive.id]);
+    (await listEntities(pool, 'Host', { archive: 'archived' })).items,
+  ).toEqual([archive]);
   expect((await listEntities(pool, 'Host', { archive: 'active' })).total).toBe(
     2,
   );

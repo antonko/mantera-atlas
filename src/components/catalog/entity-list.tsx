@@ -52,13 +52,12 @@ export function EntityList({
 }) {
   const router = useRouter();
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [filters, setFilters] = useState<Record<string, string>>(() =>
-    Object.fromEntries(
-      Object.entries(query).filter(
-        (entry): entry is [string, string] => typeof entry[1] === 'string',
-      ),
+  const active = Object.fromEntries(
+    Object.entries(query).filter(
+      (entry): entry is [string, string] => typeof entry[1] === 'string',
     ),
   );
+  const [filters, setFilters] = useState(active);
   const [pending, startTransition] = useTransition();
   const requestedQuery = useRef('');
   const searchRef = useRef<HTMLInputElement>(null);
@@ -86,11 +85,7 @@ export function EntityList({
     params.set('page_size', String(data.page_size));
     return `${entityPaths[type]}?${params}`;
   }
-  const active = Object.fromEntries(
-    Object.entries(query).filter(
-      (entry): entry is [string, string] => typeof entry[1] === 'string',
-    ),
-  );
+  const paginationDisabled = pending || (filters.q ?? '') !== (active.q ?? '');
   const filtered = Object.entries(active).some(
     ([key, value]) =>
       !['page', 'page_size'].includes(key) && value && value !== 'all',
@@ -602,9 +597,10 @@ export function EntityList({
             aria-label="Страницы каталога"
             value={data.page}
             total={Math.ceil(data.total / data.page_size)}
+            disabled={paginationDisabled}
             onChange={(page) => {
               search.cancel();
-              apply(filters, page, false);
+              apply(active, page, false);
             }}
           />
         </Group>
