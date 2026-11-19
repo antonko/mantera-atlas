@@ -12,55 +12,50 @@ import {
   listEntities,
   relationOptions,
 } from '@/server/domain/catalog';
-import { entityPaths, type ObjectType } from '@/server/domain/catalog-schema';
+import {
+  entityFieldsSchemas,
+  entityPaths,
+  type ObjectType,
+} from '@/server/domain/catalog-schema';
 import { DomainError, publicError } from '@/server/domain/errors';
 import { EntityList } from './entity-list';
 export async function EntityPage({
   type,
   slug,
-  edit = false,
 }: {
   type: ObjectType;
   slug?: string;
-  edit?: boolean;
 }) {
   try {
     const pool = getDatabasePool();
     const object = slug ? await getEntityBySlug(pool, type, slug) : null;
-    const relations = object
-      ? await getRelations(pool, type, object.id)
-      : undefined;
-    if (edit || !object)
+    const fields = entityFieldsSchemas[type].shape;
+    const targets: ObjectType[] = [];
+    if ('owner_team_id' in fields) targets.push('Team');
+    if ('cloud_account_id' in fields) targets.push('CloudAccount');
+    if (type === 'DataResource') targets.push('Host', 'KubernetesCluster');
+    const relationChoices = targets.length
+      ? relationOptions(pool, targets)
+      : [];
+    if (!object)
       return (
         <AccountEditor
-          initial={object}
+          initial={null}
           type={type}
-          choices={
-            type === 'Repository'
-              ? []
-              : await relationOptions(
-                  pool,
-                  type === 'DataResource'
-                    ? ['Team', 'CloudAccount', 'Host', 'KubernetesCluster']
-                    : type === 'ExternalDependency'
-                      ? ['Team']
-                      : ['Team', 'CloudAccount'],
-                )
-          }
-          relations={relations}
+          choices={await relationChoices}
         />
       );
+    const [relations, choices] = await Promise.all([
+      getRelations(pool, type, object.id),
+      relationChoices,
+    ]);
     return (
       <AccountDetails
         key={object.id}
         account={object}
         type={type}
         relations={relations}
-        clusterRelationChoices={
-          type === 'KubernetesCluster'
-            ? await relationOptions(pool, ['Team', 'CloudAccount'])
-            : undefined
-        }
+        relationChoices={choices}
       />
     );
   } catch (error) {

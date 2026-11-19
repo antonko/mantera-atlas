@@ -3,7 +3,6 @@
 import {
   Alert,
   Anchor,
-  Badge,
   Button,
   Drawer,
   Group,
@@ -107,15 +106,13 @@ export type EditorScope = 'details' | 'relations';
 
 export function AccountEditor({
   initial,
-  type = 'CloudAccount',
-  choices = [],
-  relations,
+  type,
+  choices,
   drawer,
 }: {
   initial: Entity | null;
-  type?: ObjectType;
-  choices?: RelationOptions;
-  relations?: Relations;
+  type: ObjectType;
+  choices: RelationOptions;
   drawer?: {
     scope: EditorScope;
     onClose: () => void;
@@ -129,7 +126,7 @@ export function AccountEditor({
   const detailsOnly = drawer?.scope === 'details';
   const [opened, setOpened] = useState(false);
   const [account, setAccount] = useState(initial);
-  const [currentRelations, setRelations] = useState(relations);
+  const [currentRelations, setRelations] = useState<Relations>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<DomainErrorBody | null>(null);
   const [success, setSuccess] = useState('');
@@ -268,7 +265,7 @@ export function AccountEditor({
       );
     focusError();
   }
-  function accepted(saved: Entity, message: string, showDetails = false) {
+  function accepted(saved: Entity, message: string, closePanel = false) {
     setAccount(saved);
     form.setValues(fields(saved));
     form.resetDirty(fields(saved));
@@ -285,13 +282,11 @@ export function AccountEditor({
         message: `${saved.name} · версия ${saved.revision}`,
       });
     if (drawer) {
-      if (showDetails || account?.slug !== saved.slug) setOpened(false);
+      if (closePanel || account?.slug !== saved.slug) setOpened(false);
       drawer.onUpdate(saved.slug);
-    } else if (showDetails) {
+    } else {
       router.replace(`${base}/${saved.slug}`);
       router.refresh();
-    } else if (account && account.slug !== saved.slug) {
-      router.replace(`${base}/${saved.slug}/edit`);
     }
   }
   async function save(values: EditorFields) {
@@ -391,7 +386,7 @@ export function AccountEditor({
         comment: comment || null,
       });
       if (result.ok) {
-        accepted(result.value, 'Изменение сохранено', inDrawer);
+        accepted(result.value, 'Изменение сохранено', true);
         setConfirm(null);
       } else {
         failure(result.error);
@@ -422,8 +417,8 @@ export function AccountEditor({
           label="Команда-владелец (собственная)"
           data-autofocus={relationsOnly || undefined}
           description={
-            relationsOnly
-              ? 'Без собственной команды владелец наследуется от облачного аккаунта.'
+            relationsOnly && 'cloud_account_id' in schemaFields
+              ? 'Без собственной команды владелец наследуется при размещении в облачном аккаунте.'
               : undefined
           }
           placeholder="Не указана"
@@ -495,7 +490,7 @@ export function AccountEditor({
     </>
   );
   const archive = account && (
-    <section className={drawer ? styles.entry : ui.card}>
+    <section className={styles.entry}>
       <Group justify="space-between">
         <div>
           <Title order={3}>Архив</Title>
@@ -518,9 +513,7 @@ export function AccountEditor({
             ? 'Есть несохранённые изменения'
             : drawer
               ? null
-              : account
-                ? 'Все изменения сохранены'
-                : 'Заполните обязательные поля'}
+              : 'Заполните обязательные поля'}
       </Text>
       <Group>
         <Button
@@ -1112,7 +1105,9 @@ export function AccountEditor({
               <Drawer.Title>
                 {relationsOnly
                   ? 'Редактирование связей'
-                  : 'Редактирование кластера'}
+                  : type === 'KubernetesCluster'
+                    ? 'Редактирование кластера'
+                    : 'Редактирование сведений'}
               </Drawer.Title>
               {!busy && <Drawer.CloseButton aria-label="Закрыть редактор" />}
             </Drawer.Header>
@@ -1126,49 +1121,15 @@ export function AccountEditor({
   return (
     <div className={styles.stack}>
       <PageHeader
-        title={
-          account
-            ? entityLabels[type]
-            : `Создать: ${entityLabels[type].toLowerCase()}`
-        }
+        title={`Создать: ${entityLabels[type].toLowerCase()}`}
         description={
           type === 'Team'
             ? 'Команда технической ответственности'
             : 'Объект production-каталога'
         }
-      >
-        <Group>
-          {account && (
-            <Button
-              component={Link}
-              href={`${base}/${account.slug}`}
-              variant="default"
-            >
-              К просмотру
-            </Button>
-          )}
-        </Group>
-      </PageHeader>
+      />
       <div className={ui.surfaceStack}>
-        {account && (
-          <section className={ui.card}>
-            <Group justify="space-between" align="start">
-              <div>
-                <Title order={2} className={styles.name}>
-                  {account.name}
-                </Title>
-                <Text size="sm" c="dimmed" className={styles.name}>
-                  UUID: {account.id} · версия {account.revision}
-                </Text>
-              </div>
-              <Badge color="gray">
-                {account.archived_at ? 'В архиве' : entityLabels[type]}
-              </Badge>
-            </Group>
-          </section>
-        )}
         <section className={ui.card}>{editorForm}</section>
-        {archive}
       </div>
       {confirmation}
     </div>

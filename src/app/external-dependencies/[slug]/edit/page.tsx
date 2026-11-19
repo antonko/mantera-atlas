@@ -1,11 +1,10 @@
-import { EntityPage } from '@/components/catalog/pages';
-export const dynamic = 'force-dynamic';
+import { redirect } from 'next/navigation';
+
 export default async function Page({
   params,
 }: {
   params: Promise<{ slug: string }>;
 }) {
-  return (
-    <EntityPage type="ExternalDependency" slug={(await params).slug} edit />
-  );
+  const { slug } = await params;
+  redirect(`/external-dependencies/${encodeURIComponent(slug)}?edit=details`);
 }

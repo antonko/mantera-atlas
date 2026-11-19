@@ -4,7 +4,6 @@ import {
   ActionIcon,
   Anchor,
   Badge,
-  Button,
   Group,
   Stack,
   Tabs,
@@ -55,16 +54,26 @@ const date = (value: string) =>
     timeZone: 'Europe/Moscow',
   }).format(new Date(value));
 
+const editLabels = {
+  CloudAccount: 'Редактировать облачный аккаунт',
+  Team: 'Редактировать команду',
+  Host: 'Редактировать сервер',
+  Repository: 'Редактировать репозиторий',
+  KubernetesCluster: 'Редактировать кластер',
+  DataResource: 'Редактировать ресурс данных',
+  ExternalDependency: 'Редактировать внешнюю зависимость',
+} satisfies Record<ObjectType, string>;
+
 export function AccountDetails({
   account,
-  type = 'CloudAccount',
+  type,
   relations,
-  clusterRelationChoices,
+  relationChoices,
 }: {
   account: Entity;
-  type?: ObjectType;
+  type: ObjectType;
   relations?: Relations;
-  clusterRelationChoices?: RelationOptions;
+  relationChoices: RelationOptions;
 }) {
   const placement = relations?.outgoing.find(
     (row) =>
@@ -112,7 +121,7 @@ export function AccountDetails({
   }
   function editButton(section: EditorScope) {
     const label =
-      section === 'details' ? 'Редактировать кластер' : 'Редактировать связи';
+      section === 'details' ? editLabels[type] : 'Редактировать связи';
     return (
       <ActionIcon
         variant="light"
@@ -165,11 +174,9 @@ export function AccountDetails({
             </Title>
           </div>
         </Group>
-        {clusterRelationChoices ? editButton('details') : status}
+        {editButton('details')}
       </Group>
-      {clusterRelationChoices && (
-        <div className={styles.clusterStatus}>{status}</div>
-      )}
+      {status && <div className={styles.detailStatus}>{status}</div>}
       <dl className={styles.details}>
         {'provider' in account && (
           <>
@@ -471,16 +478,7 @@ export function AccountDetails({
   );
   return (
     <>
-      <PageHeader title={account.name} preserveCase>
-        {!clusterRelationChoices && (
-          <Button
-            component={Link}
-            href={`${entityPaths[type]}/${account.slug}/edit`}
-          >
-            Редактировать
-          </Button>
-        )}
-      </PageHeader>
+      <PageHeader title={account.name} preserveCase />
       <Tabs
         className={presentation.detail}
         value={activeTab}
@@ -575,7 +573,7 @@ export function AccountDetails({
                 incomingOnly={type === 'Team'}
                 grouped
                 outgoingAction={
-                  clusterRelationChoices && editButton('relations')
+                  'owner_team_id' in account && editButton('relations')
                 }
               />
             )}
@@ -583,12 +581,11 @@ export function AccountDetails({
         </Tabs.Panel>
         <Tabs.Panel value="history">{history}</Tabs.Panel>
       </Tabs>
-      {clusterRelationChoices && scope && (
+      {scope && (
         <AccountEditor
           initial={account}
-          type="KubernetesCluster"
-          choices={clusterRelationChoices}
-          relations={relations}
+          type={type}
+          choices={relationChoices}
           drawer={{ scope, onClose: closeEditor, onUpdate: refreshEditor }}
         />
       )}

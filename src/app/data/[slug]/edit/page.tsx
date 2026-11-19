@@ -1,9 +1,10 @@
-import { EntityPage } from '@/components/catalog/pages';
-export const dynamic = 'force-dynamic';
+import { redirect } from 'next/navigation';
+
 export default async function Page({
   params,
 }: {
   params: Promise<{ slug: string }>;
 }) {
-  return <EntityPage type="DataResource" slug={(await params).slug} edit />;
+  const { slug } = await params;
+  redirect(`/data/${encodeURIComponent(slug)}?edit=details`);
 }

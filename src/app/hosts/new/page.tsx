@@ -1,5 +1,5 @@
 import { EntityPage } from '@/components/catalog/pages';
 export const dynamic = 'force-dynamic';
 export default function Page() {
-  return <EntityPage type="Host" edit />;
+  return <EntityPage type="Host" />;
 }

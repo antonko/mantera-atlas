@@ -16,7 +16,7 @@
   margin: 0;
   min-width: 0;
 }
-.clusterStatus {
+.detailStatus {
   margin-bottom: var(--mantine-spacing-md);
 }
 .row {
