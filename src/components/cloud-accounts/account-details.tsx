@@ -18,9 +18,10 @@ import { InfoIcon } from '@phosphor-icons/react/dist/ssr/Info';
 import { KeyIcon } from '@phosphor-icons/react/dist/ssr/Key';
 import { LinkSimpleIcon } from '@phosphor-icons/react/dist/ssr/LinkSimple';
 import { PencilSimpleIcon } from '@phosphor-icons/react/dist/ssr/PencilSimple';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useState, useTransition } from 'react';
+import { type ReactNode, useRef, useState, useTransition } from 'react';
 import {
   ListResponsibility,
   ListStatus,
@@ -28,8 +29,7 @@ import {
 import presentation from '@/components/catalog/object.module.css';
 import { ObjectIcon } from '@/components/catalog/object-icon';
 import { RelationsList } from '@/components/catalog/relations';
-import { MarkdownContent } from '@/components/ui/markdown';
-import type { RelationOptions, Relations } from '@/server/domain/catalog';
+import type { Relations } from '@/server/domain/catalog';
 import {
   type Entity,
   entityLabels,
@@ -38,21 +38,27 @@ import {
 } from '@/server/domain/catalog-schema';
 import { PageHeader } from '../ui/page-header';
 import ui from '../ui/ui.module.css';
-import { AccountEditor, type EditorScope } from './account-editor';
 import styles from './accounts.module.css';
-import { AccountHistory } from './history';
 import {
   clusterManagementLabels,
   dataResourceKindLabels,
   repositoryKindLabels,
 } from './labels';
 
-const date = (value: string) =>
-  new Intl.DateTimeFormat('ru-RU', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: 'Europe/Moscow',
-  }).format(new Date(value));
+const EditEntityDetails = dynamic(() =>
+  import('./account-editor').then((module) => module.EditEntityDetails),
+);
+const EditEntityRelations = dynamic(() =>
+  import('./account-editor').then((module) => module.EditEntityRelations),
+);
+type EditorScope = 'details' | 'relations';
+
+const dateFormatter = new Intl.DateTimeFormat('ru-RU', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+  timeZone: 'Europe/Moscow',
+});
+const date = (value: string) => dateFormatter.format(new Date(value));
 
 const editLabels = {
   CloudAccount: 'Редактировать облачный аккаунт',
@@ -68,12 +74,14 @@ export function AccountDetails({
   account,
   type,
   relations,
-  relationChoices,
+  description,
+  history,
 }: {
   account: Entity;
   type: ObjectType;
   relations?: Relations;
-  relationChoices: RelationOptions;
+  description: ReactNode;
+  history: ReactNode;
 }) {
   const placement = relations?.outgoing.find(
     (row) =>
@@ -94,6 +102,8 @@ export function AccountDetails({
   const router = useRouter();
   const [refreshing, startRefresh] = useTransition();
   const [editor, setEditor] = useState<EditorScope | null>(null);
+  const detailsButton = useRef<HTMLButtonElement>(null);
+  const relationsButton = useRef<HTMLButtonElement>(null);
   const scope =
     editor ??
     (searchParams.get('edit') === 'details' && activeTab === 'overview'
@@ -106,6 +116,10 @@ export function AccountDetails({
       window.history.replaceState(null, '', url);
     }
     setEditor(null);
+    const trigger = scope === 'relations' ? relationsButton : detailsButton;
+    requestAnimationFrame(() =>
+      trigger.current?.focus({ preventScroll: true }),
+    );
   }
   function refreshEditor(slug: string) {
     startRefresh(() => {
@@ -124,6 +138,7 @@ export function AccountDetails({
       section === 'details' ? editLabels[type] : 'Редактировать связи';
     return (
       <ActionIcon
+        ref={section === 'details' ? detailsButton : relationsButton}
         variant="light"
         aria-label={label}
         aria-haspopup="dialog"
@@ -375,17 +390,13 @@ export function AccountDetails({
       )}
     </section>
   );
-  const description = (
+  const descriptionSection = (
     <section className={ui.card}>
       <Title order={2} mb="md" className={presentation.sectionTitle}>
         <FileTextIcon size={20} aria-hidden="true" />
         Описание
       </Title>
-      {account.description ? (
-        <MarkdownContent>{account.description}</MarkdownContent>
-      ) : (
-        <Text c="dimmed">Описание не указано</Text>
-      )}
+      {description || <Text c="dimmed">Описание не указано</Text>}
     </section>
   );
   const links = (
@@ -461,19 +472,13 @@ export function AccountDetails({
       </dl>
     </section>
   );
-  const history = (
+  const historySection = (
     <section className={ui.card}>
       <Title order={2} mb="md" className={presentation.sectionTitle}>
         <ClockCounterClockwiseIcon size={20} aria-hidden="true" />
         История объекта
       </Title>
-      <AccountHistory
-        key={account.id}
-        type={type}
-        id={account.id}
-        slug={account.slug}
-        revision={account.revision}
-      />
+      {history}
     </section>
   );
   return (
@@ -487,7 +492,7 @@ export function AccountDetails({
           const url = new URL(window.location.href);
           if (value === 'overview') url.searchParams.delete('tab');
           else if (value) url.searchParams.set('tab', value);
-          window.history.pushState(null, '', url);
+          router.push(url.pathname + url.search + url.hash, { scroll: false });
         }}
       >
         <Tabs.List mb="lg" aria-label="Разделы объекта">
@@ -516,7 +521,7 @@ export function AccountDetails({
           <div className={styles.detailLayout}>
             <div className={ui.surfaceStack}>
               {information}
-              {description}
+              {descriptionSection}
               {links}
               {account.external_keys.length > 0 && (
                 <section className={ui.card}>
@@ -579,14 +584,22 @@ export function AccountDetails({
             )}
           </div>
         </Tabs.Panel>
-        <Tabs.Panel value="history">{history}</Tabs.Panel>
+        <Tabs.Panel value="history">{historySection}</Tabs.Panel>
       </Tabs>
-      {scope && (
-        <AccountEditor
+      {scope === 'details' && (
+        <EditEntityDetails
           initial={account}
           type={type}
-          choices={relationChoices}
-          drawer={{ scope, onClose: closeEditor, onUpdate: refreshEditor }}
+          onClose={closeEditor}
+          onUpdate={refreshEditor}
+        />
+      )}
+      {scope === 'relations' && (
+        <EditEntityRelations
+          initial={account}
+          type={type}
+          onClose={closeEditor}
+          onUpdate={refreshEditor}
         />
       )}
     </>

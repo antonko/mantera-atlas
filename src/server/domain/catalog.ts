@@ -678,6 +678,15 @@ export async function getRelations(
   const type = objectTypeSchema.parse(rawType);
   const id = uuidSchema.parse(rawId);
   const object = await getEntity(pool, type, id);
+  return getEntityRelations(pool, type, object);
+}
+
+export async function getEntityRelations(
+  pool: Pool,
+  type: ObjectType,
+  object: Entity,
+) {
+  const { id } = object;
   const result = await pool.query(
     `SELECT e.*, s.name AS source_name, s.slug AS source_slug, s.archived_at AS source_archived_at, t.name AS target_name, t.slug AS target_slug, t.archived_at AS target_archived_at FROM graph_edges e JOIN catalog_objects s ON s.object_type=e.source_type AND s.id=e.source_id JOIN catalog_objects t ON t.object_type=e.target_type AND t.id=e.target_id WHERE (e.source_type=$1 AND e.source_id=$2) OR (e.target_type=$1 AND e.target_id=$2) ORDER BY e.relation_type,s.name,t.name`,
     [type, id],
@@ -769,6 +778,15 @@ export async function relationOptions(
 }
 export type RelationOptions = Awaited<ReturnType<typeof relationOptions>>;
 export type Relations = Awaited<ReturnType<typeof getRelations>>;
+
+export async function getEntityRelationOptions(pool: Pool, type: ObjectType) {
+  const fields = entityFieldsSchemas[type].shape;
+  const targets: ObjectType[] = [];
+  if ('owner_team_id' in fields) targets.push('Team');
+  if ('cloud_account_id' in fields) targets.push('CloudAccount');
+  if (type === 'DataResource') targets.push('Host', 'KubernetesCluster');
+  return targets.length ? relationOptions(pool, targets) : [];
+}
 
 export type ListSummary = {
   relations: number;

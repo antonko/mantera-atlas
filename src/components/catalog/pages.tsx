@@ -1,61 +1,64 @@
 import { Button, Stack } from '@mantine/core';
 import { notFound } from 'next/navigation';
+import { Suspense } from 'react';
 import { AccountDetails } from '@/components/cloud-accounts/account-details';
-import { AccountEditor } from '@/components/cloud-accounts/account-editor';
 import { LoadError } from '@/components/cloud-accounts/load-error';
+import { ContentState } from '@/components/ui/content-state';
+import { MarkdownContent } from '@/components/ui/markdown';
 import { PageHeader } from '@/components/ui/page-header';
 import { getDatabasePool } from '@/server/db/client';
 import {
   getEntityBySlug,
+  getEntityRelations,
   getListSummaries,
-  getRelations,
   listEntities,
   relationOptions,
 } from '@/server/domain/catalog';
-import {
-  entityFieldsSchemas,
-  entityPaths,
-  type ObjectType,
-} from '@/server/domain/catalog-schema';
+import { entityPaths, type ObjectType } from '@/server/domain/catalog-schema';
+import { slugSchema } from '@/server/domain/cloud-account-schema';
 import { DomainError, publicError } from '@/server/domain/errors';
+import { EntityHistory } from './entity-history';
 import { EntityList } from './entity-list';
 export async function EntityPage({
   type,
   slug,
+  tab,
 }: {
   type: ObjectType;
-  slug?: string;
+  slug: string;
+  tab?: string | string[];
 }) {
+  if (!slugSchema.safeParse(slug).success) notFound();
   try {
     const pool = getDatabasePool();
-    const object = slug ? await getEntityBySlug(pool, type, slug) : null;
-    const fields = entityFieldsSchemas[type].shape;
-    const targets: ObjectType[] = [];
-    if ('owner_team_id' in fields) targets.push('Team');
-    if ('cloud_account_id' in fields) targets.push('CloudAccount');
-    if (type === 'DataResource') targets.push('Host', 'KubernetesCluster');
-    const relationChoices = targets.length
-      ? relationOptions(pool, targets)
-      : [];
-    if (!object)
-      return (
-        <AccountEditor
-          initial={null}
-          type={type}
-          choices={await relationChoices}
-        />
-      );
-    const [relations, choices] = await Promise.all([
-      getRelations(pool, type, object.id),
-      relationChoices,
-    ]);
+    const object = await getEntityBySlug(pool, type, slug);
+    const relations = await getEntityRelations(pool, type, object);
     return (
       <AccountDetails
         key={object.id}
         account={object}
         type={type}
         relations={relations}
-        relationChoices={choices}
+        description={
+          object.description && (
+            <MarkdownContent>{object.description}</MarkdownContent>
+          )
+        }
+        history={
+          tab === 'history' && (
+            <Suspense
+              fallback={
+                <ContentState
+                  kind="loading"
+                  title="Загружаем историю"
+                  description="Читаем события объекта."
+                />
+              }
+            >
+              <EntityHistory object={object} type={type} />
+            </Suspense>
+          )
+        }
       />
     );
   } catch (error) {

@@ -2,8 +2,11 @@ import { EntityPage } from '@/components/catalog/pages';
 export const dynamic = 'force-dynamic';
 export default async function Page({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ tab?: string | string[] }>;
 }) {
-  return <EntityPage type="Repository" slug={(await params).slug} />;
+  const [{ slug }, { tab }] = await Promise.all([params, searchParams]);
+  return <EntityPage type="Repository" slug={slug} tab={tab} />;
 }

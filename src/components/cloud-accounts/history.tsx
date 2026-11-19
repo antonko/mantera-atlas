@@ -16,7 +16,7 @@ import { useFocusReturn } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { CaretRightIcon } from '@phosphor-icons/react/dist/ssr/CaretRight';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { entityOperation, loadEntityHistory } from '@/app/catalog/actions';
 import {
   type CatalogEvent as AuditEvent,
@@ -27,89 +27,8 @@ import {
 import { ContentState } from '../ui/content-state';
 import styles from './accounts.module.css';
 import { actionLabels } from './labels';
+import { fieldLabels, SnapshotDiff } from './snapshot-diff';
 
-export const fieldLabels: Record<string, string> = {
-  contact: 'Контакт',
-  kind: 'Вид',
-  hostname: 'Hostname',
-  url: 'URL репозитория',
-  default_branch: 'Основная ветка',
-  ip_addresses: 'IP-адреса',
-  stack: 'Стек',
-  management: 'Управление кластером',
-  host_ids: 'Серверы запуска',
-  kubernetes_cluster_ids: 'Kubernetes-кластеры запуска',
-  host_id: 'Сервер',
-  kubernetes_cluster_id: 'Kubernetes-кластер',
-  cloud_scope: 'Папка / проект / сеть',
-  cloud_account_id: 'Облачный аккаунт',
-  owner_team_id: 'Команда-владелец',
-  name: 'Название',
-  slug: 'Slug',
-  description: 'Описание',
-  provider: 'Площадка',
-  account_identifier: 'ID облака / аккаунта или логин',
-  billing_entity: 'Юрлицо-плательщик',
-  lifecycle: 'Состояние',
-  criticality: 'Критичность',
-  links: 'Ссылки',
-  external_keys: 'Внешние ключи',
-  archived_at: 'Архив',
-  id: 'UUID',
-};
-function show(value: unknown) {
-  return value == null
-    ? '—'
-    : typeof value === 'string'
-      ? value
-      : JSON.stringify(value, null, 2);
-}
-export function SnapshotDiff({
-  before,
-  after,
-  fields,
-}: {
-  before: object | null;
-  after: object;
-  fields: string[];
-}) {
-  return (
-    <Stack gap="md">
-      {fields.length === 0 && (
-        <Text size="sm" c="dimmed">
-          Значения полей не изменились.
-        </Text>
-      )}
-      {fields.map((field) => (
-        <div key={field}>
-          <Text fw={500} size="sm">
-            {fieldLabels[field] ?? field}
-          </Text>
-          <div className={styles.diff}>
-            <div className={styles.diffBefore}>
-              <Text size="xs" fw={600}>
-                − До
-              </Text>
-              <pre className={styles.pre}>
-                {show(
-                  before ? (before as Record<string, unknown>)[field] : null,
-                )}
-              </pre>
-            </div>
-            <div className={styles.diffAfter}>
-              <Text size="xs" fw={600}>
-                + После
-              </Text>
-              <pre className={styles.pre}>
-                {show((after as Record<string, unknown>)[field])}
-              </pre>
-            </div>
-          </div>
-        </div>
-      ))}
-    </Stack>
-  );
-}
 const eventTime = new Intl.DateTimeFormat('ru-RU', {
   dateStyle: 'medium',
   timeStyle: 'medium',
@@ -431,67 +350,55 @@ function EventDrawer({
   );
 }
 
+type HistoryPage = {
+  items: AuditEvent[];
+  next_cursor: string | null;
+};
+
 export function AccountHistory({
   id,
   slug,
   type,
   revision,
-}: HistoryObject & { slug: string }) {
+  initial,
+}: HistoryObject & { slug: string; initial: HistoryPage }) {
   const router = useRouter();
   const [savedRevision, setSavedRevision] = useState(revision);
   const currentRevision = Math.max(revision, savedRevision);
-  const [items, setItems] = useState<AuditEvent[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [pagination, setPagination] = useState<{
+    initial: HistoryPage;
+    data: HistoryPage;
+    error?: string;
+  }>();
   const [moreLoading, setMoreLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [moreError, setMoreError] = useState('');
-  const [retry, setRetry] = useState(0);
-  const requestId = useRef(0);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: перечитываем историю после записи и при повторной попытке
-  useEffect(() => {
-    const request = ++requestId.current;
-    setLoading(true);
-    setMoreLoading(false);
-    setError('');
-    setMoreError('');
-    void loadEntityHistory(type, id, {})
-      .then((result) => {
-        if (request !== requestId.current) return;
-        if (result.ok) {
-          setItems(result.value.items);
-          setCursor(result.value.next_cursor);
-        } else setError(result.error.message);
-      })
-      .catch(() => {
-        if (request === requestId.current)
-          setError('Не удалось загрузить историю');
-      })
-      .finally(() => {
-        if (request === requestId.current) setLoading(false);
-      });
-    return () => {
-      ++requestId.current;
-    };
-  }, [id, type, currentRevision, retry]);
+  const page = pagination?.initial === initial ? pagination : undefined;
+  const data = page?.data ?? initial;
 
   async function loadMore() {
-    const request = ++requestId.current;
+    if (!data.next_cursor || moreLoading) return;
     setMoreLoading(true);
-    setMoreError('');
+    setPagination({ initial, data });
     try {
-      const result = await loadEntityHistory(type, id, { cursor });
-      if (request !== requestId.current) return;
+      const result = await loadEntityHistory(type, id, {
+        cursor: data.next_cursor,
+      });
       if (result.ok) {
-        setItems((previous) => [...previous, ...result.value.items]);
-        setCursor(result.value.next_cursor);
-      } else setMoreError(result.error.message);
+        setPagination({
+          initial,
+          data: {
+            items: [...data.items, ...result.value.items],
+            next_cursor: result.value.next_cursor,
+          },
+        });
+      } else setPagination({ initial, data, error: result.error.message });
     } catch {
-      if (request === requestId.current)
-        setMoreError('Не удалось загрузить следующие события');
+      setPagination({
+        initial,
+        data,
+        error: 'Не удалось загрузить следующие события',
+      });
     } finally {
-      if (request === requestId.current) setMoreLoading(false);
+      setMoreLoading(false);
     }
   }
 
@@ -539,41 +446,23 @@ export function AccountHistory({
 
   return (
     <Stack>
-      {loading && !items.length && (
-        <ContentState
-          kind="loading"
-          title="Загружаем историю"
-          description="Читаем события объекта."
-        />
-      )}
-      {error && (
-        <ContentState
-          kind="error"
-          title="История недоступна"
-          description={error}
-          onRetry={() => setRetry((value) => value + 1)}
-        />
-      )}
-      {(items.length > 0 || (!loading && !error)) && (
-        <EventList
-          items={items}
-          object={{ id, type, revision: currentRevision }}
-          onRestore={restoreVersion}
-        />
-      )}
-      {moreError && (
+      <EventList
+        items={data.items}
+        object={{ id, type, revision: currentRevision }}
+        onRestore={restoreVersion}
+      />
+      {page?.error && (
         <Alert color="red" role="alert">
-          {moreError}
+          {page.error}
         </Alert>
       )}
-      {cursor && (
+      {data.next_cursor && (
         <Button
           variant="default"
-          disabled={loading || !!error}
           loading={moreLoading}
           onClick={() => void loadMore()}
         >
-          {moreError ? 'Повторить загрузку' : 'Ещё события'}
+          {page?.error ? 'Повторить загрузку' : 'Ещё события'}
         </Button>
       )}
     </Stack>

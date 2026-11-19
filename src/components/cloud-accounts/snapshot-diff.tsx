@@ -1,0 +1,85 @@
+import { Stack, Text } from '@mantine/core';
+import styles from './accounts.module.css';
+
+export const fieldLabels: Record<string, string> = {
+  contact: 'Контакт',
+  kind: 'Вид',
+  hostname: 'Hostname',
+  url: 'URL репозитория',
+  default_branch: 'Основная ветка',
+  ip_addresses: 'IP-адреса',
+  stack: 'Стек',
+  management: 'Управление кластером',
+  host_ids: 'Серверы запуска',
+  kubernetes_cluster_ids: 'Kubernetes-кластеры запуска',
+  host_id: 'Сервер',
+  kubernetes_cluster_id: 'Kubernetes-кластер',
+  cloud_scope: 'Папка / проект / сеть',
+  cloud_account_id: 'Облачный аккаунт',
+  owner_team_id: 'Команда-владелец',
+  name: 'Название',
+  slug: 'Slug',
+  description: 'Описание',
+  provider: 'Площадка',
+  account_identifier: 'ID облака / аккаунта или логин',
+  billing_entity: 'Юрлицо-плательщик',
+  lifecycle: 'Состояние',
+  criticality: 'Критичность',
+  links: 'Ссылки',
+  external_keys: 'Внешние ключи',
+  archived_at: 'Архив',
+  id: 'UUID',
+};
+function show(value: unknown) {
+  return value == null
+    ? '—'
+    : typeof value === 'string'
+      ? value
+      : JSON.stringify(value, null, 2);
+}
+export function SnapshotDiff({
+  before,
+  after,
+  fields,
+}: {
+  before: object | null;
+  after: object;
+  fields: string[];
+}) {
+  return (
+    <Stack gap="md">
+      {fields.length === 0 && (
+        <Text size="sm" c="dimmed">
+          Значения полей не изменились.
+        </Text>
+      )}
+      {fields.map((field) => (
+        <div key={field}>
+          <Text fw={500} size="sm">
+            {fieldLabels[field] ?? field}
+          </Text>
+          <div className={styles.diff}>
+            <div className={styles.diffBefore}>
+              <Text size="xs" fw={600}>
+                − До
+              </Text>
+              <pre className={styles.pre}>
+                {show(
+                  before ? (before as Record<string, unknown>)[field] : null,
+                )}
+              </pre>
+            </div>
+            <div className={styles.diffAfter}>
+              <Text size="xs" fw={600}>
+                + После
+              </Text>
+              <pre className={styles.pre}>
+                {show((after as Record<string, unknown>)[field])}
+              </pre>
+            </div>
+          </div>
+        </div>
+      ))}
+    </Stack>
+  );
+}

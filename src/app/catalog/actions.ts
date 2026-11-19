@@ -4,7 +4,9 @@ import { getDatabasePool } from '@/server/db/client';
 import {
   createEntity,
   getEntityHistory,
+  getEntityRelationOptions,
   getRelations,
+  listChanges,
   operateEntity,
   updateEntity,
 } from '@/server/domain/catalog';
@@ -66,4 +68,17 @@ export async function loadEntityRelations(rawType: unknown, id: string) {
   return run(() =>
     getRelations(getDatabasePool(), objectTypeSchema.parse(rawType), id),
   );
+}
+
+export async function loadEntityRelationOptions(rawType: unknown) {
+  return run(() =>
+    getEntityRelationOptions(
+      getDatabasePool(),
+      objectTypeSchema.parse(rawType),
+    ),
+  );
+}
+
+export async function loadChanges(input: unknown) {
+  return run(() => listChanges(getDatabasePool(), input));
 }

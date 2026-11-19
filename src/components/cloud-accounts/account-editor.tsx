@@ -2,128 +2,166 @@
 
 import {
   Alert,
-  Anchor,
   Button,
   Drawer,
   Group,
   Modal,
-  Select,
   Stack,
-  TagsInput,
   Text,
   Textarea,
-  TextInput,
   Title,
 } from '@mantine/core';
-import { schemaResolver, useForm } from '@mantine/form';
-import { useFocusReturn } from '@mantine/hooks';
+import { schemaResolver } from '@mantine/form';
 import { notifications } from '@mantine/notifications';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
-import type { z } from 'zod';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import {
   entityOperation,
+  loadEntityRelationOptions,
   loadEntityRelations,
   saveEntity,
 } from '@/app/catalog/actions';
 import { RelationsList } from '@/components/catalog/relations';
+import { ContentState } from '@/components/ui/content-state';
+import { PageHeader } from '@/components/ui/page-header';
+import ui from '@/components/ui/ui.module.css';
 import type { RelationOptions, Relations } from '@/server/domain/catalog';
 import {
-  dataResourceFieldsSchema,
   type Entity,
   entityFieldsSchemas,
   entityLabels,
   entityPaths,
-  hostFieldsSchema,
-  kubernetesClusterFieldsSchema,
   type ObjectType,
-  placementFields,
-  placementTargets,
-  repositoryFieldsSchema,
-  teamFieldsSchema,
 } from '@/server/domain/catalog-schema';
-import {
-  accountFieldsSchema,
-  type DomainErrorBody,
-  safeUrlSchema,
-} from '@/server/domain/cloud-account-schema';
-import { PageHeader } from '../ui/page-header';
-import ui from '../ui/ui.module.css';
+import type { DomainErrorBody } from '@/server/domain/cloud-account-schema';
 import styles from './accounts.module.css';
-import { SnapshotDiff } from './history';
 import {
-  clusterManagementLabels,
-  criticalityLabels,
-  dataResourceKindLabels,
-  lifecycleLabels,
-  options,
-  repositoryKindLabels,
-} from './labels';
+  type EditorFields,
+  EditorFormProvider,
+  EntityDetailsFields,
+  EntityRelationFields,
+  editable,
+  editorFields,
+  useEditorForm,
+} from './entity-editor-fields';
+import { SnapshotDiff } from './snapshot-diff';
 
-const editorSchema = accountFieldsSchema
-  .extend(hostFieldsSchema.shape)
-  .extend(teamFieldsSchema.pick({ contact: true }).shape)
-  .extend(repositoryFieldsSchema.pick({ default_branch: true }).shape)
-  .extend({
-    management: kubernetesClusterFieldsSchema.shape.management,
-    host_id: dataResourceFieldsSchema.shape.host_id,
-    kubernetes_cluster_id: dataResourceFieldsSchema.shape.kubernetes_cluster_id,
-  })
-  .extend({
-    url: safeUrlSchema.optional(),
-    kind: hostFieldsSchema.shape.kind
-      .or(repositoryFieldsSchema.shape.kind)
-      .or(dataResourceFieldsSchema.shape.kind)
-      .default(null),
-  });
-type EditorFields = z.infer<typeof editorSchema>;
-function fields(account: Entity | null): EditorFields {
-  const withoutName = editorSchema.omit({ name: true, provider: true });
-  return {
-    ...withoutName.parse({
-      ...Object.fromEntries(
-        Object.entries(account ?? {}).filter(
-          ([key]) => key in withoutName.shape,
-        ),
-      ),
-    }),
-    name: account?.name ?? '',
-    url: account && 'url' in account ? account.url : '',
-    provider: account && 'provider' in account ? account.provider : '',
-  };
-}
+type DrawerOptions = {
+  title: string;
+  onClose: () => void;
+  onUpdate: (slug: string) => void;
+};
 
-function editable(type: ObjectType, values: EditorFields) {
-  return Object.fromEntries(
-    Object.entries(values).filter(
-      ([key]) => key in entityFieldsSchemas[type].shape,
-    ),
+type EditProps = Omit<DrawerOptions, 'title'> & {
+  initial: Entity;
+  type: ObjectType;
+};
+
+export function CreateEntityEditor({
+  type,
+  choices,
+}: {
+  type: ObjectType;
+  choices: RelationOptions;
+}) {
+  return (
+    <EntityEditorForm type={type} initial={null}>
+      <Title order={3}>Основные сведения</Title>
+      <EntityDetailsFields type={type}>
+        <EntityRelationFields type={type} choices={choices} />
+      </EntityDetailsFields>
+    </EntityEditorForm>
   );
 }
 
-export type EditorScope = 'details' | 'relations';
+export function EditEntityDetails({ initial, type, ...drawer }: EditProps) {
+  return (
+    <EntityEditorForm
+      type={type}
+      initial={initial}
+      drawer={{
+        ...drawer,
+        title:
+          type === 'KubernetesCluster'
+            ? 'Редактирование кластера'
+            : 'Редактирование сведений',
+      }}
+      archive
+    >
+      <EntityDetailsFields type={type} existing autoFocus />
+    </EntityEditorForm>
+  );
+}
 
-export function AccountEditor({
+export function EditEntityRelations({ initial, type, ...drawer }: EditProps) {
+  const [choices, setChoices] = useState<RelationOptions>();
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: повторяем чтение после смены ревизии или по кнопке
+  useEffect(() => {
+    let current = true;
+    void loadEntityRelationOptions(type)
+      .then((result) => {
+        if (!current) return;
+        if (result.ok) setChoices(result.value);
+        else setError(result.error.message);
+      })
+      .catch(() => {
+        if (current) setError('Не удалось загрузить варианты связей.');
+      });
+    return () => {
+      current = false;
+    };
+  }, [type, initial.revision, retry]);
+
+  return (
+    <EntityEditorForm
+      type={type}
+      initial={initial}
+      drawer={{ ...drawer, title: 'Редактирование связей' }}
+    >
+      {choices ? (
+        <Stack gap="md">
+          <EntityRelationFields type={type} choices={choices} autoFocus />
+        </Stack>
+      ) : (
+        <ContentState
+          kind={error ? 'error' : 'loading'}
+          title={
+            error ? 'Варианты связей недоступны' : 'Загружаем варианты связей'
+          }
+          description={error || 'Читаем каталог для выбора целей.'}
+          onRetry={
+            error
+              ? () => {
+                  setError('');
+                  setRetry((value) => value + 1);
+                }
+              : undefined
+          }
+        />
+      )}
+    </EntityEditorForm>
+  );
+}
+
+function EntityEditorForm({
   initial,
   type,
-  choices,
   drawer,
+  archive = false,
+  children,
 }: {
   initial: Entity | null;
   type: ObjectType;
-  choices: RelationOptions;
-  drawer?: {
-    scope: EditorScope;
-    onClose: () => void;
-    onUpdate: (slug: string) => void;
-  };
+  drawer?: DrawerOptions;
+  archive?: boolean;
+  children: ReactNode;
 }) {
   const base = entityPaths[type];
   const router = useRouter();
   const inDrawer = Boolean(drawer);
-  const relationsOnly = drawer?.scope === 'relations';
-  const detailsOnly = drawer?.scope === 'details';
   const [opened, setOpened] = useState(false);
   const [account, setAccount] = useState(initial);
   const [currentRelations, setRelations] = useState<Relations>();
@@ -137,7 +175,6 @@ export function AccountEditor({
     href?: string;
     navigationKey?: string;
   } | null>(null);
-  const returnFocus = useFocusReturn({ opened, shouldReturnFocus: false });
   useEffect(() => {
     if (!inDrawer) return;
     // Сначала монтируется закрытая панель Mantine, затем запускается переход.
@@ -147,29 +184,15 @@ export function AccountEditor({
   useEffect(() => {
     if (confirm && noticeRef.current) notifications.hide(noticeRef.current);
   }, [confirm]);
-  const form = useForm<EditorFields>({
+  const [initialValues] = useState(() => editorFields(initial));
+  const form = useEditorForm({
     mode: 'controlled',
-    initialValues: fields(initial),
+    initialValues,
     validate: (values) =>
       schemaResolver(entityFieldsSchemas[type], { sync: true })(
         editable(type, values),
       ),
   });
-  const schemaFields = entityFieldsSchemas[type].shape;
-  const relationChoices = (
-    target: ObjectType,
-    selected: readonly (string | null)[],
-  ) =>
-    choices
-      .filter(
-        (choice) =>
-          choice.object_type === target &&
-          (!choice.archived_at || selected.includes(choice.id)),
-      )
-      .map((choice) => ({
-        value: choice.id,
-        label: `${choice.name} · ${choice.slug}${choice.archived_at ? ' (в архиве)' : ''}`,
-      }));
   const dirty = form.isDirty() || comment.length > 0;
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
@@ -267,8 +290,9 @@ export function AccountEditor({
   }
   function accepted(saved: Entity, message: string, closePanel = false) {
     setAccount(saved);
-    form.setValues(fields(saved));
-    form.resetDirty(fields(saved));
+    const values = editorFields(saved);
+    form.setValues(values);
+    form.resetDirty(values);
     form.clearErrors();
     setComment('');
     setError(null);
@@ -345,8 +369,9 @@ export function AccountEditor({
       return;
     }
     if (confirm.action === 'discard') {
-      form.setValues(fields(account));
-      form.resetDirty(fields(account));
+      const values = editorFields(account);
+      form.setValues(values);
+      form.resetDirty(values);
       form.clearErrors();
       setComment('');
       setError(null);
@@ -410,86 +435,7 @@ export function AccountEditor({
           slug: form.values.slug ?? account.slug,
         }
       : null;
-  const relationFields = (
-    <>
-      {'owner_team_id' in schemaFields && (
-        <Select
-          label="Команда-владелец (собственная)"
-          data-autofocus={relationsOnly || undefined}
-          description={
-            relationsOnly && 'cloud_account_id' in schemaFields
-              ? 'Без собственной команды владелец наследуется при размещении в облачном аккаунте.'
-              : undefined
-          }
-          placeholder="Не указана"
-          searchable
-          openOnFocus={!relationsOnly}
-          clearable
-          clearButtonProps={{ 'aria-label': 'Очистить команду' }}
-          data={relationChoices('Team', [form.values.owner_team_id])}
-          {...form.getInputProps('owner_team_id')}
-        />
-      )}
-      {type === 'DataResource' ? (
-        <Select
-          label="Место размещения"
-          placeholder="Выберите аккаунт, сервер или кластер"
-          searchable
-          clearable
-          clearButtonProps={{ 'aria-label': 'Очистить размещение' }}
-          nothingFoundMessage="Площадки не найдены"
-          data={placementFields.map((field) => ({
-            group: {
-              cloud_account_id: 'Облачные аккаунты',
-              host_id: 'Серверы',
-              kubernetes_cluster_id: 'Kubernetes-кластеры',
-            }[field],
-            items: relationChoices(placementTargets[field], [
-              form.values[field],
-            ]),
-          }))}
-          value={
-            form.values.cloud_account_id ??
-            form.values.host_id ??
-            form.values.kubernetes_cluster_id
-          }
-          error={
-            form.errors.cloud_account_id ??
-            form.errors.host_id ??
-            form.errors.kubernetes_cluster_id
-          }
-          onChange={(id) => {
-            const target = choices.find(
-              (choice) => choice.id === id,
-            )?.object_type;
-            form.setValues({
-              cloud_account_id: target === 'CloudAccount' ? id : null,
-              host_id: target === 'Host' ? id : null,
-              kubernetes_cluster_id: target === 'KubernetesCluster' ? id : null,
-            });
-          }}
-        />
-      ) : (
-        'cloud_account_id' in schemaFields && (
-          <Select
-            label="Облачный аккаунт"
-            placeholder="Не указан"
-            searchable
-            openOnFocus={!relationsOnly}
-            clearable
-            clearButtonProps={{
-              'aria-label': 'Очистить облачный аккаунт',
-            }}
-            data={relationChoices('CloudAccount', [
-              form.values.cloud_account_id,
-            ])}
-            {...form.getInputProps('cloud_account_id')}
-          />
-        )
-      )}
-    </>
-  );
-  const archive = account && (
+  const archiveSection = archive && account && (
     <section className={styles.entry}>
       <Group justify="space-between">
         <div>
@@ -549,384 +495,7 @@ export function AccountEditor({
               {account.name}
             </Text>
           )}
-          {relationsOnly ? (
-            <Stack gap="md">{relationFields}</Stack>
-          ) : (
-            <>
-              {!drawer && <Title order={3}>Основные сведения</Title>}
-              <div className={styles.fields}>
-                <TextInput
-                  label="Название"
-                  data-autofocus={detailsOnly || undefined}
-                  withAsterisk
-                  maxLength={200}
-                  {...form.getInputProps('name')}
-                />
-                {type === 'CloudAccount' && (
-                  <>
-                    <TextInput
-                      label="Площадка"
-                      withAsterisk
-                      maxLength={200}
-                      {...form.getInputProps('provider')}
-                    />
-                    <TextInput
-                      label="ID облака / аккаунта или логин"
-                      maxLength={500}
-                      value={form.values.account_identifier ?? ''}
-                      onChange={(event) =>
-                        form.setFieldValue(
-                          'account_identifier',
-                          event.currentTarget.value || null,
-                        )
-                      }
-                      error={form.errors.account_identifier}
-                    />
-                    <TextInput
-                      label="Юрлицо-плательщик"
-                      maxLength={500}
-                      value={form.values.billing_entity ?? ''}
-                      onChange={(event) =>
-                        form.setFieldValue(
-                          'billing_entity',
-                          event.currentTarget.value || null,
-                        )
-                      }
-                      error={form.errors.billing_entity}
-                    />
-                  </>
-                )}
-                <TextInput
-                  label="Slug"
-                  description={
-                    account
-                      ? 'Меняется только явно. Старый адрес перестанет работать.'
-                      : 'Если оставить пустым, получим из названия.'
-                  }
-                  value={form.values.slug ?? ''}
-                  onChange={(event) =>
-                    form.setFieldValue(
-                      'slug',
-                      event.currentTarget.value || undefined,
-                    )
-                  }
-                  error={form.errors.slug}
-                  maxLength={100}
-                />
-                {type !== 'Team' && (
-                  <>
-                    <Select
-                      label="Состояние"
-                      data={options(lifecycleLabels)}
-                      allowDeselect={false}
-                      {...form.getInputProps('lifecycle')}
-                    />
-                    {type !== 'Repository' && (
-                      <Select
-                        label="Критичность"
-                        data={options(criticalityLabels)}
-                        clearable
-                        placeholder="Не указана"
-                        {...form.getInputProps('criticality')}
-                      />
-                    )}
-                  </>
-                )}
-                {type === 'Team' && (
-                  <TextInput
-                    label="Контакт"
-                    maxLength={500}
-                    value={form.values.contact ?? ''}
-                    onChange={(event) =>
-                      form.setFieldValue(
-                        'contact',
-                        event.currentTarget.value || null,
-                      )
-                    }
-                    error={form.errors.contact}
-                  />
-                )}
-                {type === 'Repository' && (
-                  <>
-                    <TextInput
-                      label="URL репозитория"
-                      type="url"
-                      withAsterisk
-                      maxLength={2000}
-                      {...form.getInputProps('url')}
-                    />
-                    <Select
-                      label="Вид репозитория"
-                      clearable
-                      data={options(repositoryKindLabels)}
-                      {...form.getInputProps('kind')}
-                    />
-                    <TextInput
-                      label="Основная ветка"
-                      maxLength={250}
-                      value={form.values.default_branch ?? ''}
-                      onChange={(event) =>
-                        form.setFieldValue(
-                          'default_branch',
-                          event.currentTarget.value || null,
-                        )
-                      }
-                      error={form.errors.default_branch}
-                    />
-                  </>
-                )}
-                {type === 'Host' && (
-                  <>
-                    <Select
-                      label="Вид сервера"
-                      data={[
-                        { value: 'vm', label: 'Виртуальная машина' },
-                        { value: 'bare-metal', label: 'Физический сервер' },
-                      ]}
-                      clearable
-                      {...form.getInputProps('kind')}
-                    />
-                    <TextInput
-                      label="Hostname"
-                      maxLength={500}
-                      value={form.values.hostname ?? ''}
-                      onChange={(event) =>
-                        form.setFieldValue(
-                          'hostname',
-                          event.currentTarget.value || null,
-                        )
-                      }
-                      error={form.errors.hostname}
-                    />
-                    <TagsInput
-                      label="IP-адреса"
-                      description="IPv4 и IPv6 без маски сети. Enter добавляет адрес."
-                      maxTags={100}
-                      {...form.getInputProps('ip_addresses')}
-                      error={
-                        form.errors.ip_addresses ??
-                        Object.entries(form.errors).find(([key]) =>
-                          key.startsWith('ip_addresses.'),
-                        )?.[1]
-                      }
-                    />
-                  </>
-                )}
-                {type === 'DataResource' && (
-                  <Select
-                    label="Движок"
-                    withAsterisk
-                    data={options(dataResourceKindLabels)}
-                    allowDeselect={false}
-                    {...form.getInputProps('kind')}
-                  />
-                )}
-                {type === 'KubernetesCluster' && (
-                  <Select
-                    label="Управление кластером"
-                    data={options(clusterManagementLabels)}
-                    clearable
-                    clearButtonProps={{
-                      'aria-label': 'Очистить управление кластером',
-                    }}
-                    {...form.getInputProps('management')}
-                  />
-                )}
-                {'cloud_scope' in schemaFields && (
-                  <TextInput
-                    label="Папка / проект / сеть"
-                    maxLength={2000}
-                    value={form.values.cloud_scope ?? ''}
-                    onChange={(event) =>
-                      form.setFieldValue(
-                        'cloud_scope',
-                        event.currentTarget.value || null,
-                      )
-                    }
-                    error={form.errors.cloud_scope}
-                  />
-                )}
-                {!detailsOnly && relationFields}
-              </div>
-              {'stack' in schemaFields && (
-                <Stack gap="sm">
-                  <Group justify="space-between">
-                    <Title order={3}>Стек</Title>
-                    <Button
-                      variant="default"
-                      size="sm"
-                      disabled={form.values.stack.length >= 50}
-                      onClick={() =>
-                        form.insertListItem('stack', {
-                          name: '',
-                          version: '',
-                        })
-                      }
-                    >
-                      Добавить компонент
-                    </Button>
-                  </Group>
-                  <Text size="sm" c="red">
-                    {form.errors.stack}
-                  </Text>
-                  {form.values.stack.map((_, index) => (
-                    <div
-                      key={form.key(`stack.${index}`)}
-                      className={styles.row}
-                    >
-                      <TextInput
-                        className={styles.rowField}
-                        label={`Компонент ${index + 1}`}
-                        {...form.getInputProps(`stack.${index}.name`)}
-                      />
-                      <TextInput
-                        className={styles.rowField}
-                        label={`Версия ${index + 1}`}
-                        maxLength={50}
-                        {...form.getInputProps(`stack.${index}.version`)}
-                      />
-                      <Button
-                        variant="default"
-                        aria-label={`Удалить компонент ${index + 1}`}
-                        onClick={() => form.removeListItem('stack', index)}
-                      >
-                        Удалить
-                      </Button>
-                    </div>
-                  ))}
-                </Stack>
-              )}
-              <Textarea
-                label="Описание (Markdown)"
-                autosize
-                minRows={3}
-                maxLength={20000}
-                value={form.values.description ?? ''}
-                onChange={(event) =>
-                  form.setFieldValue(
-                    'description',
-                    event.currentTarget.value || null,
-                  )
-                }
-                error={form.errors.description}
-              />
-              <div>
-                <Group justify="space-between">
-                  <Title order={3}>Ссылки</Title>
-                  <Button
-                    variant="default"
-                    size="sm"
-                    disabled={form.values.links.length >= 50}
-                    onClick={() =>
-                      form.insertListItem('links', { title: '', url: '' })
-                    }
-                  >
-                    Добавить ссылку
-                  </Button>
-                </Group>
-                <Text size="sm" c="dimmed" mt="xs">
-                  Документация, консоли и адреса staging; только http/https без
-                  логина и пароля.
-                </Text>
-                {form.values.links.map((_link, index) => (
-                  <div
-                    key={form.key(`links.${index}`)}
-                    className={`${styles.row} ${styles.entry}`}
-                  >
-                    <TextInput
-                      className={styles.rowField}
-                      label={`Название ссылки ${index + 1}`}
-                      {...form.getInputProps(`links.${index}.title`)}
-                    />
-                    <TextInput
-                      className={styles.rowField}
-                      label={`URL ссылки ${index + 1}`}
-                      {...form.getInputProps(`links.${index}.url`)}
-                    />
-                    <Button
-                      variant="default"
-                      onClick={() => form.removeListItem('links', index)}
-                      aria-label={`Удалить ссылку ${index + 1}`}
-                    >
-                      Удалить
-                    </Button>
-                    {safeUrlSchema.safeParse(form.values.links[index].url)
-                      .success && (
-                      <Anchor
-                        href={form.values.links[index].url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        size="sm"
-                      >
-                        Открыть ссылку {index + 1}
-                      </Anchor>
-                    )}
-                  </div>
-                ))}
-              </div>
-              <div className={styles.externalKeys}>
-                <Group justify="space-between">
-                  <Title order={3}>Внешние ключи</Title>
-                  <Button
-                    variant="default"
-                    size="sm"
-                    disabled={form.values.external_keys.length >= 50}
-                    onClick={() =>
-                      form.insertListItem('external_keys', {
-                        key: '',
-                        url: null,
-                      })
-                    }
-                  >
-                    Добавить внешний ключ
-                  </Button>
-                </Group>
-                <Text size="sm" c="dimmed" mt="xs">
-                  Укажите внешний ID. Если он уникален только внутри источника,
-                  поставьте ID источника перед двоеточием.
-                </Text>
-                {form.values.external_keys.map((entry, index) => (
-                  <Stack
-                    gap="sm"
-                    className={styles.entry}
-                    key={form.key(`external_keys.${index}`)}
-                    mt="md"
-                  >
-                    <div className={styles.row}>
-                      <TextInput
-                        className={styles.rowField}
-                        label={`Внешний ключ ${index + 1}`}
-                        placeholder="Например, 84721"
-                        withAsterisk
-                        {...form.getInputProps(`external_keys.${index}.key`)}
-                      />
-                      <TextInput
-                        className={styles.rowField}
-                        label={`URL внешнего ресурса ${index + 1}`}
-                        {...form.getInputProps(`external_keys.${index}.url`)}
-                        value={entry.url ?? ''}
-                        onChange={(event) =>
-                          form.setFieldValue(
-                            `external_keys.${index}.url`,
-                            event.currentTarget.value || null,
-                          )
-                        }
-                      />
-                    </div>
-                    <Button
-                      variant="default"
-                      onClick={() =>
-                        form.removeListItem('external_keys', index)
-                      }
-                      style={{ alignSelf: 'start' }}
-                    >
-                      Удалить внешний ключ {index + 1}
-                    </Button>
-                  </Stack>
-                ))}
-              </div>
-            </>
-          )}
+          {children}
           <Textarea
             label="Комментарий к изменению"
             placeholder={drawer ? 'Необязательно' : undefined}
@@ -998,7 +567,7 @@ export function AccountEditor({
               {success}
             </Alert>
           )}
-          {detailsOnly && archive}
+          {archiveSection}
           {!drawer && footer}
         </Stack>
         {drawer && footer}
@@ -1069,10 +638,7 @@ export function AccountEditor({
         <Drawer.Root
           opened={opened}
           onClose={requestClose}
-          onExitTransitionEnd={() => {
-            returnFocus();
-            drawer.onClose();
-          }}
+          onExitTransitionEnd={drawer.onClose}
           position="right"
           size="min(100%, 48rem)"
           padding="lg"
@@ -1102,16 +668,12 @@ export function AccountEditor({
             }}
           >
             <Drawer.Header>
-              <Drawer.Title>
-                {relationsOnly
-                  ? 'Редактирование связей'
-                  : type === 'KubernetesCluster'
-                    ? 'Редактирование кластера'
-                    : 'Редактирование сведений'}
-              </Drawer.Title>
+              <Drawer.Title>{drawer.title}</Drawer.Title>
               {!busy && <Drawer.CloseButton aria-label="Закрыть редактор" />}
             </Drawer.Header>
-            <Drawer.Body>{editorForm}</Drawer.Body>
+            <Drawer.Body>
+              <EditorFormProvider form={form}>{editorForm}</EditorFormProvider>
+            </Drawer.Body>
           </Drawer.Content>
         </Drawer.Root>
         {confirmation}
@@ -1129,7 +691,9 @@ export function AccountEditor({
         }
       />
       <div className={ui.surfaceStack}>
-        <section className={ui.card}>{editorForm}</section>
+        <section className={ui.card}>
+          <EditorFormProvider form={form}>{editorForm}</EditorFormProvider>
+        </section>
       </div>
       {confirmation}
     </div>
