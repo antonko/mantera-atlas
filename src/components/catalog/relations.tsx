@@ -3,6 +3,7 @@ import { ArrowDownLeftIcon } from '@phosphor-icons/react/dist/ssr/ArrowDownLeft'
 import { ArrowUpRightIcon } from '@phosphor-icons/react/dist/ssr/ArrowUpRight';
 import { UsersIcon } from '@phosphor-icons/react/dist/ssr/Users';
 import Link from 'next/link';
+import type { ReactNode } from 'react';
 import ui from '@/components/ui/ui.module.css';
 import type { Relations } from '@/server/domain/catalog';
 import { entityLabels, entityPaths } from '@/server/domain/catalog-schema';
@@ -61,19 +62,24 @@ export function RelationsList({
   data,
   incomingOnly = false,
   grouped = false,
+  outgoingAction,
 }: {
   data: Relations;
   incomingOnly?: boolean;
   grouped?: boolean;
+  outgoingAction?: ReactNode;
 }) {
   return (
     <Stack gap={grouped ? 0 : 'lg'}>
       {!incomingOnly && (
         <section className={ui.card}>
-          <Title order={2} mb="md" className={styles.sectionTitle}>
-            <ArrowUpRightIcon size={20} aria-hidden="true" />
-            Исходящие связи <Badge color="gray">{data.outgoing.length}</Badge>
-          </Title>
+          <Group justify="space-between" mb="md">
+            <Title order={2} className={styles.sectionTitle}>
+              <ArrowUpRightIcon size={20} aria-hidden="true" />
+              Исходящие связи <Badge color="gray">{data.outgoing.length}</Badge>
+            </Title>
+            {outgoingAction}
+          </Group>
           {data.outgoing.length ? (
             <ul className={`${styles.linkList} ${styles.relationGrid}`}>
               {data.outgoing.map((row) => (

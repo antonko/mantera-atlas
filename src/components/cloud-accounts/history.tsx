@@ -300,8 +300,8 @@ function EventDrawer({
       padding="lg"
       title={event && `${actionLabels[event.action]} · версия ${target}`}
       classNames={{
-        content: styles.historyDrawerContent,
-        header: styles.historyDrawerHeader,
+        content: styles.sideDrawerContent,
+        header: styles.sideDrawerHeader,
         body: styles.historyDrawerBody,
       }}
       closeButtonProps={{ 'aria-label': 'Закрыть подробности изменения' }}

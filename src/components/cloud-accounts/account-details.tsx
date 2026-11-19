@@ -17,8 +17,10 @@ import { GraphIcon } from '@phosphor-icons/react/dist/ssr/Graph';
 import { InfoIcon } from '@phosphor-icons/react/dist/ssr/Info';
 import { KeyIcon } from '@phosphor-icons/react/dist/ssr/Key';
 import { LinkSimpleIcon } from '@phosphor-icons/react/dist/ssr/LinkSimple';
+import { PencilSimpleIcon } from '@phosphor-icons/react/dist/ssr/PencilSimple';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { useState, useTransition } from 'react';
 import {
   ListResponsibility,
   ListStatus,
@@ -27,7 +29,7 @@ import presentation from '@/components/catalog/object.module.css';
 import { ObjectIcon } from '@/components/catalog/object-icon';
 import { RelationsList } from '@/components/catalog/relations';
 import { MarkdownContent } from '@/components/ui/markdown';
-import type { Relations } from '@/server/domain/catalog';
+import type { RelationOptions, Relations } from '@/server/domain/catalog';
 import {
   type Entity,
   entityLabels,
@@ -36,6 +38,7 @@ import {
 } from '@/server/domain/catalog-schema';
 import { PageHeader } from '../ui/page-header';
 import ui from '../ui/ui.module.css';
+import { AccountEditor, type EditorScope } from './account-editor';
 import styles from './accounts.module.css';
 import { AccountHistory } from './history';
 import {
@@ -55,10 +58,12 @@ export function AccountDetails({
   account,
   type = 'CloudAccount',
   relations,
+  clusterRelationChoices,
 }: {
   account: Entity;
   type?: ObjectType;
   relations?: Relations;
+  clusterRelationChoices?: RelationOptions;
 }) {
   const placement = relations?.outgoing.find(
     (row) =>
@@ -76,8 +81,69 @@ export function AccountDetails({
     requestedTab === 'relations' || requestedTab === 'history'
       ? requestedTab
       : 'overview';
+  const router = useRouter();
+  const [refreshing, startRefresh] = useTransition();
+  const [editor, setEditor] = useState<EditorScope | null>(null);
+  const scope =
+    editor ??
+    (searchParams.get('edit') === 'details' && activeTab === 'overview'
+      ? 'details'
+      : null);
+  function closeEditor() {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('edit')) {
+      url.searchParams.delete('edit');
+      window.history.replaceState(null, '', url);
+    }
+    setEditor(null);
+  }
+  function refreshEditor(slug: string) {
+    startRefresh(() => {
+      if (slug === account.slug) {
+        router.refresh();
+      } else {
+        const url = new URL(window.location.href);
+        url.pathname = `${entityPaths[type]}/${slug}`;
+        url.searchParams.delete('edit');
+        router.replace(url.pathname + url.search + url.hash, { scroll: false });
+      }
+    });
+  }
+  function editButton(section: EditorScope) {
+    return (
+      <Button
+        variant="light"
+        leftSection={<PencilSimpleIcon size={18} aria-hidden="true" />}
+        aria-haspopup="dialog"
+        aria-disabled={refreshing || undefined}
+        ml="auto"
+        onClick={() => {
+          if (!refreshing) setEditor(section);
+        }}
+      >
+        {section === 'details' ? 'Редактировать' : 'Редактировать связи'}
+      </Button>
+    );
+  }
   const relationCount =
     (relations?.incoming.length ?? 0) + (relations?.outgoing.length ?? 0);
+  const status =
+    type !== 'Team' ? (
+      <Stack gap={4}>
+        <ListStatus
+          lifecycle={account.lifecycle}
+          criticality={account.criticality}
+          archived={!!account.archived_at}
+        />
+        {type !== 'Repository' && !account.criticality && (
+          <Text size="sm" c="dimmed">
+            Критичность не указана
+          </Text>
+        )}
+      </Stack>
+    ) : (
+      account.archived_at && <Badge color="gray">В архиве</Badge>
+    );
   const information = (
     <section className={ui.card}>
       <Group justify="space-between" align="flex-start" mb="lg" gap="md">
@@ -95,23 +161,11 @@ export function AccountDetails({
             </Title>
           </div>
         </Group>
-        {type !== 'Team' ? (
-          <Stack gap={4}>
-            <ListStatus
-              lifecycle={account.lifecycle}
-              criticality={account.criticality}
-              archived={!!account.archived_at}
-            />
-            {type !== 'Repository' && !account.criticality && (
-              <Text size="sm" c="dimmed">
-                Критичность не указана
-              </Text>
-            )}
-          </Stack>
-        ) : (
-          account.archived_at && <Badge color="gray">В архиве</Badge>
-        )}
+        {clusterRelationChoices ? editButton('details') : status}
       </Group>
+      {clusterRelationChoices && (
+        <div className={styles.clusterStatus}>{status}</div>
+      )}
       <dl className={styles.details}>
         {'provider' in account && (
           <>
@@ -414,14 +468,14 @@ export function AccountDetails({
   return (
     <>
       <PageHeader title={account.name} preserveCase>
-        <Group>
+        {!clusterRelationChoices && (
           <Button
             component={Link}
             href={`${entityPaths[type]}/${account.slug}/edit`}
           >
             Редактировать
           </Button>
-        </Group>
+        )}
       </PageHeader>
       <Tabs
         className={presentation.detail}
@@ -516,12 +570,24 @@ export function AccountDetails({
                 data={relations}
                 incomingOnly={type === 'Team'}
                 grouped
+                outgoingAction={
+                  clusterRelationChoices && editButton('relations')
+                }
               />
             )}
           </div>
         </Tabs.Panel>
         <Tabs.Panel value="history">{history}</Tabs.Panel>
       </Tabs>
+      {clusterRelationChoices && scope && (
+        <AccountEditor
+          initial={account}
+          type="KubernetesCluster"
+          choices={clusterRelationChoices}
+          relations={relations}
+          drawer={{ scope, onClose: closeEditor, onUpdate: refreshEditor }}
+        />
+      )}
     </>
   );
 }

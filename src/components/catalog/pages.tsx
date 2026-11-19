@@ -51,7 +51,17 @@ export async function EntityPage({
         />
       );
     return (
-      <AccountDetails account={object} type={type} relations={relations} />
+      <AccountDetails
+        key={object.id}
+        account={object}
+        type={type}
+        relations={relations}
+        clusterRelationChoices={
+          type === 'KubernetesCluster'
+            ? await relationOptions(pool, ['Team', 'CloudAccount'])
+            : undefined
+        }
+      />
     );
   } catch (error) {
     if (error instanceof DomainError && error.status === 404) notFound();

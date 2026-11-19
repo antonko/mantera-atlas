@@ -1,11 +1,10 @@
-import { EntityPage } from '@/components/catalog/pages';
-export const dynamic = 'force-dynamic';
+import { redirect } from 'next/navigation';
+
 export default async function Page({
   params,
 }: {
   params: Promise<{ slug: string }>;
 }) {
-  return (
-    <EntityPage type="KubernetesCluster" slug={(await params).slug} edit />
-  );
+  const { slug } = await params;
+  redirect(`/kubernetes-clusters/${encodeURIComponent(slug)}?edit=details`);
 }
