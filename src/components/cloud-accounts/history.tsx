@@ -1,21 +1,27 @@
 'use client';
 import {
-  Accordion,
   Alert,
   Badge,
   Button,
+  Divider,
+  Drawer,
   Group,
   Modal,
   Stack,
   Text,
-  VisuallyHidden,
+  Title,
+  UnstyledButton,
 } from '@mantine/core';
+import { useFocusReturn } from '@mantine/hooks';
+import { notifications } from '@mantine/notifications';
+import { CaretRightIcon } from '@phosphor-icons/react/dist/ssr/CaretRight';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { entityOperation, loadEntityHistory } from '@/app/catalog/actions';
 import {
   type CatalogEvent as AuditEvent,
   entityLabels,
+  entityPaths,
   type ObjectType,
 } from '@/server/domain/catalog-schema';
 import { ContentState } from '../ui/content-state';
@@ -69,6 +75,11 @@ export function SnapshotDiff({
 }) {
   return (
     <Stack gap="md">
+      {fields.length === 0 && (
+        <Text size="sm" c="dimmed">
+          Значения полей не изменились.
+        </Text>
+      )}
       {fields.map((field) => (
         <div key={field}>
           <Text fw={500} size="sm">
@@ -76,10 +87,9 @@ export function SnapshotDiff({
           </Text>
           <div className={styles.diff}>
             <div className={styles.diffBefore}>
-              <VisuallyHidden>До изменения</VisuallyHidden>
-              <span className={styles.diffMarker} aria-hidden="true">
-                −
-              </span>
+              <Text size="xs" fw={600}>
+                − До
+              </Text>
               <pre className={styles.pre}>
                 {show(
                   before ? (before as Record<string, unknown>)[field] : null,
@@ -87,10 +97,9 @@ export function SnapshotDiff({
               </pre>
             </div>
             <div className={styles.diffAfter}>
-              <VisuallyHidden>После изменения</VisuallyHidden>
-              <span className={styles.diffMarker} aria-hidden="true">
-                +
-              </span>
+              <Text size="xs" fw={600}>
+                + После
+              </Text>
               <pre className={styles.pre}>
                 {show((after as Record<string, unknown>)[field])}
               </pre>
@@ -101,18 +110,49 @@ export function SnapshotDiff({
     </Stack>
   );
 }
+const eventTime = new Intl.DateTimeFormat('ru-RU', {
+  dateStyle: 'medium',
+  timeStyle: 'medium',
+  timeZone: 'Europe/Moscow',
+});
+
+const originLabels: Record<AuditEvent['origin'], string> = {
+  web: 'Веб',
+  mcp: 'MCP',
+  import: 'Импорт',
+  api: 'API',
+};
+
+const actorLabels = {
+  anonymous: 'anonymous',
+  agent: 'Агент',
+  system: 'Система',
+};
+
+type HistoryObject = {
+  id: string;
+  type: ObjectType;
+  revision: number;
+};
+
+type RestoreVersion = (
+  target: number,
+  expected: number,
+) => Promise<string | undefined>;
+
 export function EventList({
   items,
-  onRevert,
-  currentRevision,
-  objectId,
+  object,
+  onRestore,
 }: {
   items: AuditEvent[];
-  onRevert?: (revision: number) => void;
-  currentRevision?: number;
-  objectId?: string;
+  object?: HistoryObject;
+  onRestore?: RestoreVersion;
 }) {
-  if (!items.length)
+  const [selected, setSelected] = useState<AuditEvent | null>(null);
+  useFocusReturn({ opened: selected !== null });
+
+  if (!items.length && !selected)
     return (
       <ContentState
         kind="empty"
@@ -120,211 +160,398 @@ export function EventList({
         description="Здесь появится история сохранений объектов."
       />
     );
+
   return (
-    <Accordion>
-      {items.map((event) => (
-        <Accordion.Item value={event.event_id} key={event.event_id}>
-          <Accordion.Control>
-            <Group gap="sm">
-              <Text fw={500}>
-                {actionLabels[event.action]} · версия {event.revision}
-              </Text>
-              <Badge color="gray">{event.origin}</Badge>
-            </Group>
-            <Text size="sm" c="dimmed">
-              {new Date(event.occurred_at).toLocaleString('ru-RU', {
-                timeZone: 'Europe/Moscow',
-              })}{' '}
-              · {event.actor_label ?? 'anonymous'} ·{' '}
-              {entityLabels[event.object_type]} · {event.after.name}
-            </Text>
-          </Accordion.Control>
-          <Accordion.Panel>
-            <Stack gap="md">
-              <Text size="sm">
-                {event.actor_kind}
-                {event.actor_label
-                  ? ` · ${event.actor_label} (неподтверждённая подпись)`
-                  : ''}
-              </Text>
-              {event.comment && <Text size="sm">{event.comment}</Text>}
-              <SnapshotDiff
-                before={event.before}
-                after={event.after}
-                fields={event.changed_fields}
-              />
-              {onRevert &&
-                event.object_id === objectId &&
-                event.revision !== currentRevision && (
-                  <Button
-                    variant="default"
-                    onClick={() => onRevert(event.revision)}
-                  >
-                    Откатить к версии {event.revision}
-                  </Button>
-                )}
-            </Stack>
-          </Accordion.Panel>
-        </Accordion.Item>
-      ))}
-    </Accordion>
+    <>
+      <Stack component="ul" gap="xs" m={0} p={0} style={{ listStyle: 'none' }}>
+        {items.map((event) => {
+          const own =
+            object?.id === event.object_id &&
+            object?.type === event.object_type;
+          const current = own && object.revision === event.revision;
+          const fields = event.changed_fields;
+          return (
+            <li key={event.event_id}>
+              <UnstyledButton
+                className={styles.historyRow}
+                w="100%"
+                aria-haspopup="dialog"
+                onClick={() => setSelected(event)}
+              >
+                <Group
+                  component="span"
+                  justify="space-between"
+                  wrap="nowrap"
+                  gap="xs"
+                >
+                  <Stack component="span" gap={4} miw={0}>
+                    <Group component="span" gap="xs">
+                      <Text span fw={600}>
+                        {actionLabels[event.action]} · версия {event.revision}
+                      </Text>
+                      {current && (
+                        <Badge size="sm" tt="none">
+                          Текущая
+                        </Badge>
+                      )}
+                      {object && !own && (
+                        <Badge size="sm" tt="none" color="gray">
+                          Входящее изменение
+                        </Badge>
+                      )}
+                    </Group>
+                    {!own && (
+                      <Text span size="sm">
+                        {entityLabels[event.object_type]} · {event.after.name}
+                      </Text>
+                    )}
+                    <Text span size="sm">
+                      {fields.length > 0
+                        ? fields
+                            .slice(0, 3)
+                            .map((field) => fieldLabels[field] ?? field)
+                            .join(', ')
+                        : 'Без изменений полей'}
+                      {fields.length > 3 && ` +${fields.length - 3}`}
+                    </Text>
+                    <Text span size="xs" c="dimmed">
+                      <time dateTime={event.occurred_at}>
+                        {eventTime.format(new Date(event.occurred_at))} МСК
+                      </time>
+                      {' · '}
+                      {originLabels[event.origin]}
+                      {' · '}
+                      {event.actor_label ?? actorLabels[event.actor_kind]}
+                    </Text>
+                  </Stack>
+                  <CaretRightIcon
+                    size={18}
+                    className={styles.historyCaret}
+                    aria-hidden="true"
+                  />
+                </Group>
+              </UnstyledButton>
+            </li>
+          );
+        })}
+      </Stack>
+      {selected && (
+        <EventDrawer
+          key={selected.event_id}
+          event={selected}
+          object={object}
+          onRestore={onRestore}
+          onClose={() => setSelected(null)}
+        />
+      )}
+    </>
   );
 }
-export function AccountHistory({
-  id,
-  type = 'CloudAccount',
-  revision,
+
+function EventDrawer({
+  event,
+  object,
+  onRestore,
+  onClose,
 }: {
-  id: string;
-  type?: ObjectType;
-  revision: number;
+  event: AuditEvent;
+  object?: HistoryObject;
+  onRestore?: RestoreVersion;
+  onClose: () => void;
 }) {
-  const router = useRouter();
-  const [savedRevision, setSavedRevision] = useState(revision);
-  const currentRevision = Math.max(revision, savedRevision);
-  const [targetRevision, setTargetRevision] = useState<number | null>(null);
+  const [opened, setOpened] = useState(true);
+  const [expected, setExpected] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [operationError, setOperationError] = useState('');
-  const [items, setItems] = useState<AuditEvent[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [retry, setRetry] = useState(0);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: новая ревизия и повторная попытка требуют перечитать историю
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError('');
-    void loadEntityHistory(type, id, {})
-      .then((result) => {
-        if (!active) return;
-        if (result.ok) {
-          setItems(result.value.items);
-          setCursor(result.value.next_cursor);
-        } else setError(result.error.message);
-        setLoading(false);
-      })
-      .catch(() => {
-        if (active) {
-          setError('Не удалось загрузить историю');
-          setLoading(false);
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [id, type, currentRevision, retry]);
-  if (loading)
-    return (
-      <ContentState
-        kind="loading"
-        title="Загружаем историю"
-        description="Читаем события объекта"
-      />
-    );
-  if (error)
-    return (
-      <ContentState
-        kind="error"
-        title="История недоступна"
-        description={error}
-        onRetry={() => setRetry((value) => value + 1)}
-      />
-    );
+  const own =
+    object?.id === event.object_id && object?.type === event.object_type;
+  const canRestore = own && event.revision < object.revision && onRestore;
+  const target = event.revision;
+
+  async function restore() {
+    if (!onRestore || expected === null || saving) return;
+    setSaving(true);
+    try {
+      const error = await onRestore(target, expected);
+      if (error) setOperationError(error);
+      else setOpened(false);
+    } catch {
+      setOperationError('Не удалось откатить версию. Повторите попытку.');
+    } finally {
+      setExpected(null);
+      setSaving(false);
+    }
+  }
+
   return (
-    <Stack>
-      <EventList
-        items={items}
-        objectId={id}
-        currentRevision={currentRevision}
-        onRevert={(target) => {
-          setOperationError('');
-          setTargetRevision(target);
-        }}
-      />
+    <Drawer
+      opened={opened}
+      onClose={() => setOpened(false)}
+      onExitTransitionEnd={onClose}
+      position="right"
+      size="min(100%, 48rem)"
+      padding="lg"
+      title={`${actionLabels[event.action]} · версия ${target}`}
+      closeButtonProps={{ 'aria-label': 'Закрыть подробности изменения' }}
+      returnFocus={false}
+      trapFocus={expected === null}
+      closeOnEscape={expected === null}
+      closeOnClickOutside={expected === null}
+    >
+      <Stack gap="lg" className={styles.historyDrawer}>
+        <Stack gap={4}>
+          <Text fw={600}>{event.after.name}</Text>
+          <Text size="sm" c="dimmed">
+            {entityLabels[event.object_type]} ·{' '}
+            {eventTime.format(new Date(event.occurred_at))} МСК
+          </Text>
+          {event.reverted_to_revision !== null && (
+            <Text size="sm">
+              Восстановлена версия {event.reverted_to_revision}
+            </Text>
+          )}
+        </Stack>
+        {canRestore && (
+          <div>
+            <Button
+              variant="light"
+              onClick={() => {
+                setOperationError('');
+                setExpected(object.revision);
+              }}
+            >
+              Откатить к версии {target}
+            </Button>
+          </div>
+        )}
+        {operationError && (
+          <Alert color="red" role="alert">
+            {operationError}
+          </Alert>
+        )}
+        <Divider />
+        <Stack gap="sm">
+          <Title order={3} size="h4">
+            Сравнение изменений
+          </Title>
+          <SnapshotDiff
+            before={event.before}
+            after={event.after}
+            fields={event.changed_fields}
+          />
+        </Stack>
+        <Divider />
+        <Stack gap="sm">
+          <Title order={3} size="h4">
+            Сведения о событии
+          </Title>
+          <Stack component="dl" gap="xs" m={0}>
+            {[
+              ['Источник', originLabels[event.origin]],
+              [
+                'Инициатор',
+                event.actor_label
+                  ? `${event.actor_label} · ${event.actor_kind}${event.actor_kind === 'anonymous' ? ' (неподтверждённая подпись)' : ''}`
+                  : actorLabels[event.actor_kind],
+              ],
+              ['UUID объекта', event.object_id],
+              ['UUID события', event.event_id],
+              ['UUID транзакции', event.transaction_id],
+              ...(event.comment ? [['Комментарий', event.comment]] : []),
+            ].map(([label, value]) => (
+              <div key={label}>
+                <Text component="dt" size="xs" c="dimmed">
+                  {label}
+                </Text>
+                <Text
+                  component="dd"
+                  size="sm"
+                  m={0}
+                  style={{ whiteSpace: 'pre-wrap' }}
+                >
+                  {value}
+                </Text>
+              </div>
+            ))}
+          </Stack>
+        </Stack>
+      </Stack>
       <Modal
-        opened={targetRevision !== null}
-        onClose={() => {
-          if (!saving) setTargetRevision(null);
-        }}
-        title={`Откатить к версии ${targetRevision}?`}
-        closeButtonProps={{ 'aria-label': 'Закрыть подтверждение' }}
+        opened={expected !== null}
+        onClose={() => setExpected(null)}
+        title={`Откатить к версии ${target}?`}
+        withCloseButton={!saving}
         closeOnEscape={!saving}
         closeOnClickOutside={!saving}
       >
         <Stack>
           <Text>
-            Поля, связи и внешние привязки будут восстановлены из выбранной
-            версии. История сохранится.
+            Будут восстановлены поля, исходящие связи, внешние ключи и статус
+            архива выбранной версии. Откат создаст новую версию объекта и
+            сохранит историю.
           </Text>
-          {operationError && (
-            <Alert color="red" role="alert">
-              {operationError}
-            </Alert>
-          )}
           <Group justify="flex-end">
             <Button
               variant="default"
               disabled={saving}
-              onClick={() => setTargetRevision(null)}
+              data-autofocus
+              onClick={() => setExpected(null)}
             >
               Отмена
             </Button>
-            <Button
-              loading={saving}
-              onClick={async () => {
-                if (targetRevision === null) return;
-                setSaving(true);
-                setOperationError('');
-                try {
-                  const result = await entityOperation(type, id, 'revert', {
-                    expected_revision: currentRevision,
-                    target_revision: targetRevision,
-                  });
-                  if (result.ok) {
-                    setSavedRevision(result.value.revision);
-                    setTargetRevision(null);
-                    router.refresh();
-                  } else {
-                    setOperationError(result.error.message);
-                    if (result.error.current) {
-                      setSavedRevision(result.error.current.revision);
-                      router.refresh();
-                    }
-                  }
-                } catch {
-                  setOperationError(
-                    'Не удалось откатить версию. Повторите попытку.',
-                  );
-                } finally {
-                  setSaving(false);
-                }
-              }}
-            >
-              Подтвердить
+            <Button loading={saving} onClick={() => void restore()}>
+              Подтвердить откат
             </Button>
           </Group>
         </Stack>
       </Modal>
+    </Drawer>
+  );
+}
+
+export function AccountHistory({
+  id,
+  slug,
+  type,
+  revision,
+}: HistoryObject & { slug: string }) {
+  const router = useRouter();
+  const [savedRevision, setSavedRevision] = useState(revision);
+  const currentRevision = Math.max(revision, savedRevision);
+  const [items, setItems] = useState<AuditEvent[]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [moreLoading, setMoreLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [moreError, setMoreError] = useState('');
+  const [retry, setRetry] = useState(0);
+  const requestId = useRef(0);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: перечитываем историю после записи и при повторной попытке
+  useEffect(() => {
+    const request = ++requestId.current;
+    setLoading(true);
+    setMoreLoading(false);
+    setError('');
+    setMoreError('');
+    void loadEntityHistory(type, id, {})
+      .then((result) => {
+        if (request !== requestId.current) return;
+        if (result.ok) {
+          setItems(result.value.items);
+          setCursor(result.value.next_cursor);
+        } else setError(result.error.message);
+      })
+      .catch(() => {
+        if (request === requestId.current)
+          setError('Не удалось загрузить историю');
+      })
+      .finally(() => {
+        if (request === requestId.current) setLoading(false);
+      });
+    return () => {
+      ++requestId.current;
+    };
+  }, [id, type, currentRevision, retry]);
+
+  async function loadMore() {
+    const request = ++requestId.current;
+    setMoreLoading(true);
+    setMoreError('');
+    try {
+      const result = await loadEntityHistory(type, id, { cursor });
+      if (request !== requestId.current) return;
+      if (result.ok) {
+        setItems((previous) => [...previous, ...result.value.items]);
+        setCursor(result.value.next_cursor);
+      } else setMoreError(result.error.message);
+    } catch {
+      if (request === requestId.current)
+        setMoreError('Не удалось загрузить следующие события');
+    } finally {
+      if (request === requestId.current) setMoreLoading(false);
+    }
+  }
+
+  function refresh(current: { revision: number; slug: string }) {
+    setSavedRevision(current.revision);
+    if (current.slug !== slug) {
+      router.replace(
+        `${entityPaths[type]}/${current.slug}${window.location.search}`,
+        { scroll: false },
+      );
+    } else {
+      router.refresh();
+    }
+  }
+
+  async function restoreVersion(target: number, expected: number) {
+    const result = await entityOperation(type, id, 'revert', {
+      expected_revision: expected,
+      target_revision: target,
+    });
+    if (result.ok) {
+      notifications.show({
+        title: `Версия ${target} восстановлена`,
+        message: `Создана версия ${result.value.revision}.`,
+        color: 'green',
+      });
+      refresh(result.value);
+      return;
+    }
+    const current = result.error.current;
+    if (current) {
+      const message = `Объект изменился. Просмотрите версию ${current.revision} перед повторным откатом.`;
+      if (current.slug !== slug) {
+        notifications.show({
+          title: 'Откат остановлен',
+          message,
+          color: 'orange',
+        });
+      }
+      refresh(current);
+      return message;
+    }
+    return result.error.message;
+  }
+
+  return (
+    <Stack>
+      {loading && !items.length && (
+        <ContentState
+          kind="loading"
+          title="Загружаем историю"
+          description="Читаем события объекта."
+        />
+      )}
+      {error && (
+        <ContentState
+          kind="error"
+          title="История недоступна"
+          description={error}
+          onRetry={() => setRetry((value) => value + 1)}
+        />
+      )}
+      {(items.length > 0 || (!loading && !error)) && (
+        <EventList
+          items={items}
+          object={{ id, type, revision: currentRevision }}
+          onRestore={restoreVersion}
+        />
+      )}
+      {moreError && (
+        <Alert color="red" role="alert">
+          {moreError}
+        </Alert>
+      )}
       {cursor && (
         <Button
           variant="default"
-          onClick={async () => {
-            setLoading(true);
-            try {
-              const result = await loadEntityHistory(type, id, { cursor });
-              if (result.ok) {
-                setItems([...items, ...result.value.items]);
-                setCursor(result.value.next_cursor);
-              } else setError(result.error.message);
-            } catch {
-              setError('Не удалось загрузить историю');
-            } finally {
-              setLoading(false);
-            }
-          }}
+          disabled={loading || !!error}
+          loading={moreLoading}
+          onClick={() => void loadMore()}
         >
-          Ещё события
+          {moreError ? 'Повторить загрузку' : 'Ещё события'}
         </Button>
       )}
     </Stack>

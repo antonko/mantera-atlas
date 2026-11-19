@@ -158,8 +158,8 @@
 .diffBefore,
 .diffAfter {
   display: grid;
-  grid-template-columns: 1rem minmax(0, 1fr);
-  gap: 0.5rem;
+  align-content: start;
+  gap: 0.25rem;
   min-width: 0;
   padding: 0.75rem;
   border-radius: var(--mantine-radius-md);
@@ -167,10 +167,6 @@
   & .pre {
     margin: 0;
   }
-}
-.diffMarker {
-  font-size: 14px;
-  font-weight: 500;
 }
 .diffBefore {
   color: var(--atlas-diff-before);
@@ -202,4 +198,26 @@
   .externalKeys :is(button, input) {
     min-height: 44px;
   }
+}
+
+.historyRow {
+  padding: var(--mantine-spacing-sm) var(--mantine-spacing-md);
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-md);
+  overflow-wrap: anywhere;
+
+  @media (hover: hover) {
+    &:hover {
+      background: var(--mantine-color-default-hover);
+    }
+  }
+}
+
+.historyCaret {
+  flex-shrink: 0;
+  color: var(--mantine-color-dimmed);
+}
+
+.historyDrawer {
+  overflow-wrap: anywhere;
 }

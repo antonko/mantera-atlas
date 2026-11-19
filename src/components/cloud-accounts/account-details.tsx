@@ -402,7 +402,13 @@ export function AccountDetails({
         <ClockCounterClockwiseIcon size={20} aria-hidden="true" />
         История объекта
       </Title>
-      <AccountHistory type={type} id={account.id} revision={account.revision} />
+      <AccountHistory
+        key={account.id}
+        type={type}
+        id={account.id}
+        slug={account.slug}
+        revision={account.revision}
+      />
     </section>
   );
   return (
