@@ -32,7 +32,7 @@ Endpoint: `/api/mcp` в том же приложении. Методы `POST`, `
 | `revert_cloud_account` | `id`, `expected_revision`, `target_revision`, необязательный `comment` | агрегат |
 | `list_cloud_account_history` | `id`, необязательные `cursor`, `limit` | события и `next_cursor` |
 | `find_object_by_external_key` | непустая строка `key` | `{ id, object_type, slug, archived_at }` или `null` |
-| `list_changes` | фильтры журнала, включая сохранённый `origin = api` | события и `next_cursor` |
+| `list_changes` | фильтры журнала, `origin` принимает `web`, `mcp`, `import` | события и `next_cursor` |
 
 Список показывает активные и архивные аккаунты. По умолчанию `page=1`,
 `page_size=50`; явный `page_size` — от 1 до 100. `q`, `provider`, `archived`

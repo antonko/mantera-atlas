@@ -272,16 +272,6 @@ export const kubernetesClusterSchema = kubernetesClusterFieldsSchema.extend(
 export const dataResourceSchema = dataResourceFieldsSchema.safeExtend(
   metadata.shape,
 );
-export const legacyDataResourceSchema = dataResourceFields
-  .omit({ host_id: true, kubernetes_cluster_id: true })
-  .extend({
-    host_ids: uuidSchema.array(),
-    kubernetes_cluster_ids: uuidSchema.array(),
-    ...metadata.shape,
-  });
-export const legacyExternalDependencySchema = externalDependencySchema.extend({
-  cloud_account_id: referenceId.removeDefault(),
-});
 export const entitySchema = z.union([
   accountSchema,
   teamSchema,
@@ -341,12 +331,7 @@ export const updateHostSchema = createHostSchema.extend({
   external_keys: updateAccountSchema.shape.external_keys,
   expected_revision: revisionSchema,
 });
-export type AuditSnapshot =
-  | Entity
-  | z.infer<
-      typeof legacyDataResourceSchema | typeof legacyExternalDependencySchema
-    >;
-function objectEvent<T extends ObjectType, S extends z.ZodType<AuditSnapshot>>(
+function objectEvent<T extends ObjectType, S extends z.ZodType<Entity>>(
   type: T,
   snapshot: S,
 ) {
@@ -365,14 +350,8 @@ export const catalogEventSchema = z.discriminatedUnion('object_type', [
   objectEvent('Host', hostSchema),
   objectEvent('Repository', repositorySchema),
   objectEvent('KubernetesCluster', kubernetesClusterSchema),
-  objectEvent(
-    'DataResource',
-    z.union([dataResourceSchema, legacyDataResourceSchema]),
-  ),
-  objectEvent(
-    'ExternalDependency',
-    z.union([externalDependencySchema, legacyExternalDependencySchema]),
-  ),
+  objectEvent('DataResource', dataResourceSchema),
+  objectEvent('ExternalDependency', externalDependencySchema),
 ]);
 export type CatalogEvent = z.infer<typeof catalogEventSchema>;
 const filters = listQuerySchema.extend({

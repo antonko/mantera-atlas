@@ -415,18 +415,13 @@ test('account list rejects removed search and filter parameters', async () => {
   }
 });
 
-test('account details clear and revert to snapshots created before the new fields', async () => {
+test('account details can be cleared and restored from history', async () => {
   const account = await createCloudAccount(pool, base, context);
   const owner = await createEntity(
     pool,
     'Organization',
     { name: 'Hotel' },
     context,
-  );
-  // Снимок прежнего формата: новые поля отсутствуют до миграции.
-  await pool.query(
-    "UPDATE audit_events SET after = after - 'account_identifier' - 'organization_id' WHERE object_id=$1",
-    [account.id],
   );
   const changed = await updateCloudAccount(
     pool,

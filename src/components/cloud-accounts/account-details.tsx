@@ -132,19 +132,9 @@ export function AccountDetails({
   const [editor, setEditor] = useState<EditorScope | null>(null);
   const detailsButton = useRef<HTMLButtonElement>(null);
   const relationsButton = useRef<HTMLButtonElement>(null);
-  const scope =
-    editor ??
-    (searchParams.get('edit') === 'details' && activeTab === 'overview'
-      ? 'details'
-      : null);
   function closeEditor() {
-    const url = new URL(window.location.href);
-    if (url.searchParams.has('edit')) {
-      url.searchParams.delete('edit');
-      window.history.replaceState(null, '', url);
-    }
     setEditor(null);
-    const trigger = scope === 'relations' ? relationsButton : detailsButton;
+    const trigger = editor === 'relations' ? relationsButton : detailsButton;
     requestAnimationFrame(() =>
       trigger.current?.focus({ preventScroll: true }),
     );
@@ -156,7 +146,6 @@ export function AccountDetails({
       } else {
         const url = new URL(window.location.href);
         url.pathname = `${entityPaths[type]}/${slug}`;
-        url.searchParams.delete('edit');
         router.replace(url.pathname + url.search + url.hash, { scroll: false });
       }
     });
@@ -678,7 +667,7 @@ export function AccountDetails({
         </Tabs.Panel>
         <Tabs.Panel value="history">{historySection}</Tabs.Panel>
       </Tabs>
-      {scope === 'details' && (
+      {editor === 'details' && (
         <EditEntityDetails
           initial={account}
           type={type}
@@ -686,7 +675,7 @@ export function AccountDetails({
           onUpdate={refreshEditor}
         />
       )}
-      {scope === 'relations' && (
+      {editor === 'relations' && (
         <EditEntityRelations
           initial={account}
           type={type}

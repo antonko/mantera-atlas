@@ -16,9 +16,9 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import {
-  type AuditSnapshot,
   clusterManagementKinds,
   dataResourceKinds,
+  type Entity,
   type Host,
   hostKinds,
   hostRuntimes,
@@ -290,8 +290,8 @@ export const auditEvents = pgTable(
     revision: integer().notNull(),
     reverted_to_revision: integer(),
     changed_fields: text().array().notNull(),
-    before: jsonb().$type<AuditSnapshot>(),
-    after: jsonb().$type<AuditSnapshot>().notNull(),
+    before: jsonb().$type<Entity>(),
+    after: jsonb().$type<Entity>().notNull(),
   },
   (table) => [
     check(

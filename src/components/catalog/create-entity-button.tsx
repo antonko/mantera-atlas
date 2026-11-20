@@ -2,8 +2,8 @@
 
 import { Button } from '@mantine/core';
 import dynamic from 'next/dynamic';
-import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useRef, useState } from 'react';
 import { entityPaths, type ObjectType } from '@/server/domain/catalog-schema';
 
 const CreateEntityEditor = dynamic(() =>
@@ -27,17 +27,11 @@ const labels = {
 
 export function CreateEntityButton({ type }: { type: ObjectType }) {
   const router = useRouter();
-  const searchParams = useSearchParams();
   const [opened, setOpened] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const savedSlug = useRef<string>(null);
 
   function closeEditor() {
-    const url = new URL(window.location.href);
-    if (url.searchParams.has('create')) {
-      url.searchParams.delete('create');
-      window.history.replaceState(null, '', url);
-    }
     setOpened(false);
     if (savedSlug.current) {
       router.push(`${entityPaths[type]}/${savedSlug.current}`);
@@ -58,18 +52,16 @@ export function CreateEntityButton({ type }: { type: ObjectType }) {
       >
         {labels[type]}
       </Button>
-      <Suspense fallback={null}>
-        {(opened || searchParams.get('create') === '1') && (
-          <CreateEntityEditor
-            type={type}
-            title={labels[type]}
-            onClose={closeEditor}
-            onUpdate={(slug) => {
-              savedSlug.current = slug;
-            }}
-          />
-        )}
-      </Suspense>
+      {opened && (
+        <CreateEntityEditor
+          type={type}
+          title={labels[type]}
+          onClose={closeEditor}
+          onUpdate={(slug) => {
+            savedSlug.current = slug;
+          }}
+        />
+      )}
     </>
   );
 }

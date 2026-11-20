@@ -165,7 +165,7 @@ test('MCP repeats the cloud account cycle and records the agent', async () => {
   expect(journal.data.items ?? []).toHaveLength(1);
 });
 
-test('MCP rejects invalid input, duplicate slug and a legacy api read still works', async () => {
+test('MCP rejects invalid input, duplicate slug and the removed audit origin', async () => {
   const blank = await call(
     'create_cloud_account',
     { name: 'Named', provider: 'other' },
@@ -221,13 +221,13 @@ test('MCP rejects invalid input, duplicate slug and a legacy api read still work
   expect(
     (await call('list_changes', { cursor: '9999999999999999999' })).ok,
   ).toBe(false);
-  await pool.query(
-    "UPDATE audit_events SET origin = 'api' WHERE object_id = $1",
-    [created.id],
-  );
-  const legacy = await call('list_changes', { origin: 'api' });
-  expect(legacy.ok).toBe(true);
-  expect(legacy.data.items ?? []).toMatchObject([
-    { origin: 'api', object_id: created.id },
+  expect((await call('list_changes', { origin: 'api' })).ok).toBe(false);
+  const journal = await call('list_changes', {
+    origin: 'mcp',
+    object_id: created.id,
+  });
+  expect(journal.ok).toBe(true);
+  expect(journal.data.items).toMatchObject([
+    { origin: 'mcp', object_id: created.id },
   ]);
 });

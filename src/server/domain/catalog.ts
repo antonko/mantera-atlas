@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import {
@@ -8,8 +8,6 @@ import {
   entityFieldsSchemas,
   entityQuerySchemas,
   entitySchemas,
-  legacyDataResourceSchema,
-  legacyExternalDependencySchema,
   type ObjectType,
   objectTypeSchema,
   objectTypes,
@@ -18,11 +16,11 @@ import {
   updateSchemas,
 } from './catalog-schema';
 import {
-  activeOrigins,
   changesQuerySchema,
   externalKeySchema,
   historyQuerySchema,
   operationSchema,
+  origins,
   revertSchema,
   slugSchema,
   uuidSchema,
@@ -100,7 +98,7 @@ const serviceColumns = serviceRelationFields
 const entityColumns = (type: ObjectType) =>
   type === 'Service' ? `${sharedColumns}, ${serviceColumns}` : sharedColumns;
 const contextSchema = z.strictObject({
-  origin: z.enum(activeOrigins),
+  origin: z.enum(origins),
   actor_label: z.string().trim().max(200).nullable().optional(),
 });
 type WriteContext = z.input<typeof contextSchema>;
@@ -109,55 +107,6 @@ const missing = () =>
     code: 'NOT_FOUND',
     message: 'Объект или версия не найдены',
   });
-// Миграция использует тот же формат. Снимки аудита остаются неизменными.
-function catalogSnapshot(snapshot: Record<string, unknown> | null) {
-  if (!snapshot || !Array.isArray(snapshot.external_bindings)) return snapshot;
-  const { external_bindings, ...fields } = snapshot;
-  return {
-    ...fields,
-    external_keys: external_bindings.map(
-      ({ system, kind, scope, external_id, url }) => {
-        const key = `legacy:${JSON.stringify([system, kind, scope, external_id])}`;
-        return {
-          key:
-            Buffer.byteLength(key) <= 2400
-              ? key
-              : `legacy:sha256/${createHash('sha256').update(key).digest('hex')}`,
-          url,
-        };
-      },
-    ),
-  };
-}
-
-function restorableSnapshot(type: ObjectType, raw: Record<string, unknown>) {
-  const snapshot = catalogSnapshot(raw);
-  if (snapshot && type === 'DataResource' && 'host_ids' in snapshot) {
-    const { host_ids, kubernetes_cluster_ids, ...fields } =
-      legacyDataResourceSchema.parse(snapshot);
-    if (host_ids.length + kubernetes_cluster_ids.length > 1)
-      throw new DomainError(409, {
-        code: 'INVALID_RELATION',
-        message: 'В этой версии несколько площадок. Выберите одну в редакторе.',
-      });
-    return entitySchemas.DataResource.parse({
-      ...fields,
-      host_id: host_ids[0] ?? null,
-      kubernetes_cluster_id: kubernetes_cluster_ids[0] ?? null,
-    });
-  }
-  if (
-    snapshot &&
-    type === 'ExternalDependency' &&
-    'cloud_account_id' in snapshot
-  ) {
-    const { cloud_account_id: _account, ...fields } =
-      legacyExternalDependencySchema.parse(snapshot);
-    return entitySchemas.ExternalDependency.parse(fields);
-  }
-  return entitySchemas[type].parse(snapshot);
-}
-
 function generatedSlug(name: string) {
   const letters: Record<string, string> = {
     а: 'a',
@@ -564,7 +513,7 @@ async function writeAccount(
           [type, id, targetRevision],
         );
         if (!past.rows[0]) throw missing();
-        const snapshot = restorableSnapshot(type, past.rows[0].after);
+        const snapshot = entitySchemas[type].parse(past.rows[0].after);
         const {
           id: _pastId,
           revision: _pastRevision,
@@ -775,11 +724,6 @@ export async function listChanges(pool: Pool, input: unknown = {}) {
       ...row,
       seq: String(row.seq),
       occurred_at: row.occurred_at.toISOString(),
-      before: catalogSnapshot(row.before),
-      after: catalogSnapshot(row.after),
-      changed_fields: (row.changed_fields as string[]).map((field) =>
-        field === 'external_bindings' ? 'external_keys' : field,
-      ),
     }),
   );
   return {

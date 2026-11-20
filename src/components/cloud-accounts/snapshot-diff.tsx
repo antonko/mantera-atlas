@@ -10,8 +10,6 @@ export const fieldLabels: Record<string, string> = {
   ip_addresses: 'IP-адреса',
   stack: 'Стек',
   management: 'Управление кластером',
-  host_ids: 'Серверы запуска',
-  kubernetes_cluster_ids: 'Kubernetes-кластеры запуска',
   host_id: 'Сервер',
   kubernetes_cluster_id: 'Kubernetes-кластер',
   cloud_scope: 'Папка / проект / сеть',

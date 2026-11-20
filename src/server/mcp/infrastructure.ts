@@ -165,8 +165,7 @@ export function createInfrastructureServer(
   server.registerTool(
     'list_changes',
     {
-      description:
-        'Общий журнал объектов каталога. origin=api допустим только для уже записанных событий.',
+      description: 'Общий журнал объектов каталога.',
       inputSchema: changesQuerySchema,
     },
     async (query) => run(() => listChanges(pool, query)),

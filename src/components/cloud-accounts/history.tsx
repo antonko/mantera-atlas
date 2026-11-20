@@ -39,7 +39,6 @@ const originLabels: Record<AuditEvent['origin'], string> = {
   web: 'Веб',
   mcp: 'MCP',
   import: 'Импорт',
-  api: 'API',
 };
 
 const actorLabels = {

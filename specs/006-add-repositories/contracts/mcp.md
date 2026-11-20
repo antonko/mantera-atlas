@@ -1,7 +1,6 @@
 # MCP и веб
 
-Веб-маршруты `/repositories`, `/repositories/new`, `/repositories/{slug}`,
-`/repositories/{slug}/edit`.
+Веб-маршруты `/repositories` и `/repositories/{slug}`. Создание и редактирование открываются кнопками.
 
 Инструменты `list_repositories`, `get_repository`, `create_repository`,
 `update_repository`, `archive_repository`, `restore_repository`,
