@@ -24,13 +24,10 @@ import {
 } from '@/app/catalog/actions';
 import { RelationsList } from '@/components/catalog/relations';
 import { ContentState } from '@/components/ui/content-state';
-import { PageHeader } from '@/components/ui/page-header';
-import ui from '@/components/ui/ui.module.css';
 import type { RelationOptions, Relations } from '@/server/domain/catalog';
 import {
   type Entity,
   entityFieldsSchemas,
-  entityLabels,
   entityPaths,
   type ObjectType,
 } from '@/server/domain/catalog-schema';
@@ -58,21 +55,12 @@ type EditProps = Omit<DrawerOptions, 'title'> & {
   type: ObjectType;
 };
 
-export function CreateEntityEditor({
-  type,
-  choices,
-}: {
-  type: ObjectType;
-  choices: RelationOptions;
-}) {
-  return (
-    <EntityEditorForm type={type} initial={null}>
-      <Title order={3}>Основные сведения</Title>
-      <EntityDetailsFields type={type}>
-        <EntityRelationFields type={type} choices={choices} />
-      </EntityDetailsFields>
-    </EntityEditorForm>
-  );
+export function CreateEntityEditor(
+  props: DrawerOptions & {
+    type: ObjectType;
+  },
+) {
+  return <EntityEditorWithRelations {...props} initial={null} />;
 }
 
 export function EditEntityDetails({ initial, type, ...drawer }: EditProps) {
@@ -95,6 +83,21 @@ export function EditEntityDetails({ initial, type, ...drawer }: EditProps) {
 }
 
 export function EditEntityRelations({ initial, type, ...drawer }: EditProps) {
+  return (
+    <EntityEditorWithRelations
+      {...drawer}
+      initial={initial}
+      type={type}
+      title="Редактирование связей"
+    />
+  );
+}
+
+function EntityEditorWithRelations({
+  initial,
+  type,
+  ...drawer
+}: DrawerOptions & { initial: Entity | null; type: ObjectType }) {
   const [choices, setChoices] = useState<RelationOptions>();
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
@@ -113,34 +116,42 @@ export function EditEntityRelations({ initial, type, ...drawer }: EditProps) {
     return () => {
       current = false;
     };
-  }, [type, initial.revision, retry]);
+  }, [type, initial?.revision, retry]);
+
+  const relations = choices ? (
+    <EntityRelationFields type={type} choices={choices} autoFocus={!!initial} />
+  ) : (
+    <ContentState
+      kind={error ? 'error' : 'loading'}
+      title={error ? 'Варианты связей недоступны' : 'Загружаем варианты связей'}
+      description={error || 'Читаем каталог для выбора целей.'}
+      onRetry={
+        error
+          ? () => {
+              setError('');
+              setRetry((value) => value + 1);
+            }
+          : undefined
+      }
+    />
+  );
 
   return (
     <EntityEditorForm
       type={type}
       initial={initial}
-      drawer={{ ...drawer, title: 'Редактирование связей' }}
+      drawer={drawer}
+      canSave={!!choices}
     >
-      {choices ? (
-        <Stack gap="md">
-          <EntityRelationFields type={type} choices={choices} autoFocus />
-        </Stack>
+      {initial ? (
+        <Stack gap="md">{relations}</Stack>
       ) : (
-        <ContentState
-          kind={error ? 'error' : 'loading'}
-          title={
-            error ? 'Варианты связей недоступны' : 'Загружаем варианты связей'
-          }
-          description={error || 'Читаем каталог для выбора целей.'}
-          onRetry={
-            error
-              ? () => {
-                  setError('');
-                  setRetry((value) => value + 1);
-                }
-              : undefined
-          }
-        />
+        <>
+          {!choices && relations}
+          <EntityDetailsFields type={type} autoFocus>
+            {choices && relations}
+          </EntityDetailsFields>
+        </>
       )}
     </EntityEditorForm>
   );
@@ -151,17 +162,18 @@ function EntityEditorForm({
   type,
   drawer,
   archive = false,
+  canSave = true,
   children,
 }: {
   initial: Entity | null;
   type: ObjectType;
-  drawer?: DrawerOptions;
+  drawer: DrawerOptions;
   archive?: boolean;
+  canSave?: boolean;
   children: ReactNode;
 }) {
   const base = entityPaths[type];
   const router = useRouter();
-  const inDrawer = Boolean(drawer);
   const [opened, setOpened] = useState(false);
   const [account, setAccount] = useState(initial);
   const [currentRelations, setRelations] = useState<Relations>();
@@ -171,16 +183,15 @@ function EntityEditorForm({
   const noticeRef = useRef<string | null>(null);
   const [comment, setComment] = useState('');
   const [confirm, setConfirm] = useState<{
-    action: 'archive' | 'restore' | 'discard' | 'reload' | 'leave' | 'close';
+    action: 'archive' | 'restore' | 'reload' | 'leave' | 'close';
     href?: string;
     navigationKey?: string;
   } | null>(null);
   useEffect(() => {
-    if (!inDrawer) return;
     // Сначала монтируется закрытая панель Mantine, затем запускается переход.
     const frame = requestAnimationFrame(() => setOpened(true));
     return () => cancelAnimationFrame(frame);
-  }, [inDrawer]);
+  }, []);
   useEffect(() => {
     if (confirm && noticeRef.current) notifications.hide(noticeRef.current);
   }, [confirm]);
@@ -202,7 +213,7 @@ function EntityEditorForm({
     requestAnimationFrame(() =>
       (
         formRef.current?.querySelector<HTMLElement>(
-          'input[data-error], textarea[data-error], [data-error] input, [data-error] textarea',
+          'input[aria-invalid="true"], textarea[aria-invalid="true"]',
         ) ?? submitErrorRef.current
       )?.focus(),
     );
@@ -249,9 +260,7 @@ function EntityEditorForm({
         });
       }
     };
-    const pop = () => {
-      if (inDrawer) setOpened(false);
-    };
+    const pop = () => setOpened(false);
     const requestedNavigation = (event: Event) => {
       if (!dirtyRef.current) return;
       event.preventDefault();
@@ -272,7 +281,7 @@ function EntityEditorForm({
       document.removeEventListener('click', click, true);
       navigation?.removeEventListener('navigate', navigate);
     };
-  }, [inDrawer]);
+  }, []);
   function requestClose() {
     if (busy || confirm) return;
     if (dirty) setConfirm({ action: 'close' });
@@ -299,21 +308,16 @@ function EntityEditorForm({
     setSuccess(message);
     dirtyRef.current = false;
     if (noticeRef.current) notifications.hide(noticeRef.current);
-    if (drawer || !confirm)
-      noticeRef.current = notifications.show({
-        color: 'green',
-        title: message,
-        message: `${saved.name} · версия ${saved.revision}`,
-      });
-    if (drawer) {
-      if (closePanel || account?.slug !== saved.slug) setOpened(false);
-      drawer.onUpdate(saved.slug);
-    } else {
-      router.replace(`${base}/${saved.slug}`);
-      router.refresh();
-    }
+    noticeRef.current = notifications.show({
+      color: 'green',
+      title: message,
+      message: `${saved.name} · версия ${saved.revision}`,
+    });
+    if (closePanel || account?.slug !== saved.slug) setOpened(false);
+    drawer.onUpdate(saved.slug);
   }
   async function save(values: EditorFields) {
+    if (busy || !canSave) return;
     setBusy(true);
     setError(null);
     setSuccess('');
@@ -368,16 +372,6 @@ function EntityEditorForm({
       setOpened(false);
       return;
     }
-    if (confirm.action === 'discard') {
-      const values = editorFields(account);
-      form.setValues(values);
-      form.resetDirty(values);
-      form.clearErrors();
-      setComment('');
-      setError(null);
-      setConfirm(null);
-      return;
-    }
     if (confirm.action === 'reload') {
       if (error?.current)
         accepted(error.current, 'Загружена актуальная версия');
@@ -389,7 +383,7 @@ function EntityEditorForm({
       form.resetDirty();
       setComment('');
       setConfirm(null);
-      if (drawer) setOpened(false);
+      setOpened(false);
       if (confirm.navigationKey && window.navigation) {
         void window.navigation
           .traverseTo(confirm.navigationKey)
@@ -451,30 +445,18 @@ function EntityEditorForm({
     </section>
   );
   const footer = (
-    <div className={drawer ? styles.drawerFooter : styles.savebar}>
+    <div className={styles.drawerFooter}>
       <Text size="sm" role="status">
-        {busy
-          ? 'Сохраняем…'
-          : dirty
-            ? 'Есть несохранённые изменения'
-            : drawer
-              ? null
-              : 'Заполните обязательные поля'}
+        {busy ? 'Сохраняем…' : dirty ? 'Есть несохранённые изменения' : null}
       </Text>
       <Group>
-        <Button
-          variant="default"
-          disabled={!drawer && !dirty}
-          onClick={
-            drawer ? requestClose : () => setConfirm({ action: 'discard' })
-          }
-        >
-          {drawer ? 'Отмена' : 'Отменить правки'}
+        <Button variant="default" onClick={requestClose}>
+          Отмена
         </Button>
         <Button
           type="submit"
           loading={busy}
-          disabled={Boolean(account) && !dirty}
+          disabled={!canSave || (Boolean(account) && !dirty)}
         >
           Сохранить
         </Button>
@@ -483,14 +465,14 @@ function EntityEditorForm({
   );
   const editorForm = (
     <form
-      className={drawer ? styles.drawerForm : undefined}
+      className={styles.drawerForm}
       onSubmit={form.onSubmit(save, focusError)}
       ref={formRef}
       noValidate
     >
       <fieldset disabled={busy} className={styles.editorFieldset}>
-        <Stack gap="lg" className={drawer ? styles.drawerFields : undefined}>
-          {account && drawer && (
+        <Stack gap="lg" className={styles.drawerFields}>
+          {account && (
             <Text fw={600} className={styles.name}>
               {account.name}
             </Text>
@@ -498,7 +480,7 @@ function EntityEditorForm({
           {children}
           <Textarea
             label="Комментарий к изменению"
-            placeholder={drawer ? 'Необязательно' : undefined}
+            placeholder="Необязательно"
             value={comment}
             onChange={(event) => setComment(event.currentTarget.value)}
             maxLength={2000}
@@ -568,9 +550,8 @@ function EntityEditorForm({
             </Alert>
           )}
           {archiveSection}
-          {!drawer && footer}
         </Stack>
-        {drawer && footer}
+        {footer}
       </fieldset>
     </form>
   );
@@ -585,13 +566,11 @@ function EntityEditorForm({
           ? 'Закрыть редактор без сохранения?'
           : confirm?.action === 'leave'
             ? 'Покинуть страницу?'
-            : confirm?.action === 'discard'
-              ? 'Отменить несохранённые правки?'
-              : confirm?.action === 'reload'
-                ? 'Загрузить актуальную версию?'
-                : confirm?.action === 'archive'
-                  ? 'Архивировать объект?'
-                  : 'Вернуть объект из архива?'
+            : confirm?.action === 'reload'
+              ? 'Загрузить актуальную версию?'
+              : confirm?.action === 'archive'
+                ? 'Архивировать объект?'
+                : 'Вернуть объект из архива?'
       }
       closeButtonProps={{ 'aria-label': 'Закрыть подтверждение' }}
       closeOnEscape={!busy}
@@ -599,8 +578,7 @@ function EntityEditorForm({
     >
       <Stack>
         <Text>
-          {confirm &&
-          ['close', 'discard', 'reload', 'leave'].includes(confirm.action)
+          {confirm && ['close', 'reload', 'leave'].includes(confirm.action)
             ? 'Несохранённые изменения будут потеряны. Можно отменить действие и вернуться к черновику.'
             : 'Данные и существующие связи останутся в каталоге и истории.'}
         </Text>
@@ -608,9 +586,7 @@ function EntityEditorForm({
           <RelationsList data={currentRelations} incomingOnly />
         )}
         {dirty &&
-          (!drawer ||
-            confirm?.action === 'archive' ||
-            confirm?.action === 'restore') && (
+          (confirm?.action === 'archive' || confirm?.action === 'restore') && (
             <Alert color="yellow">
               Есть несохранённые правки. После операции они будут заменены
               сохранёнными данными.
@@ -620,7 +596,7 @@ function EntityEditorForm({
           <Button
             variant="default"
             disabled={busy}
-            data-autofocus={inDrawer || undefined}
+            data-autofocus
             onClick={() => setConfirm(null)}
           >
             Отмена
@@ -632,76 +608,50 @@ function EntityEditorForm({
       </Stack>
     </Modal>
   );
-  if (drawer) {
-    return (
-      <>
-        <Drawer.Root
-          opened={opened}
-          onClose={requestClose}
-          onExitTransitionEnd={drawer.onClose}
-          position="right"
-          size="min(100%, 48rem)"
-          padding="lg"
-          classNames={{
-            content: styles.sideDrawerContent,
-            header: styles.sideDrawerHeader,
-            body: styles.drawerEditorBody,
-          }}
-          returnFocus={false}
-          trapFocus={!confirm}
-          closeOnEscape={false}
-          closeOnClickOutside={!busy && !confirm}
-        >
-          <Drawer.Overlay />
-          <Drawer.Content
-            p={0}
-            onKeyDownCapture={(event) => {
-              if (
-                event.key === 'Escape' &&
-                !event.nativeEvent.isComposing &&
-                event.target instanceof HTMLElement &&
-                event.target.dataset.mantineStopPropagation !== 'true'
-              ) {
-                event.stopPropagation();
-                requestClose();
-              }
-            }}
-          >
-            <Drawer.Header>
-              <Drawer.Title>{drawer.title}</Drawer.Title>
-              {!busy && <Drawer.CloseButton aria-label="Закрыть редактор" />}
-            </Drawer.Header>
-            <Drawer.Body>
-              <EditorFormProvider form={form}>{editorForm}</EditorFormProvider>
-            </Drawer.Body>
-          </Drawer.Content>
-        </Drawer.Root>
-        {confirmation}
-      </>
-    );
-  }
   return (
-    <div className={styles.stack}>
-      <PageHeader
-        title={
-          type === 'Organization'
-            ? 'Создать организацию'
-            : `Создать: ${entityLabels[type].toLowerCase()}`
-        }
-        description={
-          type === 'Team'
-            ? 'Команда технической ответственности'
-            : type === 'Organization'
-              ? undefined
-              : 'Объект production-каталога'
-        }
-      />
-      <div className={ui.surfaceStack}>
-        <section className={ui.card}>
-          <EditorFormProvider form={form}>{editorForm}</EditorFormProvider>
-        </section>
-      </div>
+    <>
+      <Drawer.Root
+        opened={opened}
+        onClose={requestClose}
+        onExitTransitionEnd={drawer.onClose}
+        position="right"
+        size="min(100%, 48rem)"
+        padding="lg"
+        classNames={{
+          content: styles.sideDrawerContent,
+          header: styles.sideDrawerHeader,
+          body: styles.drawerEditorBody,
+        }}
+        returnFocus={false}
+        trapFocus={!confirm}
+        closeOnEscape={false}
+        closeOnClickOutside={!busy && !confirm}
+      >
+        <Drawer.Overlay />
+        <Drawer.Content
+          p={0}
+          onKeyDownCapture={(event) => {
+            if (
+              event.key === 'Escape' &&
+              !event.nativeEvent.isComposing &&
+              event.target instanceof HTMLElement &&
+              event.target.dataset.mantineStopPropagation !== 'true'
+            ) {
+              event.stopPropagation();
+              requestClose();
+            }
+          }}
+        >
+          <Drawer.Header>
+            <Drawer.Title>{drawer.title}</Drawer.Title>
+            {!busy && <Drawer.CloseButton aria-label="Закрыть редактор" />}
+          </Drawer.Header>
+          <Drawer.Body>
+            <EditorFormProvider form={form}>{editorForm}</EditorFormProvider>
+          </Drawer.Body>
+        </Drawer.Content>
+      </Drawer.Root>
       {confirmation}
-    </div>
+    </>
   );
 }

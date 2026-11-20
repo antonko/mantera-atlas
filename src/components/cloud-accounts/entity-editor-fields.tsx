@@ -101,7 +101,7 @@ export function EntityDetailsFields({
   const schemaFields = entityFieldsSchemas[type].shape;
   return (
     <>
-      <div className={styles.fields}>
+      <div className={styles.editorGrid}>
         <TextInput
           label="Название"
           data-autofocus={autoFocus || undefined}
@@ -295,9 +295,11 @@ export function EntityDetailsFields({
               Добавить компонент
             </Button>
           </Group>
-          <Text size="sm" c="red">
-            {form.errors.stack}
-          </Text>
+          {form.errors.stack && (
+            <Text size="sm" c="red">
+              {form.errors.stack}
+            </Text>
+          )}
           {form.values.stack.map((_, index) => (
             <div key={form.key(`stack.${index}`)} className={styles.row}>
               <TextInput
@@ -406,41 +408,37 @@ export function EntityDetailsFields({
           поставьте ID источника перед двоеточием.
         </Text>
         {form.values.external_keys.map((entry, index) => (
-          <Stack
-            gap="sm"
-            className={styles.entry}
+          <div
+            className={`${styles.row} ${styles.entry}`}
             key={form.key(`external_keys.${index}`)}
-            mt="md"
           >
-            <div className={styles.row}>
-              <TextInput
-                className={styles.rowField}
-                label={`Внешний ключ ${index + 1}`}
-                placeholder="Например, 84721"
-                withAsterisk
-                {...form.getInputProps(`external_keys.${index}.key`)}
-              />
-              <TextInput
-                className={styles.rowField}
-                label={`URL внешнего ресурса ${index + 1}`}
-                {...form.getInputProps(`external_keys.${index}.url`)}
-                value={entry.url ?? ''}
-                onChange={(event) =>
-                  form.setFieldValue(
-                    `external_keys.${index}.url`,
-                    event.currentTarget.value || null,
-                  )
-                }
-              />
-            </div>
+            <TextInput
+              className={styles.rowField}
+              label={`Внешний ключ ${index + 1}`}
+              placeholder="Например, 84721"
+              withAsterisk
+              {...form.getInputProps(`external_keys.${index}.key`)}
+            />
+            <TextInput
+              className={styles.rowField}
+              label={`URL внешнего ресурса ${index + 1}`}
+              {...form.getInputProps(`external_keys.${index}.url`)}
+              value={entry.url ?? ''}
+              onChange={(event) =>
+                form.setFieldValue(
+                  `external_keys.${index}.url`,
+                  event.currentTarget.value || null,
+                )
+              }
+            />
             <Button
               variant="default"
               onClick={() => form.removeListItem('external_keys', index)}
-              style={{ alignSelf: 'start' }}
+              aria-label={`Удалить внешний ключ ${index + 1}`}
             >
-              Удалить внешний ключ {index + 1}
+              Удалить
             </Button>
-          </Stack>
+          </div>
         ))}
       </div>
     </>

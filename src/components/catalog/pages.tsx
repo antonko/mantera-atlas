@@ -17,6 +17,7 @@ import {
 import { entityPaths, type ObjectType } from '@/server/domain/catalog-schema';
 import { slugSchema } from '@/server/domain/cloud-account-schema';
 import { DomainError, publicError } from '@/server/domain/errors';
+import { CreateEntityButton } from './create-entity-button';
 import { EntityHistory } from './entity-history';
 import { EntityList } from './entity-list';
 export async function EntityPage({
@@ -68,7 +69,7 @@ export async function EntityPage({
 }
 export async function CatalogPage({
   type,
-  query,
+  query: { create: _create, ...query },
 }: {
   type: Exclude<ObjectType, 'CloudAccount'>;
   query: Record<string, string | string[] | undefined>;
@@ -132,19 +133,7 @@ export async function CatalogPage({
           }[type]
         }
       >
-        <Button component="a" href={`${entityPaths[type]}/new`}>
-          {
-            {
-              Team: 'Создать команду',
-              Organization: 'Создать организацию',
-              Host: 'Создать сервер',
-              Repository: 'Создать репозиторий',
-              KubernetesCluster: 'Создать Kubernetes-кластер',
-              DataResource: 'Создать ресурс данных',
-              ExternalDependency: 'Создать внешнюю зависимость',
-            }[type]
-          }
-        </Button>
+        <CreateEntityButton type={type} />
       </PageHeader>
       {content}
     </>

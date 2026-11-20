@@ -10,6 +10,12 @@
   align-items: end;
   gap: 1rem;
 }
+.editorGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--mantine-spacing-sm);
+}
 .editorFieldset {
   border: 0;
   padding: 0;
@@ -29,22 +35,44 @@
   justify-self: start;
 }
 @supports (grid-template-rows: subgrid) {
-  @media (min-width: 36em) {
+  @media (width > 48em) {
+    .editorGrid,
     .row {
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 0 var(--mantine-spacing-md);
     }
+    .editorGrid > :global(.mantine-InputWrapper-root),
     .rowField {
       display: grid;
-      grid-row: 1 / span 3;
+      grid-row: span 4;
       grid-template-rows: subgrid;
+
+      & > :global(.mantine-InputWrapper-label) {
+        grid-row: 1;
+      }
+      & > :global(.mantine-InputWrapper-description) {
+        grid-row: 2;
+        margin-block-end: calc(var(--mantine-spacing-xs) / 2);
+      }
+      & > :global(.mantine-Input-wrapper) {
+        grid-row: 3;
+        align-self: start;
+        margin-block-start: 0;
+      }
+      & > :global(.mantine-InputWrapper-error),
+      &::after {
+        grid-row: 4;
+      }
+    }
+    .editorGrid > :global(.mantine-InputWrapper-root) {
+      margin-block-end: var(--mantine-spacing-xs);
     }
     .row > button {
-      grid-area: 2 / 3;
+      grid-area: 3 / 3;
       align-self: start;
     }
     .row > a {
-      grid-area: 4 / 2;
+      grid-area: 5 / 2;
       margin-block-start: var(--mantine-spacing-xs);
     }
   }
@@ -98,16 +126,6 @@
 .item code,
 .item p {
   overflow-wrap: anywhere;
-}
-.savebar {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 1rem;
-  background: var(--atlas-well);
-  border-radius: var(--mantine-radius-md);
-  padding: 1rem;
 }
 .diff {
   display: grid;
@@ -285,15 +303,38 @@
 .drawerFields {
   flex: 1;
   overflow: auto;
+  scrollbar-gutter: stable;
   padding: 0 var(--mantine-spacing-lg) var(--mantine-spacing-lg);
   scroll-padding-block: var(--mantine-spacing-sm);
 }
 
+.drawerFields :global(.mantine-InputWrapper-root) {
+  min-inline-size: 0;
+
+  & > :global(.mantine-Input-wrapper) {
+    margin-block-end: 0;
+  }
+
+  & > :global(.mantine-InputWrapper-error),
+  &:not(:has(> :global(.mantine-InputWrapper-error)))::after {
+    display: block;
+    box-sizing: content-box;
+    font-size: var(--mantine-font-size-xs);
+    line-height: 1.2;
+    min-block-size: 1.2em;
+    padding-block-start: calc(var(--mantine-spacing-xs) / 2);
+    overflow-wrap: anywhere;
+  }
+
+  &:not(:has(> :global(.mantine-InputWrapper-error)))::after {
+    content: "";
+  }
+}
+
 .drawerFooter {
   flex-shrink: 0;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--mantine-spacing-xs);
   padding: var(--mantine-spacing-sm) var(--mantine-spacing-lg);
@@ -301,5 +342,12 @@
 }
 
 .drawerFooter > :last-child {
-  margin-inline-start: auto;
+  justify-self: end;
+}
+
+@media (max-width: 36em) {
+  .drawerFooter {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(1.25rem, auto) auto;
+  }
 }

@@ -1,4 +1,4 @@
-import { Button } from '@mantine/core';
+import { CreateEntityButton } from '@/components/catalog/create-entity-button';
 import { AccountList } from '@/components/cloud-accounts/account-list';
 import { LoadError } from '@/components/cloud-accounts/load-error';
 import { PageHeader } from '@/components/ui/page-header';
@@ -15,7 +15,8 @@ export default async function Infrastructure({
 }) {
   let content: React.ReactNode;
   try {
-    const query = listQuerySchema.parse(await searchParams);
+    const { create: _create, ...params } = await searchParams;
+    const query = listQuerySchema.parse(params);
     const pool = getDatabasePool();
     const data = await listCloudAccounts(pool, query);
     content = (
@@ -30,9 +31,7 @@ export default async function Infrastructure({
   return (
     <>
       <PageHeader title="Облачные аккаунты">
-        <Button component="a" href="/infrastructure/new">
-          Создать аккаунт
-        </Button>
+        <CreateEntityButton type="CloudAccount" />
       </PageHeader>
       <section>{content}</section>
     </>
