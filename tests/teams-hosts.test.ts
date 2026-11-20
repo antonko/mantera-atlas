@@ -21,6 +21,7 @@ import {
   type ObjectType,
 } from '@/server/domain/catalog-schema';
 import { seed } from '@/server/seed';
+import { clearCatalog } from './catalog-fixtures';
 
 const pool = createPool('TEST_DATABASE_URL');
 const context = { origin: 'web' as const };
@@ -36,9 +37,7 @@ function editable(type: ObjectType, entity: Entity) {
 }
 beforeEach(async () => {
   await applyMigrations(pool);
-  await pool.query(
-    'TRUNCATE data_resources, external_dependencies, kubernetes_clusters, repositories, hosts, cloud_accounts, teams, organizations, external_keys, audit_events RESTART IDENTITY',
-  );
+  await clearCatalog(pool);
 });
 afterAll(() => pool.end());
 
@@ -539,6 +538,16 @@ test('seed preserves manually edited catalog objects on repeat', async () => {
   expect((await listEntities(pool, 'Host')).total).toBe(180);
   expect((await listEntities(pool, 'Team')).total).toBe(2);
   expect((await listEntities(pool, 'ExternalDependency')).total).toBe(2);
+  expect((await listEntities(pool, 'Product')).total).toBe(1);
+  expect((await listEntities(pool, 'Service')).total).toBe(3);
+  const api = await getEntityBySlug(pool, 'Service', 'shop-api');
+  const { outgoing } = await getRelations(pool, 'Service', api.id);
+  expect(
+    outgoing.filter((edge) => edge.relation_type === 'runs_on'),
+  ).toHaveLength(2);
+  expect(outgoing.filter((edge) => edge.relation_type === 'uses')).toHaveLength(
+    2,
+  );
   expect(await getEntity(pool, 'DataResource', resource.id)).toEqual(edited);
 });
 
@@ -984,4 +993,252 @@ test('DataResource rolls back placement together with failed external key claim'
   expect(
     (await getEntityHistory(pool, 'DataResource', resource.id)).items,
   ).toHaveLength(1);
+});
+
+test('Product and Service: organization, ownership inheritance and cycles stay in the catalog graph', async () => {
+  const owner = await createEntity(
+    pool,
+    'Team',
+    { name: 'SHOP team' },
+    context,
+  );
+  const override = await createEntity(
+    pool,
+    'Team',
+    { name: 'Platform' },
+    context,
+  );
+  const organization = await createEntity(
+    pool,
+    'Organization',
+    { name: 'Customer' },
+    context,
+  );
+  const product = await createEntity(
+    pool,
+    'Product',
+    {
+      name: 'SHOP',
+      owner_team_id: owner.id,
+      customer_organization_id: organization.id,
+    },
+    context,
+  );
+  const first = await createEntity(
+    pool,
+    'Service',
+    { name: 'SHOP API', product_id: product.id },
+    context,
+  );
+  const second = await createEntity(
+    pool,
+    'Service',
+    { name: 'SHOP UI', dependencies: [{ depends_on_service_id: first.id }] },
+    context,
+  );
+  const inherited = (await getRelations(pool, 'Service', first.id))
+    .responsibility;
+  expect(inherited).toMatchObject({
+    owner: { id: owner.id },
+    inherited_from: { id: product.id, object_type: 'Product' },
+  });
+  expect(
+    (await getListSummaries(pool, 'Service', [first]))[first.id].responsibility,
+  ).toEqual(inherited);
+  expect(
+    (await getRelations(pool, 'Product', product.id)).incoming,
+  ).toMatchObject([{ relation_type: 'part_of', source_id: first.id }]);
+  expect(
+    (await getRelations(pool, 'Organization', organization.id)).incoming,
+  ).toMatchObject([
+    { relation_type: 'commissioned_by', source_id: product.id },
+  ]);
+  expect(
+    (
+      await listEntities(pool, 'Product', {
+        q: 'Customer',
+        customer_organization_id: organization.id,
+      })
+    ).total,
+  ).toBe(1);
+  expect(
+    (await listEntities(pool, 'Service', { q: 'SHOP', product_id: product.id }))
+      .total,
+  ).toBe(1);
+
+  const edited = await updateEntity(
+    pool,
+    'Service',
+    first.id,
+    {
+      ...editable('Service', first),
+      slug: 'shop-api-v2',
+      owner_team_id: override.id,
+      dependencies: [
+        { depends_on_service_id: second.id, required: true, protocol: 'http' },
+      ],
+    },
+    context,
+  );
+  expect(edited.id).toBe(first.id);
+  const graph = await getRelations(pool, 'Service', edited.id);
+  expect(graph.responsibility).toMatchObject({
+    owner: { id: override.id },
+    inherited_from: null,
+  });
+  expect(graph.incoming).toContainEqual(
+    expect.objectContaining({
+      relation_type: 'depends_on',
+      source_id: second.id,
+    }),
+  );
+  expect(graph.outgoing).toContainEqual(
+    expect.objectContaining({
+      relation_type: 'depends_on',
+      target_id: second.id,
+      required: true,
+    }),
+  );
+  await updateEntity(
+    pool,
+    'Product',
+    product.id,
+    { ...editable('Product', product), owner_team_id: override.id },
+    context,
+  );
+  await updateEntity(
+    pool,
+    'Service',
+    first.id,
+    { ...editable('Service', edited), owner_team_id: null },
+    context,
+  );
+  expect(
+    (await getRelations(pool, 'Service', first.id)).responsibility,
+  ).toMatchObject({
+    owner: { id: override.id },
+    inherited_from: { id: product.id },
+  });
+  expect(
+    (await getRelations(pool, 'Service', second.id)).responsibility,
+  ).toEqual({ owner: null, inherited_from: null });
+});
+
+test('Service preserves archived links, rejects invalid additions and rolls back link changes with audit', async () => {
+  const host = await createEntity(
+    pool,
+    'Host',
+    { name: 'Target host' },
+    context,
+  );
+  const resource = await createEntity(
+    pool,
+    'DataResource',
+    { name: 'Target data', kind: 'redis' },
+    context,
+  );
+  const initial = await createEntity(
+    pool,
+    'Service',
+    { name: 'SHOP API', hosts: [{ host_id: host.id }] },
+    context,
+  );
+  const originalFields = editable('Service', initial);
+  await operateEntity(
+    pool,
+    'Host',
+    host.id,
+    'archive',
+    { expected_revision: host.revision },
+    context,
+  );
+  const changed = await updateEntity(
+    pool,
+    'Service',
+    initial.id,
+    {
+      ...originalFields,
+      hosts: [{ host_id: host.id.toUpperCase(), runtime: 'swarm' }],
+    },
+    context,
+  );
+  expect(
+    (await getRelations(pool, 'Service', initial.id)).outgoing,
+  ).toMatchObject([
+    {
+      target_id: host.id,
+      target_archived_at: expect.any(String),
+      runtime: 'swarm',
+    },
+  ]);
+  await expect(
+    createEntity(
+      pool,
+      'Service',
+      {
+        name: 'Another',
+        hosts: [{ host_id: host.id }],
+      },
+      context,
+    ),
+  ).rejects.toMatchObject({ body: { code: 'INVALID_RELATION' } });
+  const changedFields = editable('Service', changed);
+  const history = await getEntityHistory(pool, 'Service', initial.id);
+  for (const dependencies of [
+    [{ depends_on_service_id: initial.id.toUpperCase() }],
+    [{ depends_on_service_id: host.id }],
+  ]) {
+    await expect(
+      updateEntity(
+        pool,
+        'Service',
+        initial.id,
+        {
+          ...changedFields,
+          hosts: [],
+          data_resources: [{ data_resource_id: resource.id }],
+          dependencies,
+        },
+        context,
+      ),
+    ).rejects.toMatchObject({ body: { code: 'INVALID_RELATION' } });
+  }
+  await expect(
+    updateEntity(
+      pool,
+      'Service',
+      initial.id,
+      {
+        ...changedFields,
+        hosts: [{ host_id: host.id }, { host_id: host.id.toUpperCase() }],
+      },
+      context,
+    ),
+  ).rejects.toMatchObject({ body: { code: 'INVALID_RELATION' } });
+  expect(await getEntity(pool, 'Service', initial.id)).toEqual(changed);
+  expect(await getEntityHistory(pool, 'Service', initial.id)).toEqual(history);
+  expect(await getRelations(pool, 'DataResource', resource.id)).toMatchObject({
+    incoming: [],
+  });
+  const restored = await operateEntity(
+    pool,
+    'Service',
+    initial.id,
+    'revert',
+    {
+      expected_revision: changed.revision,
+      target_revision: initial.revision,
+    },
+    context,
+  );
+  expect(restored).toMatchObject({
+    hosts: [{ host_id: host.id, runtime: null }],
+    revision: 3,
+  });
+  expect((await getEntityHistory(pool, 'Host', host.id)).items).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ action: 'revert', object_id: initial.id }),
+      expect.objectContaining({ action: 'update', object_id: initial.id }),
+    ]),
+  );
 });

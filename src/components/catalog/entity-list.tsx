@@ -26,6 +26,7 @@ import {
   lifecycleLabels,
   options,
   repositoryKindLabels,
+  serviceKindLabels,
 } from '@/components/cloud-accounts/labels';
 import { ContentState } from '@/components/ui/content-state';
 import type { ListSummary, RelationOptions } from '@/server/domain/catalog';
@@ -36,7 +37,12 @@ import {
   organizationLabels,
 } from '@/server/domain/catalog-schema';
 import styles from './catalog.module.css';
-import { ListRelations, ListStatus, OrganizationLink } from './list-context';
+import {
+  ListRelations,
+  ListResponsibility,
+  ListStatus,
+  OrganizationLink,
+} from './list-context';
 import { ObjectIcon } from './object-icon';
 export function EntityList({
   type,
@@ -100,6 +106,8 @@ export function EntityList({
     'lifecycle',
     'criticality',
     'owner_team_id',
+    'product_id',
+    'customer_organization_id',
   ].filter((key) => filters[key] && filters[key] !== 'all').length;
   const canReset =
     filtered ||
@@ -149,6 +157,8 @@ export function EntityList({
   const mainFilter = {
     Team: null,
     Organization: null,
+    Product: null,
+    Service: { label: 'Вид сервиса', field: 'kind', labels: serviceKindLabels },
     Host: null,
     ExternalDependency: null,
     Repository: {
@@ -167,6 +177,16 @@ export function EntityList({
       labels: clusterManagementLabels,
     },
   }[type];
+  const parentFilter =
+    type === 'Service'
+      ? { type: 'Product', key: 'product_id', label: 'Продукт' }
+      : type === 'Product'
+        ? {
+            type: 'Organization',
+            key: 'customer_organization_id',
+            label: 'Организация-заказчик',
+          }
+        : null;
   const placements = new Map(choices.map((choice) => [choice.id, choice]));
   const renderPlacement = (item: Entity) => {
     const id =
@@ -200,7 +220,7 @@ export function EntityList({
           }}
         >
           <div
-            className={`${styles.primaryFilters} ${type === 'ExternalDependency' || type === 'Organization' ? styles.searchOnly : ''}`}
+            className={`${styles.primaryFilters} ${!mainFilter && type !== 'Host' ? styles.searchOnly : ''}`}
           >
             <TextInput
               ref={searchRef}
@@ -213,6 +233,8 @@ export function EntityList({
                   KubernetesCluster: 'Название, стек, внешний ключ',
                   ExternalDependency: 'Название, описание или внешний ключ',
                   Organization: 'Название, описание или внешний ключ',
+                  Product: 'Название, заказчик или внешний ключ',
+                  Service: 'Название, продукт, стек или внешний ключ',
                 }[type]
               }
               value={filters.q ?? ''}
@@ -294,6 +316,25 @@ export function EntityList({
               />
               {(type === 'DataResource' || type === 'KubernetesCluster') &&
                 accountFilter}
+              {parentFilter && (
+                <Select
+                  label={parentFilter.label}
+                  searchable
+                  clearable
+                  clearButtonProps={{ 'aria-label': 'Очистить фильтр' }}
+                  value={filters[parentFilter.key] || null}
+                  onChange={(value) => change(parentFilter.key, value)}
+                  data={choices
+                    .filter(
+                      (choice) => choice.object_type === parentFilter.type,
+                    )
+                    .map((choice) => ({
+                      value: choice.id,
+                      label:
+                        choice.name + (choice.archived_at ? ' (в архиве)' : ''),
+                    }))}
+                />
+              )}
               {type === 'Host' && (
                 <Select
                   label="Вид сервера"
@@ -363,6 +404,8 @@ export function EntityList({
               Host: 'Таблица серверов',
               Team: 'Таблица команд',
               Organization: 'Таблица организаций',
+              Product: 'Таблица продуктов',
+              Service: 'Таблица сервисов',
               Repository: 'Таблица репозиториев',
               DataResource: 'Таблица ресурсов данных',
               KubernetesCluster: 'Таблица Kubernetes-кластеров',
@@ -400,7 +443,11 @@ export function EntityList({
                       <Table.Th>Управление</Table.Th>
                     )}
                     <Table.Th>
-                      {type === 'ExternalDependency' ? 'Связи' : 'Размещение'}
+                      {type === 'ExternalDependency' ||
+                      type === 'Product' ||
+                      type === 'Service'
+                        ? 'Связи'
+                        : 'Размещение'}
                     </Table.Th>
                     <Table.Th>Состояние</Table.Th>
                   </>
@@ -417,6 +464,11 @@ export function EntityList({
                     <Text size="sm" c="dimmed">
                       {highlight(item.slug)}
                     </Text>
+                    {'product_id' in item && item.kind && (
+                      <Text size="sm" c="dimmed">
+                        {serviceKindLabels[item.kind]}
+                      </Text>
+                    )}
                     {(type === 'Team' ||
                       type === 'ExternalDependency' ||
                       type === 'Organization') &&
@@ -528,6 +580,11 @@ export function EntityList({
                       )}
                       <Table.Td>
                         {'cloud_account_id' in item && renderPlacement(item)}
+                        {(type === 'Product' || type === 'Service') && (
+                          <ListResponsibility
+                            value={summaries[item.id].responsibility}
+                          />
+                        )}
                         {'cloud_scope' in item && item.cloud_scope && (
                           <Text
                             size="sm"
@@ -597,6 +654,8 @@ export function EntityList({
               : {
                   Team: 'Команд пока нет',
                   Organization: 'Организаций пока нет',
+                  Product: 'Продуктов пока нет',
+                  Service: 'Сервисов пока нет',
                   Host: 'Серверов пока нет',
                   Repository: 'Репозиториев пока нет',
                   DataResource: 'Ресурсов данных пока нет',

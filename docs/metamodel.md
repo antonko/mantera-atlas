@@ -23,9 +23,10 @@
 [006-add-repositories](../specs/006-add-repositories/spec.md) и
 [007-data-external-dependencies](../specs/007-data-external-dependencies/spec.md)
 реализуют CloudAccount, Team, Host, Repository, KubernetesCluster, DataResource
-и ExternalDependency. [013-organizations](../specs/013-organizations/spec.md) добавляет Organization. Срезы покрывают формы, MCP, внешние ключи, аудит и
-SQL-представления. Размещение и ответственность читаются с обеих сторон связи.
-Унаследованная команда вычисляется при чтении.
+и ExternalDependency. [013-organizations](../specs/013-organizations/spec.md) добавляет Organization,
+[015-product-service-catalog](../specs/015-product-service-catalog/spec.md) — Product и Service.
+Срезы покрывают формы, MCP, внешние ключи, аудит и SQL-представления.
+Связи читаются с обеих сторон. Унаследованная команда вычисляется при чтении.
 
 ## 1. Соглашения
 
@@ -84,7 +85,7 @@ SQL-представления. Размещение и ответственно
 
 | Таблица (тип) | Колонка | Тип | Обяз. | Значения и правило |
 |---|---|---|---|---|
-| `products` (`Product`) | — | | | Только общие колонки, ссылки на команды и будущая связь с заказчиком |
+| `products` (`Product`) | — | | | Общие колонки и ссылки на команду-владельца и организацию-заказчика |
 | `services` (`Service`) | `kind` | enum | нет | `api`, `frontend`, `worker`, `job`, `other` |
 | | `stack` | jsonb | да | Стек production-версии сервиса: `node 22`, `next 15`; формат ниже |
 | `repositories` (`Repository`) | `url` | text | да | HTTP(S) URL без учётных данных, параметров и фрагмента; перед записью нормализуется: хост в нижнем регистре, без `.git` и завершающего `/`. `UNIQUE` — защита от дублей при повторном прогоне агента |
@@ -131,7 +132,7 @@ SQL-представления. Размещение и ответственно
 | `owned_by` | Product, Service, Host, KubernetesCluster, DataResource, CloudAccount, ExternalDependency → Team | `owner_team_id` в таблицах этих типов | 0..1 |
 | `belongs_to_organization` | Team → Organization | `teams.organization_id` | 0..1 |
 | `legally_owned_by` | CloudAccount, ExternalDependency → Organization | `organization_id` в `cloud_accounts` и `external_dependencies` | 0..1 |
-| `commissioned_by` | Product → Organization | `products.customer_organization_id` (вместе с Product) | 0..1 |
+| `commissioned_by` | Product → Organization | `products.customer_organization_id` | 0..1 |
 | `depends_on` | Service → Service | `service_dependencies` | 0..n |
 | `integrates_with` | Service → ExternalDependency | `service_integrations` | 0..n |
 | `source_in` | Service → Repository | `service_repositories` | 0..n |
@@ -162,8 +163,8 @@ SQL-представления. Размещение и ответственно
 | Колонка | Тип | Правило |
 |---|---|---|
 | `required` | boolean | `true` — обязательная, `false` — optional, `NULL` — неизвестно; impact различает все три |
-| `purpose` | text | Зачем нужна связь |
-| `protocol` | text | `http`, `grpc`, `amqp`… — свободная строка |
+| `purpose` | text | Зачем нужна связь, до 2000 символов |
+| `protocol` | text | `http`, `grpc`, `amqp`… — свободная строка до 200 символов |
 | `runtime` | enum | Только `service_hosts`, необязательно: `docker`, `swarm`, `vm-native`, `other`; `NULL` — неизвестно. Kubernetes на Host не указывается: самостоятельно развёрнутый кластер — объект `KubernetesCluster` |
 
 ## 6. Внешние ключи

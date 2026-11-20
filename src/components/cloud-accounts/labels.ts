@@ -47,3 +47,18 @@ export const clusterManagementLabels = {
   managed: 'Управляемый',
   'self-managed': 'Самостоятельное управление',
 } satisfies Record<(typeof clusterManagementKinds)[number], string>;
+export const serviceKindLabels = {
+  api: 'API',
+  frontend: 'Frontend',
+  worker: 'Worker',
+  job: 'Job',
+  other: 'Другой',
+};
+
+export const runtimeLabels = {
+  docker: 'Docker',
+  swarm: 'Swarm',
+  'vm-native': 'Нативный процесс',
+  other: 'Другой',
+  kubernetes: 'Kubernetes',
+};

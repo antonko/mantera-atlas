@@ -226,5 +226,87 @@ export async function seed(pool: Pool) {
     },
   ])
     await add('ExternalDependency', input);
+  const [shopTeam, apiHost, repository, postgres, redis, postbox] =
+    await Promise.all([
+      getEntityBySlug(pool, 'Team', 'shop-team'),
+      getEntityBySlug(pool, 'Host', 'shop-api-01'),
+      getEntityBySlug(pool, 'Repository', 'shop-platform'),
+      getEntityBySlug(pool, 'DataResource', 'shop-postgres'),
+      getEntityBySlug(pool, 'DataResource', 'shared-redis'),
+      getEntityBySlug(pool, 'ExternalDependency', 'postbox'),
+    ]);
+  await add('Product', {
+    name: 'SHOP',
+    slug: 'shop',
+    description: 'Витрина и обработка заказов.',
+    owner_team_id: shopTeam.id,
+    customer_organization_id: organization.id,
+  });
+  const product = await getEntityBySlug(pool, 'Product', 'shop');
+  await add('Service', {
+    name: 'SHOP worker',
+    slug: 'shop-worker',
+    description: 'Асинхронная обработка заказов и отправка писем.',
+    kind: 'worker',
+    product_id: product.id,
+    repositories: [{ repository_id: repository.id }],
+    hosts: [
+      { host_id: host.id, runtime: 'swarm' },
+      { host_id: apiHost.id, runtime: 'docker' },
+    ],
+    data_resources: [
+      {
+        data_resource_id: redis.id,
+        required: true,
+        purpose: 'Очередь заказов',
+      },
+    ],
+    integrations: [
+      {
+        external_dependency_id: postbox.id,
+        required: false,
+        protocol: 'http',
+        purpose: 'Отправка уведомлений',
+      },
+    ],
+  });
+  const worker = await getEntityBySlug(pool, 'Service', 'shop-worker');
+  await add('Service', {
+    name: 'SHOP API',
+    slug: 'shop-api',
+    description: 'Production API оформления и проверки заказов.',
+    kind: 'api',
+    product_id: product.id,
+    stack: [{ name: 'node', version: '22' }],
+    repositories: [{ repository_id: repository.id }],
+    hosts: [{ host_id: apiHost.id, runtime: 'docker' }],
+    clusters: [{ kubernetes_cluster_id: clusterId }],
+    data_resources: [
+      {
+        data_resource_id: postgres.id,
+        required: true,
+        purpose: 'Состояние заказов',
+      },
+      { data_resource_id: redis.id, required: false, purpose: 'Кэш витрины' },
+    ],
+    dependencies: [{ depends_on_service_id: worker.id, required: true }],
+    links: [{ title: 'Staging', url: 'https://shop-staging.example.com/' }],
+    external_keys: [
+      { key: 'argocd:application/shop-api' },
+      { key: 'k8s-prod:deployment/shop/shop-api' },
+    ],
+  });
+  const api = await getEntityBySlug(pool, 'Service', 'shop-api');
+  await add('Service', {
+    name: 'Витрина SHOP',
+    slug: 'shop-web',
+    description: 'Веб-интерфейс покупателей.',
+    kind: 'frontend',
+    product_id: product.id,
+    clusters: [{ kubernetes_cluster_id: clusterId }],
+    dependencies: [
+      { depends_on_service_id: api.id, required: true, protocol: 'http' },
+    ],
+  });
   console.log('Демоданные каталога созданы; существующие записи пропущены');
 }

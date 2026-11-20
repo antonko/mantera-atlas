@@ -29,7 +29,7 @@ import {
 } from '@/components/catalog/list-context';
 import presentation from '@/components/catalog/object.module.css';
 import { ObjectIcon } from '@/components/catalog/object-icon';
-import { RelationsList } from '@/components/catalog/relations';
+import { RelationRows, RelationsList } from '@/components/catalog/relations';
 import type { Relations } from '@/server/domain/catalog';
 import {
   type Entity,
@@ -45,6 +45,7 @@ import {
   clusterManagementLabels,
   dataResourceKindLabels,
   repositoryKindLabels,
+  serviceKindLabels,
 } from './labels';
 
 const EditEntityDetails = dynamic(() =>
@@ -66,12 +67,22 @@ const editLabels = {
   CloudAccount: 'Редактировать облачный аккаунт',
   Team: 'Редактировать команду',
   Organization: 'Редактировать организацию',
+  Product: 'Редактировать продукт',
+  Service: 'Редактировать сервис',
   Host: 'Редактировать сервер',
   Repository: 'Редактировать репозиторий',
   KubernetesCluster: 'Редактировать кластер',
   DataResource: 'Редактировать ресурс данных',
   ExternalDependency: 'Редактировать внешнюю зависимость',
 } satisfies Record<ObjectType, string>;
+const serviceOverviewRoles = [
+  'part_of',
+  'runs_on',
+  'uses',
+  'source_in',
+  'depends_on',
+  'integrates_with',
+];
 
 export function AccountDetails({
   account,
@@ -96,6 +107,17 @@ export function AccountDetails({
   const hostedObjects =
     relations?.incoming.filter((row) => row.relation_type === 'hosted_in') ??
     [];
+  const overviewOutgoing =
+    type === 'Service' && relations
+      ? serviceOverviewRoles.flatMap((role) =>
+          relations.outgoing.filter((row) => row.relation_type === role),
+        )
+      : [];
+  const overviewIncoming =
+    relations?.incoming.filter(
+      (row) =>
+        row.relation_type === (type === 'Product' ? 'part_of' : 'depends_on'),
+    ) ?? [];
   const hostCount = hostedObjects.filter(
     (row) => row.source_type === 'Host',
   ).length;
@@ -310,29 +332,37 @@ export function AccountDetails({
             </dd>
           </div>
         )}
+        {'product_id' in account && (
+          <div>
+            <dt>Вид сервиса</dt>
+            <dd>
+              {account.kind ? serviceKindLabels[account.kind] : 'Не указан'}
+            </dd>
+          </div>
+        )}
         {'stack' in account && (
-          <>
-            <div>
-              <dt>Стек</dt>
-              <dd>
-                {account.stack.length ? (
-                  <div className={presentation.chips}>
-                    {account.stack.map((item) => (
-                      <span key={item.name} className={presentation.stackChip}>
-                        {item.name} <code>{item.version}</code>
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  'Не указан'
-                )}
-              </dd>
-            </div>
-            <div>
-              <dt>Папка / проект / сеть</dt>
-              <dd>{account.cloud_scope || 'Не указана'}</dd>
-            </div>
-          </>
+          <div>
+            <dt>Стек</dt>
+            <dd>
+              {account.stack.length ? (
+                <div className={presentation.chips}>
+                  {account.stack.map((item) => (
+                    <span key={item.name} className={presentation.stackChip}>
+                      {item.name} <code>{item.version}</code>
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                'Не указан'
+              )}
+            </dd>
+          </div>
+        )}
+        {'cloud_scope' in account && (
+          <div>
+            <dt>Папка / проект / сеть</dt>
+            <dd>{account.cloud_scope || 'Не указана'}</dd>
+          </div>
         )}
         <div>
           <dt>Slug</dt>
@@ -363,6 +393,42 @@ export function AccountDetails({
             <Text size="sm" c="dimmed">
               Явные связи с объектами: {relationCount}.
             </Text>
+          ) : type === 'Product' || type === 'Service' ? (
+            <Stack gap="md">
+              <ListResponsibility value={relations.responsibility} />
+              {type === 'Service' && (
+                <>
+                  {overviewOutgoing.length > 0 ? (
+                    <RelationRows rows={overviewOutgoing} />
+                  ) : (
+                    <Text size="sm" c="dimmed">
+                      Связи сервиса не указаны
+                    </Text>
+                  )}
+                  {!('product_id' in account && account.product_id) && (
+                    <Text size="sm" c="dimmed">
+                      Продукт не указан
+                    </Text>
+                  )}
+                </>
+              )}
+              {(type === 'Product' || overviewIncoming.length > 0) && (
+                <div>
+                  <Title order={4} mb="xs">
+                    {type === 'Product'
+                      ? 'Сервисы продукта'
+                      : 'Зависимые сервисы'}
+                  </Title>
+                  {overviewIncoming.length > 0 ? (
+                    <RelationRows rows={overviewIncoming} incoming />
+                  ) : (
+                    <Text size="sm" c="dimmed">
+                      Сервисы не добавлены
+                    </Text>
+                  )}
+                </div>
+              )}
+            </Stack>
           ) : type === 'ExternalDependency' ? (
             <ListResponsibility value={relations.responsibility} />
           ) : (

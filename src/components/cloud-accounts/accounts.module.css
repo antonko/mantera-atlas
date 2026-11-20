@@ -351,3 +351,8 @@
     grid-template-rows: minmax(1.25rem, auto) auto;
   }
 }
+.relationAttributes {
+  padding-inline-start: var(--mantine-spacing-sm);
+  border-inline-start: 2px solid var(--atlas-divider);
+  overflow-wrap: anywhere;
+}

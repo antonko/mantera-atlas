@@ -9,6 +9,7 @@ import {
   jsonb,
   pgTable,
   pgView,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -20,7 +21,11 @@ import {
   dataResourceKinds,
   type Host,
   hostKinds,
+  hostRuntimes,
   repositoryKinds,
+  serviceKinds,
+  serviceRelationFields,
+  serviceRelations,
 } from '../domain/catalog-schema';
 import {
   actions,
@@ -137,6 +142,123 @@ export const externalDependencies = pgTable(
     index('external_dependencies_organization_idx').on(table.organization_id),
   ],
 );
+export const products = pgTable(
+  'products',
+  {
+    ...objectColumns(),
+    ...teamReferences(),
+    customer_organization_id: organizationReference(),
+  },
+  (table) => [
+    index('products_owner_idx').on(table.owner_team_id),
+    index('products_customer_idx').on(table.customer_organization_id),
+  ],
+);
+export const services = pgTable(
+  'services',
+  {
+    ...objectColumns(),
+    ...teamReferences(),
+    product_id: uuid().references(() => products.id, { onDelete: 'restrict' }),
+    kind: text({ enum: serviceKinds }),
+    stack: jsonb().$type<Host['stack']>().notNull().default([]),
+  },
+  (table) => [
+    index('services_product_idx').on(table.product_id),
+    index('services_owner_idx').on(table.owner_team_id),
+  ],
+);
+const serviceId = () =>
+  uuid()
+    .notNull()
+    .references(() => services.id, { onDelete: 'restrict' });
+const usage = () => ({ required: boolean(), purpose: text() });
+export const serviceRepositories = pgTable(
+  'service_repositories',
+  {
+    service_id: serviceId(),
+    repository_id: uuid()
+      .notNull()
+      .references(() => repositories.id, { onDelete: 'restrict' }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.service_id, table.repository_id] }),
+    index('service_repositories_target_idx').on(table.repository_id),
+  ],
+);
+export const serviceHosts = pgTable(
+  'service_hosts',
+  {
+    service_id: serviceId(),
+    host_id: uuid()
+      .notNull()
+      .references(() => hosts.id, { onDelete: 'restrict' }),
+    runtime: text({ enum: hostRuntimes }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.service_id, table.host_id] }),
+    index('service_hosts_target_idx').on(table.host_id),
+  ],
+);
+export const serviceClusters = pgTable(
+  'service_clusters',
+  {
+    service_id: serviceId(),
+    kubernetes_cluster_id: uuid()
+      .notNull()
+      .references(() => kubernetesClusters.id, { onDelete: 'restrict' }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.service_id, table.kubernetes_cluster_id] }),
+    index('service_clusters_target_idx').on(table.kubernetes_cluster_id),
+  ],
+);
+export const serviceDataResources = pgTable(
+  'service_data_resources',
+  {
+    service_id: serviceId(),
+    data_resource_id: uuid()
+      .notNull()
+      .references(() => dataResources.id, { onDelete: 'restrict' }),
+    ...usage(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.service_id, table.data_resource_id] }),
+    index('service_data_resources_target_idx').on(table.data_resource_id),
+  ],
+);
+export const serviceIntegrations = pgTable(
+  'service_integrations',
+  {
+    service_id: serviceId(),
+    external_dependency_id: uuid()
+      .notNull()
+      .references(() => externalDependencies.id, { onDelete: 'restrict' }),
+    ...usage(),
+    protocol: text(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.service_id, table.external_dependency_id] }),
+    index('service_integrations_target_idx').on(table.external_dependency_id),
+  ],
+);
+export const serviceDependencies = pgTable(
+  'service_dependencies',
+  {
+    service_id: serviceId(),
+    depends_on_service_id: serviceId(),
+    ...usage(),
+    protocol: text(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.service_id, table.depends_on_service_id] }),
+    index('service_dependencies_target_idx').on(table.depends_on_service_id),
+    check(
+      'service_dependency_no_self',
+      sql`${table.service_id} <> ${table.depends_on_service_id}`,
+    ),
+  ],
+);
 export const externalKeys = pgTable(
   'external_keys',
   {
@@ -207,6 +329,14 @@ const catalogViewSql = [
   ]),
   catalogRows('Team', 'teams', ['c.contact', organizationSearch]),
   catalogRows('Organization', 'organizations'),
+  catalogRows('Product', 'products', [
+    '(SELECT name FROM organizations WHERE id=c.customer_organization_id)',
+  ]),
+  catalogRows('Service', 'services', [
+    'c.kind',
+    stackSearch,
+    '(SELECT name FROM products WHERE id=c.product_id)',
+  ]),
   catalogRows('Host', 'hosts', [
     'c.hostname',
     "array_to_string(c.ip_addresses,' ')",
@@ -235,8 +365,11 @@ function edgeRows(
   table: string,
   sourceId: string,
   targetId: string,
+  attributes: Partial<
+    Record<'required' | 'purpose' | 'protocol' | 'runtime', string>
+  > = {},
 ) {
-  return `SELECT '${relation}'::text AS relation_type,'${source}'::text AS source_type,${sourceId} AS source_id,'${target}'::text AS target_type,${targetId} AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM ${table} WHERE ${targetId} IS NOT NULL`;
+  return `SELECT '${relation}'::text AS relation_type,'${source}'::text AS source_type,${sourceId} AS source_id,'${target}'::text AS target_type,${targetId} AS target_id,${attributes.required ?? 'NULL::boolean'} AS required,${attributes.purpose ?? 'NULL::text'} AS purpose,${attributes.protocol ?? 'NULL::text'} AS protocol,${attributes.runtime ?? 'NULL::text'} AS runtime FROM ${table} WHERE ${targetId} IS NOT NULL`;
 }
 
 const placedObjects = [
@@ -245,6 +378,33 @@ const placedObjects = [
   ['DataResource', 'data_resources'],
 ] as const;
 const graphViewSql = [
+  edgeRows('owned_by', 'Product', 'Team', 'products', 'id', 'owner_team_id'),
+  edgeRows(
+    'commissioned_by',
+    'Product',
+    'Organization',
+    'products',
+    'id',
+    'customer_organization_id',
+  ),
+  edgeRows('owned_by', 'Service', 'Team', 'services', 'id', 'owner_team_id'),
+  edgeRows('part_of', 'Service', 'Product', 'services', 'id', 'product_id'),
+  ...serviceRelationFields.map((field) => {
+    const { role, target, key, attributes } = serviceRelations[field];
+    return edgeRows(
+      role,
+      'Service',
+      target,
+      `service_${field}`,
+      'service_id',
+      key,
+      field === 'clusters'
+        ? { runtime: "'kubernetes'::text" }
+        : Object.fromEntries(
+            attributes.map((attribute) => [attribute, attribute]),
+          ),
+    );
+  }),
   edgeRows(
     'belongs_to_organization',
     'Team',

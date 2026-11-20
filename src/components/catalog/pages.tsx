@@ -85,7 +85,13 @@ export async function CatalogPage({
         ? []
         : relationOptions(
             pool,
-            type === 'ExternalDependency' ? ['Team'] : ['Team', 'CloudAccount'],
+            type === 'Service'
+              ? ['Team', 'Product']
+              : type === 'Product'
+                ? ['Team', 'Organization']
+                : type === 'ExternalDependency'
+                  ? ['Team']
+                  : ['Team', 'CloudAccount'],
             data.items.flatMap((item) =>
               'host_id' in item
                 ? [item.host_id, item.kubernetes_cluster_id].filter(
@@ -125,6 +131,8 @@ export async function CatalogPage({
           {
             Team: 'Команды',
             Organization: 'Организации',
+            Product: 'Продукты',
+            Service: 'Сервисы',
             Host: 'Серверы',
             Repository: 'Репозитории',
             KubernetesCluster: 'Kubernetes-кластеры',

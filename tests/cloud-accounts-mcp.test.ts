@@ -3,6 +3,7 @@ import { POST } from '@/app/api/mcp/route';
 import { createPool, getDatabasePool } from '@/server/db/client';
 import { applyMigrations } from '@/server/db/migrate';
 import { getCloudAccount } from '@/server/domain/cloud-accounts';
+import { clearCatalog } from './catalog-fixtures';
 
 const original = process.env.DATABASE_URL;
 afterEach(() => {
@@ -12,9 +13,7 @@ const pool = createPool('TEST_DATABASE_URL');
 beforeEach(async () => {
   process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
   await applyMigrations(pool);
-  await pool.query(
-    'TRUNCATE data_resources, external_dependencies, kubernetes_clusters, repositories, hosts, cloud_accounts, teams, organizations, external_keys, audit_events RESTART IDENTITY',
-  );
+  await clearCatalog(pool);
 });
 afterAll(async () => {
   await getDatabasePool().end();

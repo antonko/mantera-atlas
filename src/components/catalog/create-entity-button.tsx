@@ -16,6 +16,8 @@ const labels = {
   CloudAccount: 'Создать аккаунт',
   Team: 'Создать команду',
   Organization: 'Создать организацию',
+  Product: 'Создать продукт',
+  Service: 'Создать сервис',
   Host: 'Создать сервер',
   Repository: 'Создать репозиторий',
   KubernetesCluster: 'Создать Kubernetes-кластер',

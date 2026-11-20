@@ -7,6 +7,8 @@ export const objectTypes = [
   'CloudAccount',
   'Team',
   'Organization',
+  'Product',
+  'Service',
   'Host',
   'Repository',
   'KubernetesCluster',

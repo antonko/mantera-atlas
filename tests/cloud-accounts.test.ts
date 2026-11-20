@@ -12,6 +12,7 @@ import {
   updateCloudAccount,
 } from '@/server/domain/cloud-accounts';
 import { seed } from '@/server/seed';
+import { clearCatalog } from './catalog-fixtures';
 
 const pool = createPool('TEST_DATABASE_URL');
 const context = { origin: 'mcp' as const };
@@ -31,9 +32,7 @@ const editable = (account: Awaited<ReturnType<typeof createCloudAccount>>) => ({
 });
 beforeEach(async () => {
   await applyMigrations(pool);
-  await pool.query(
-    'TRUNCATE data_resources, external_dependencies, kubernetes_clusters, repositories, hosts, cloud_accounts, teams, organizations, external_keys, audit_events RESTART IDENTITY',
-  );
+  await clearCatalog(pool);
 });
 afterAll(async () => {
   await pool.end();

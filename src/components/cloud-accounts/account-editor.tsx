@@ -119,7 +119,12 @@ function EntityEditorWithRelations({
   }, [type, initial?.revision, retry]);
 
   const relations = choices ? (
-    <EntityRelationFields type={type} choices={choices} autoFocus={!!initial} />
+    <EntityRelationFields
+      type={type}
+      choices={choices}
+      objectId={initial?.id}
+      autoFocus={!!initial}
+    />
   ) : (
     <ContentState
       kind={error ? 'error' : 'loading'}

@@ -50,6 +50,13 @@
       "when": 1795184261951,
       "tag": "0006_organizations",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795192378260,
+      "tag": "0007_product_service_catalog",
+      "breakpoints": true
     }
   ]
 }

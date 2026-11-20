@@ -13,6 +13,8 @@ import {
   type ObjectType,
   objectTypeSchema,
   objectTypes,
+  serviceRelationFields,
+  serviceRelations,
   updateSchemas,
 } from './catalog-schema';
 import {
@@ -31,6 +33,8 @@ const tables = {
   CloudAccount: 'cloud_accounts',
   Team: 'teams',
   Organization: 'organizations',
+  Product: 'products',
+  Service: 'services',
   Host: 'hosts',
   Repository: 'repositories',
   KubernetesCluster: 'kubernetes_clusters',
@@ -41,6 +45,8 @@ const relationColumns = [
   ['cloud_account_id', 'cloud_accounts'],
   ['owner_team_id', 'teams'],
   ['organization_id', 'organizations'],
+  ['customer_organization_id', 'organizations'],
+  ['product_id', 'products'],
   ['host_id', 'hosts'],
   ['kubernetes_cluster_id', 'kubernetes_clusters'],
 ] as const;
@@ -51,16 +57,48 @@ function inheritsAccountOwner(type: ObjectType) {
   );
 }
 
+function ownerSource(type: ObjectType, object: Entity) {
+  if ('product_id' in object && object.product_id)
+    return { object_type: 'Product', id: object.product_id } as const;
+  if (
+    inheritsAccountOwner(type) &&
+    'cloud_account_id' in object &&
+    object.cloud_account_id
+  )
+    return {
+      object_type: 'CloudAccount',
+      id: object.cloud_account_id,
+    } as const;
+  return null;
+}
+
+type OwnerSource = NonNullable<ReturnType<typeof ownerSource>>;
+type OwnerSourceRow = {
+  id: string;
+  name: string;
+  slug: string;
+  owner_team_id: string | null;
+};
+
 type Connection = Pool | PoolClient;
 type EntityRow = Record<string, unknown> & {
   created_at: Date;
   updated_at: Date;
   archived_at: Date | null;
 };
-const entityColumns = `o.*, COALESCE((
+const sharedColumns = `o.*, COALESCE((
   SELECT jsonb_agg(jsonb_build_object('key', b.key, 'url', b.url) ORDER BY b.key)
   FROM external_keys b WHERE b.object_type = $1 AND b.object_id = o.id
 ), '[]'::jsonb) AS external_keys`;
+const serviceColumns = serviceRelationFields
+  .map((field) => {
+    const { key } = serviceRelations[field];
+    return `COALESCE((SELECT jsonb_agg(to_jsonb(r) - 'service_id' ORDER BY r.${key})
+    FROM service_${field} r WHERE r.service_id=o.id), '[]'::jsonb) AS ${field}`;
+  })
+  .join(', ');
+const entityColumns = (type: ObjectType) =>
+  type === 'Service' ? `${sharedColumns}, ${serviceColumns}` : sharedColumns;
 const contextSchema = z.strictObject({
   origin: z.enum(activeOrigins),
   actor_label: z.string().trim().max(200).nullable().optional(),
@@ -194,7 +232,7 @@ async function readEntity(
   const {
     rows: [row],
   } = await connection.query<EntityRow>(
-    `SELECT ${entityColumns} FROM ${tables[type]} o WHERE o.${column} = $2`,
+    `SELECT ${entityColumns(type)} FROM ${tables[type]} o WHERE o.${column} = $2`,
     [type, value],
   );
   if (!row) throw missing();
@@ -273,7 +311,7 @@ export async function listEntities(
       await client.query(`SELECT count(*)::int AS count ${from}`, values)
     ).rows[0].count as number;
     const { rows } = await client.query<EntityRow>(
-      `SELECT ${entityColumns} ${from} ORDER BY c.name, c.id LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+      `SELECT ${entityColumns(type)} ${from} ORDER BY c.name, c.id LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
       [...values, query.page_size, (query.page - 1) * query.page_size],
     );
     const items = rows.map((row) => parseEntityRow(type, row));
@@ -314,14 +352,92 @@ async function slugConflict(
   return null;
 }
 
-function invalidRelation(field: string) {
+function invalidRelation(
+  path: (string | number)[],
+  message = 'Цель связи отсутствует или находится в архиве',
+) {
   return new DomainError(400, {
     code: 'INVALID_RELATION',
-    message: 'Цель связи отсутствует или находится в архиве',
-    issues: [
-      { path: [field], message: 'Выберите существующий неархивный объект' },
-    ],
+    message,
+    issues: [{ path, message }],
   });
+}
+
+async function writeServiceRelations(
+  client: PoolClient,
+  objectId: string,
+  fields: Record<string, unknown>,
+  before: Entity | null,
+) {
+  const references: string[] = [];
+  for (const field of serviceRelationFields) {
+    const { target, key, attributes } = serviceRelations[field];
+    const links = fields[field] as Record<string, string | boolean | null>[];
+    const previous = before && 'product_id' in before ? before[field] : [];
+    const old = new Map<string, unknown>(
+      previous.map((link) => [
+        String((link as Record<string, unknown>)[key]),
+        link,
+      ]),
+    );
+    const seen = new Set<string>();
+    const added: string[] = [];
+    const changed: string[] = [];
+    for (const [index, link] of links.entries()) {
+      const id = String(link[key]);
+      if (seen.has(id))
+        throw invalidRelation([field, index, key], 'Цель связи уже выбрана');
+      if (target === 'Service' && id === objectId)
+        throw invalidRelation(
+          [field, index, key],
+          'Сервис не может зависеть от себя',
+        );
+      seen.add(id);
+      if (!old.has(id)) added.push(id);
+      if (JSON.stringify(old.get(id)) !== JSON.stringify(link))
+        changed.push(id);
+    }
+    if (added.length) {
+      const found = await client.query<{ id: string }>(
+        `SELECT id FROM ${tables[target]} WHERE id=ANY($1::uuid[]) AND archived_at IS NULL ORDER BY id FOR SHARE`,
+        [added],
+      );
+      if (found.rowCount !== added.length) {
+        const valid = new Set(found.rows.map(({ id }) => id));
+        const index = links.findIndex(
+          (link) =>
+            !old.has(String(link[key])) && !valid.has(String(link[key])),
+        );
+        throw invalidRelation([field, index, key]);
+      }
+    }
+    const removed = [...old.keys()].filter((id) => !seen.has(id));
+    if (removed.length)
+      await client.query(
+        `DELETE FROM service_${field} WHERE service_id=$1 AND ${key}=ANY($2::uuid[])`,
+        [objectId, removed],
+      );
+    if (changed.length) {
+      const columns = [key, ...attributes].join(',');
+      const conflict = attributes.length
+        ? `DO UPDATE SET ${attributes.map((attribute) => `${attribute}=excluded.${attribute}`).join(',')}`
+        : 'DO NOTHING';
+      const changedIds = new Set(changed);
+      await client.query(
+        `INSERT INTO service_${field} (service_id,${columns})
+          SELECT $1,${columns} FROM jsonb_populate_recordset(NULL::service_${field}, $2::jsonb)
+          ON CONFLICT (service_id,${key}) ${conflict}`,
+        [
+          objectId,
+          JSON.stringify(
+            links.filter((link) => changedIds.has(String(link[key]))),
+          ),
+        ],
+      );
+    }
+    references.push(...changed, ...removed);
+  }
+  return references;
 }
 
 export async function createEntity(
@@ -404,9 +520,17 @@ async function writeAccount(
     let targetRevision: number | null = null;
     if (action === 'create' || action === 'update') {
       fields = entityFieldsSchemas[type].parse({
+        ...(before &&
+          'product_id' in before &&
+          Object.fromEntries(
+            serviceRelationFields.map((field) => [field, before[field]]),
+          )),
         ...Object.fromEntries(
           Object.entries(parsed).filter(
-            ([key]) => key !== 'comment' && key !== 'expected_revision',
+            ([key, value]) =>
+              key !== 'comment' &&
+              key !== 'expected_revision' &&
+              value !== undefined,
           ),
         ),
         external_keys:
@@ -481,14 +605,14 @@ async function writeAccount(
           !found.rows[0] ||
           (found.rows[0].archived_at && previous !== target)
         )
-          throw invalidRelation(column);
+          throw invalidRelation([column]);
       }
       if (previous !== target)
         for (const value of [previous, target])
           if (typeof value === 'string') references.push(value);
     }
     const columns = Object.keys(entityFieldsSchemas[type].shape).filter(
-      (key) => key !== 'external_keys',
+      (key) => key !== 'external_keys' && !(key in serviceRelations),
     );
     const parameters = columns.map((key) =>
       ['links', 'stack'].includes(key)
@@ -511,6 +635,10 @@ async function writeAccount(
         parameters,
       );
     }
+    if (type === 'Service')
+      references.push(
+        ...(await writeServiceRelations(client, objectId, fields, before)),
+      );
     await client.query(
       'DELETE FROM external_keys WHERE object_type=$1 AND object_id=$2',
       [type, objectId],
@@ -709,28 +837,29 @@ export async function getEntityRelations(
     target_name: string;
     target_slug: string;
     target_archived_at: string | null;
+    required: boolean | null;
+    purpose: string | null;
+    protocol: string | null;
+    runtime: string | null;
   }[];
-  let inheritedFrom: { id: string; name: string; slug: string } | null = null;
+  let inheritedFrom:
+    | (Pick<OwnerSourceRow, 'id' | 'name' | 'slug'> &
+        Pick<OwnerSource, 'object_type'>)
+    | null = null;
   let owner: string | null =
     'owner_team_id' in object ? object.owner_team_id : null;
-  if (
-    inheritsAccountOwner(type) &&
-    'cloud_account_id' in object &&
-    object.cloud_account_id &&
-    !owner
-  ) {
-    const account = await getEntity(
-      pool,
-      'CloudAccount',
-      object.cloud_account_id,
+  const source = ownerSource(type, object);
+  if (source && !owner) {
+    const {
+      rows: [parent],
+    } = await pool.query<OwnerSourceRow>(
+      `SELECT id,name,slug,owner_team_id FROM ${tables[source.object_type]} WHERE id=$1`,
+      [source.id],
     );
-    if ('owner_team_id' in account && account.owner_team_id) {
-      owner = account.owner_team_id;
-      inheritedFrom = {
-        id: account.id,
-        name: account.name,
-        slug: account.slug,
-      };
+    if (parent?.owner_team_id) {
+      const { owner_team_id, ...reference } = parent;
+      owner = owner_team_id;
+      inheritedFrom = { ...reference, object_type: source.object_type };
     }
   }
   const responsible = await pool.query(
@@ -785,9 +914,16 @@ export async function getEntityRelationOptions(pool: Pool, type: ObjectType) {
   const fields = entityFieldsSchemas[type].shape;
   const targets: ObjectType[] = [];
   if ('owner_team_id' in fields) targets.push('Team');
-  if ('organization_id' in fields) targets.push('Organization');
+  if ('organization_id' in fields || 'customer_organization_id' in fields)
+    targets.push('Organization');
   if ('cloud_account_id' in fields) targets.push('CloudAccount');
   if (type === 'DataResource') targets.push('Host', 'KubernetesCluster');
+  if (type === 'Service') {
+    targets.push(
+      'Product',
+      ...serviceRelationFields.map((field) => serviceRelations[field].target),
+    );
+  }
   return targets.length ? relationOptions(pool, targets) : [];
 }
 
@@ -824,27 +960,17 @@ export async function getListSummaries(
     WHERE c.object_type=$1 AND c.id=ANY($2::uuid[]) GROUP BY c.id`,
     [type, ids],
   );
-  const accountIds = items.flatMap((item) =>
-    inheritsAccountOwner(type) &&
-    'cloud_account_id' in item &&
-    item.cloud_account_id
-      ? [item.cloud_account_id]
-      : [],
-  );
-  const accounts = accountIds.length
+  const parentType = type === 'Service' ? 'Product' : 'CloudAccount';
+  const parentIds = items.flatMap((item) => ownerSource(type, item)?.id ?? []);
+  const parents = parentIds.length
     ? (
-        await pool.query<{
-          id: string;
-          name: string;
-          slug: string;
-          owner_team_id: string | null;
-        }>(
-          'SELECT id,name,slug,owner_team_id FROM cloud_accounts WHERE id=ANY($1::uuid[])',
-          [accountIds],
+        await pool.query<OwnerSourceRow>(
+          `SELECT id,name,slug,owner_team_id FROM ${tables[parentType]} WHERE id=ANY($1::uuid[])`,
+          [parentIds],
         )
       ).rows
     : [];
-  const teamIds = [...items, ...accounts].flatMap((item) =>
+  const teamIds = [...items, ...parents].flatMap((item) =>
     'owner_team_id' in item
       ? [item.owner_team_id].filter((id): id is string => !!id)
       : [],
@@ -862,11 +988,13 @@ export async function getListSummaries(
         )
       ).rows
     : [];
-  const organizationIds = items.flatMap((item) =>
-    'organization_id' in item && item.organization_id
-      ? [item.organization_id]
-      : [],
-  );
+  const organizationId = (item: Entity) =>
+    'customer_organization_id' in item
+      ? item.customer_organization_id
+      : 'organization_id' in item
+        ? item.organization_id
+        : null;
+  const organizationIds = items.flatMap((item) => organizationId(item) ?? []);
   const organizations = new Map(
     organizationIds.length
       ? (await relationOptions(pool, [], organizationIds)).map((row) => [
@@ -883,13 +1011,11 @@ export async function getListSummaries(
   };
   return Object.fromEntries(
     items.map((item) => {
-      const account =
-        'cloud_account_id' in item
-          ? accounts.find((account) => account.id === item.cloud_account_id)
-          : undefined;
+      const parentId = ownerSource(type, item)?.id;
+      const parent = parents.find((parent) => parent.id === parentId);
       const inherited =
-        account?.owner_team_id && 'owner_team_id' in item && !item.owner_team_id
-          ? account
+        parent?.owner_team_id && 'owner_team_id' in item && !item.owner_team_id
+          ? parent
           : null;
       const source = inherited ?? item;
       const owner = 'owner_team_id' in source ? source.owner_team_id : null;
@@ -899,14 +1025,16 @@ export async function getListSummaries(
         {
           relations: count?.relations ?? 0,
           hosts: count?.hosts ?? 0,
-          organization:
-            'organization_id' in item && item.organization_id
-              ? (organizations.get(item.organization_id) ?? null)
-              : null,
+          organization: organizations.get(organizationId(item) ?? '') ?? null,
           responsibility: {
             owner: describe(owner),
             inherited_from: inherited
-              ? { id: inherited.id, name: inherited.name, slug: inherited.slug }
+              ? {
+                  id: inherited.id,
+                  name: inherited.name,
+                  slug: inherited.slug,
+                  object_type: parentType,
+                }
               : null,
           },
         },

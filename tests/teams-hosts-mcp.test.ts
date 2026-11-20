@@ -10,6 +10,7 @@ import {
 import { createPool, getDatabasePool } from '@/server/db/client';
 import { applyMigrations } from '@/server/db/migrate';
 import { getEntity, getEntityHistory } from '@/server/domain/catalog';
+import { clearCatalog } from './catalog-fixtures';
 
 const original = process.env.DATABASE_URL;
 afterEach(() => {
@@ -19,9 +20,7 @@ const pool = createPool('TEST_DATABASE_URL');
 beforeEach(async () => {
   process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
   await applyMigrations(pool);
-  await pool.query(
-    'TRUNCATE data_resources, external_dependencies, kubernetes_clusters, repositories, hosts, cloud_accounts, teams, organizations, external_keys, audit_events RESTART IDENTITY',
-  );
+  await clearCatalog(pool);
 });
 afterAll(async () => {
   await getDatabasePool().end();
@@ -890,4 +889,181 @@ test('organization CRUD and its three source relations share validation and audi
   expect(
     (await call('list_changes', { object_type: 'Organization' })).data.items,
   ).toHaveLength(5);
+});
+
+test('MCP repeats SHOP → shop-api with two placements and two data resources without duplicates', async () => {
+  const make = async (tool: string, args: unknown) => {
+    const result = await call(tool, args, 'shop-agent');
+    expect(result.ok, result.raw).toBe(true);
+    expect(result.data.id).toEqual(expect.any(String));
+    return result.data.id as string;
+  };
+  const team = await make('create_team', { name: 'SHOP team' });
+  const host = await make('create_host', { name: 'SHOP host' });
+  const cluster = await make('create_kubernetes_cluster', {
+    name: 'SHOP Kubernetes',
+  });
+  const postgres = await make('create_data_resource', {
+    name: 'SHOP PostgreSQL',
+    kind: 'postgres',
+  });
+  const redis = await make('create_data_resource', {
+    name: 'SHOP Redis',
+    kind: 'redis',
+  });
+  const repository = await make('create_repository', {
+    name: 'SHOP source',
+    url: 'https://git.example.com/shop',
+  });
+  const system = await make('create_external_dependency', {
+    name: 'External system',
+  });
+  const productInput = { name: 'SHOP', owner_team_id: team };
+  const product = await make('create_product', productInput);
+  const args = {
+    name: 'SHOP API',
+    product_id: product,
+    repositories: [{ repository_id: repository }],
+    hosts: [{ host_id: host, runtime: 'docker' }],
+    clusters: [{ kubernetes_cluster_id: cluster }],
+    data_resources: [
+      { data_resource_id: postgres, required: true },
+      { data_resource_id: redis, required: false },
+    ],
+    integrations: [
+      {
+        external_dependency_id: system,
+        required: null,
+        purpose: 'Статус заказов',
+        protocol: 'http',
+      },
+    ],
+    external_keys: [{ key: 'argocd:app/shop-api' }],
+  };
+  const service = await make('create_service', args);
+  expect((await call('create_product', productInput)).data.error).toMatchObject(
+    {
+      code: 'SLUG_CONFLICT',
+      existing: { id: product },
+    },
+  );
+  expect((await call('create_service', args)).data.error).toMatchObject({
+    code: 'SLUG_CONFLICT',
+    existing: { id: service },
+  });
+  expect((await call('list_products')).data.total).toBe(1);
+  expect((await call('list_services')).data.total).toBe(1);
+  expect(
+    (await call('find_object_by_external_key', { key: 'argocd:app/shop-api' }))
+      .data.id,
+  ).toBe(service);
+  expect(
+    (await call('create_service', { ...args, name: 'Duplicate key' })).data
+      .error,
+  ).toMatchObject({
+    code: 'EXTERNAL_KEY_CONFLICT',
+    existing: { id: service },
+  });
+
+  const graph = (
+    await call('get_object_relations', { object_type: 'Service', id: service })
+  ).data;
+  expect(graph.responsibility).toMatchObject({
+    owner: { id: team },
+    inherited_from: { id: product },
+  });
+  expect(graph.outgoing).toHaveLength(7);
+  const targets = [
+    ['Host', host, { relation_type: 'runs_on', runtime: 'docker' }],
+    [
+      'KubernetesCluster',
+      cluster,
+      { relation_type: 'runs_on', runtime: 'kubernetes' },
+    ],
+    ['DataResource', postgres, { relation_type: 'uses', required: true }],
+    ['DataResource', redis, { relation_type: 'uses', required: false }],
+    ['Repository', repository, { relation_type: 'source_in' }],
+    [
+      'ExternalDependency',
+      system,
+      { relation_type: 'integrates_with', protocol: 'http', required: null },
+    ],
+  ] as const;
+  for (const [object_type, id, edge] of targets) {
+    const result = await call('get_object_relations', { object_type, id });
+    expect(result.data.incoming).toMatchObject([
+      { source_id: service, ...edge },
+    ]);
+  }
+  const invalid = {
+    ...args,
+    id: service,
+    expected_revision: 1,
+    hosts: [{ host_id: cluster }],
+  };
+  expect((await call('update_service', invalid)).data.error?.code).toBe(
+    'INVALID_RELATION',
+  );
+  const { id, ...formInput } = invalid;
+  expect(await saveEntity('Service', id, formInput)).toMatchObject({
+    ok: false,
+    error: { code: 'INVALID_RELATION' },
+  });
+  expect((await call('get_service', { id: service })).data.revision).toBe(1);
+
+  expect(
+    (
+      await call('update_service', {
+        name: args.name,
+        product_id: product,
+        id: service,
+        expected_revision: 1,
+        hosts: [{ host_id: host, runtime: 'swarm' }],
+      })
+    ).data.revision,
+  ).toBe(2);
+  expect(
+    (
+      await call('update_service', {
+        ...args,
+        id: service,
+        expected_revision: 1,
+      })
+    ).data.error?.code,
+  ).toBe('REVISION_CONFLICT');
+  expect(
+    (await call('get_object_relations', { object_type: 'Host', id: host })).data
+      .incoming,
+  ).toMatchObject([{ source_id: service, runtime: 'swarm' }]);
+  expect(
+    (
+      await call('get_object_relations', {
+        object_type: 'KubernetesCluster',
+        id: cluster,
+      })
+    ).data.incoming,
+  ).toMatchObject([{ source_id: service, runtime: 'kubernetes' }]);
+  expect(
+    (await call('list_data_resource_history', { id: redis })).data.items,
+  ).toHaveLength(2);
+  expect(
+    (
+      await call('revert_service', {
+        id: service,
+        expected_revision: 2,
+        target_revision: 1,
+      })
+    ).data.revision,
+  ).toBe(3);
+  expect(
+    (await call('list_service_history', { id: service })).data.items,
+  ).toMatchObject([
+    { origin: 'mcp', actor_kind: 'agent' },
+    { origin: 'mcp', actor_kind: 'agent' },
+    { origin: 'mcp', actor_kind: 'agent', actor_label: 'shop-agent' },
+  ]);
+  expect(
+    (await call('get_object_relations', { object_type: 'Host', id: host })).data
+      .incoming,
+  ).toMatchObject([{ source_id: service, runtime: 'docker' }]);
 });

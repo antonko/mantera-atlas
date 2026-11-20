@@ -2,6 +2,7 @@ import {
   Anchor,
   Button,
   Group,
+  MultiSelect,
   Select,
   Stack,
   TagsInput,
@@ -24,7 +25,11 @@ import {
   organizationLabels,
   placementFields,
   placementTargets,
+  productFieldsSchema,
   repositoryFieldsSchema,
+  serviceFieldsSchema,
+  serviceRelationFields,
+  serviceRelations,
   teamFieldsSchema,
 } from '@/server/domain/catalog-schema';
 import {
@@ -39,10 +44,14 @@ import {
   lifecycleLabels,
   options,
   repositoryKindLabels,
+  runtimeLabels,
+  serviceKindLabels,
 } from './labels';
 
 const editorSchema = accountFieldsSchema
+  .extend(serviceFieldsSchema.shape)
   .extend(hostFieldsSchema.shape)
+  .extend(productFieldsSchema.pick({ customer_organization_id: true }).shape)
   .extend(teamFieldsSchema.pick({ contact: true }).shape)
   .extend(repositoryFieldsSchema.pick({ default_branch: true }).shape)
   .extend({
@@ -55,6 +64,7 @@ const editorSchema = accountFieldsSchema
     kind: hostFieldsSchema.shape.kind
       .or(repositoryFieldsSchema.shape.kind)
       .or(dataResourceFieldsSchema.shape.kind)
+      .or(serviceFieldsSchema.shape.kind)
       .default(null),
   });
 export type EditorFields = z.infer<typeof editorSchema>;
@@ -247,6 +257,16 @@ export function EntityDetailsFields({
             withAsterisk
             data={options(dataResourceKindLabels)}
             allowDeselect={false}
+            {...form.getInputProps('kind')}
+          />
+        )}
+        {type === 'Service' && (
+          <Select
+            label="Вид сервиса"
+            placeholder="Не указан"
+            data={options(serviceKindLabels)}
+            clearable
+            clearButtonProps={{ 'aria-label': 'Очистить вид сервиса' }}
             {...form.getInputProps('kind')}
           />
         )}
@@ -448,10 +468,12 @@ export function EntityDetailsFields({
 export function EntityRelationFields({
   type,
   choices,
+  objectId,
   autoFocus = false,
 }: {
   type: ObjectType;
   choices: RelationOptions;
+  objectId?: string;
   autoFocus?: boolean;
 }) {
   const form = useEditorFormContext();
@@ -480,6 +502,7 @@ export function EntityRelationFields({
       .filter(
         (choice) =>
           choice.object_type === target &&
+          choice.id !== objectId &&
           (!choice.archived_at || selected.includes(choice.id)),
       )
       .map((choice) => ({
@@ -494,9 +517,11 @@ export function EntityRelationFields({
           label="Команда-владелец (собственная)"
           data-autofocus={autoFocus || undefined}
           description={
-            autoFocus && 'cloud_account_id' in schemaFields
-              ? 'Без собственной команды владелец наследуется при размещении в облачном аккаунте.'
-              : undefined
+            type === 'Service'
+              ? 'Без собственной команды сервис наследует владельца от продукта.'
+              : autoFocus && 'cloud_account_id' in schemaFields
+                ? 'Без собственной команды владелец наследуется при размещении в облачном аккаунте.'
+                : undefined
           }
           placeholder="Не указана"
           searchable
@@ -521,6 +546,33 @@ export function EntityRelationFields({
           data={relationChoices('Organization', [form.values.organization_id])}
           {...form.getInputProps('organization_id')}
         />
+      )}
+      {type === 'Product' && (
+        <Select
+          label={organizationLabels.Product}
+          placeholder="Не указана"
+          searchable
+          clearable
+          clearButtonProps={{ 'aria-label': 'Очистить организацию-заказчика' }}
+          data={relationChoices('Organization', [
+            form.values.customer_organization_id,
+          ])}
+          {...form.getInputProps('customer_organization_id')}
+        />
+      )}
+      {type === 'Service' && (
+        <>
+          <Select
+            label="Продукт"
+            placeholder="Не указан"
+            searchable
+            clearable
+            clearButtonProps={{ 'aria-label': 'Очистить продукт' }}
+            data={relationChoices('Product', [form.values.product_id])}
+            {...form.getInputProps('product_id')}
+          />
+          <ServiceRelationFields choicesFor={relationChoices} />
+        </>
       )}
       {type === 'DataResource' ? (
         <Select
@@ -581,4 +633,125 @@ export function EntityRelationFields({
       )}
     </>
   );
+}
+
+const serviceRelationLabels = {
+  repositories: 'Репозитории',
+  hosts: 'Серверы запуска',
+  clusters: 'Kubernetes-кластеры запуска',
+  data_resources: 'Ресурсы данных',
+  integrations: 'Внешние системы',
+  dependencies: 'Зависимости от сервисов',
+};
+const { kubernetes: _kubernetes, ...hostRuntimeLabels } = runtimeLabels;
+
+function ServiceRelationFields({
+  choicesFor,
+}: {
+  choicesFor: (
+    target: ObjectType,
+    selected: string[],
+  ) => { value: string; label: string }[];
+}) {
+  const form = useEditorFormContext();
+  return serviceRelationFields.map((field) => {
+    const { target, key, attributes } = serviceRelations[field];
+    const links = form.values[field] as Record<
+      string,
+      string | boolean | null
+    >[];
+    const ids = links.map((link) => String(link[key]));
+    const data = choicesFor(target, ids);
+    const label = serviceRelationLabels[field];
+    const linkError = ids.findIndex(
+      (_, index) => form.errors[`${field}.${index}.${key}`],
+    );
+    return (
+      <Stack key={field} gap="sm">
+        <MultiSelect
+          label={label}
+          placeholder="Выберите объекты"
+          searchable
+          clearable
+          clearButtonProps={{ 'aria-label': `Очистить поле «${label}»` }}
+          nothingFoundMessage="Объекты не найдены"
+          data={data}
+          value={ids}
+          error={
+            form.errors[field] ?? form.errors[`${field}.${linkError}.${key}`]
+          }
+          onChange={(selected) => {
+            const existing = new Map(
+              links.map((link) => [String(link[key]), link]),
+            );
+            form.setFieldValue(
+              field,
+              editorSchema.shape[field].parse(
+                selected.map((id) => existing.get(id) ?? { [key]: id }),
+              ),
+            );
+            for (const path of Object.keys(form.errors)) {
+              if (path.startsWith(`${field}.`)) form.clearFieldError(path);
+            }
+          }}
+        />
+        {attributes.length > 0 &&
+          ids.map((id, index) => (
+            <Stack key={id} gap="xs" className={styles.relationAttributes}>
+              <Text size="sm" fw={500}>
+                {data.find((choice) => choice.value === id)?.label ?? id}
+              </Text>
+              {attributes.map((attribute) => {
+                const path = `${field}.${index}.${attribute}`;
+                if (attribute === 'runtime')
+                  return (
+                    <Select
+                      key={attribute}
+                      label="Runtime"
+                      clearable
+                      clearButtonProps={{ 'aria-label': 'Очистить runtime' }}
+                      placeholder="Не указан"
+                      data={options(hostRuntimeLabels)}
+                      {...form.getInputProps(path)}
+                    />
+                  );
+                if (attribute === 'required')
+                  return (
+                    <Select
+                      key={attribute}
+                      label="Обязательность"
+                      allowDeselect={false}
+                      data={options({
+                        unknown: 'Неизвестна',
+                        true: 'Обязательная',
+                        false: 'Необязательная',
+                      })}
+                      value={
+                        links[index].required === null
+                          ? 'unknown'
+                          : String(links[index].required)
+                      }
+                      onChange={(value) =>
+                        form.setFieldValue(
+                          path,
+                          value === 'unknown' ? null : value === 'true',
+                        )
+                      }
+                    />
+                  );
+                return (
+                  <TextInput
+                    key={attribute}
+                    label={attribute === 'purpose' ? 'Назначение' : 'Протокол'}
+                    maxLength={attribute === 'purpose' ? 2000 : 200}
+                    {...form.getInputProps(path)}
+                    value={String(links[index][attribute] ?? '')}
+                  />
+                );
+              })}
+            </Stack>
+          ))}
+      </Stack>
+    );
+  });
 }

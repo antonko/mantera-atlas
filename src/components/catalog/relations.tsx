@@ -4,6 +4,7 @@ import { ArrowUpRightIcon } from '@phosphor-icons/react/dist/ssr/ArrowUpRight';
 import { UsersIcon } from '@phosphor-icons/react/dist/ssr/Users';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
+import { runtimeLabels } from '@/components/cloud-accounts/labels';
 import ui from '@/components/ui/ui.module.css';
 import type { Relations } from '@/server/domain/catalog';
 import { entityLabels, entityPaths } from '@/server/domain/catalog-schema';
@@ -17,6 +18,12 @@ const relationLabels: Record<string, string> = {
   legally_owned_by: 'Юридический владелец',
   owned_by: 'Владелец',
   runs_on: 'Работает на этой площадке',
+  commissioned_by: 'Организация-заказчик',
+  part_of: 'Входит в продукт',
+  source_in: 'Исходный код',
+  uses: 'Использует ресурс данных',
+  integrates_with: 'Интегрируется с системой',
+  depends_on: 'Зависит от сервиса',
 };
 const incomingLabels: Record<string, string> = {
   belongs_to_organization: 'Команда этой организации',
@@ -24,6 +31,12 @@ const incomingLabels: Record<string, string> = {
   legally_owned_by: 'Принадлежит этой организации',
   owned_by: 'Владелец — эта команда',
   runs_on: 'Работает на этой площадке',
+  commissioned_by: 'Продукт для этой организации',
+  part_of: 'Сервис этого продукта',
+  source_in: 'Код сервиса в этом репозитории',
+  uses: 'Использует этот ресурс данных',
+  integrates_with: 'Интегрируется с этой системой',
+  depends_on: 'Зависит от этого сервиса',
 };
 
 function RelationRow({
@@ -37,6 +50,20 @@ function RelationRow({
   const name = incoming ? row.source_name : row.target_name;
   const slug = incoming ? row.source_slug : row.target_slug;
   const archived = incoming ? row.source_archived_at : row.target_archived_at;
+  const attributes = [
+    row.relation_type === 'runs_on' && row.source_type === 'Service'
+      ? `Runtime: ${row.runtime ? (runtimeLabels[row.runtime as keyof typeof runtimeLabels] ?? row.runtime) : 'не указан'}`
+      : null,
+    ['uses', 'integrates_with', 'depends_on'].includes(row.relation_type)
+      ? row.required === null
+        ? 'Обязательность неизвестна'
+        : row.required
+          ? 'Обязательная'
+          : 'Необязательная'
+      : null,
+    row.purpose,
+    row.protocol,
+  ].filter(Boolean);
   return (
     <li>
       <Anchor
@@ -50,6 +77,9 @@ function RelationRow({
           <span className={styles.rowMeta}>
             {entityLabels[type]} · {slug}
           </span>
+          {attributes.length > 0 && (
+            <span className={styles.rowMeta}>{attributes.join(' · ')}</span>
+          )}
           <span className={styles.rowMeta}>
             {(incoming ? incomingLabels : relationLabels)[row.relation_type] ??
               row.relation_type}
@@ -59,6 +89,26 @@ function RelationRow({
         <ArrowUpRightIcon size={18} aria-hidden="true" />
       </Anchor>
     </li>
+  );
+}
+
+export function RelationRows({
+  rows,
+  incoming = false,
+}: {
+  rows: Relations['incoming'];
+  incoming?: boolean;
+}) {
+  return (
+    <ul className={`${styles.linkList} ${styles.relationGrid}`}>
+      {rows.map((row) => (
+        <RelationRow
+          key={`${row.relation_type}-${incoming ? row.source_id : row.target_id}`}
+          row={row}
+          incoming={incoming}
+        />
+      ))}
+    </ul>
   );
 }
 
@@ -87,15 +137,7 @@ export function RelationsList({
             {outgoingAction}
           </Group>
           {data.outgoing.length ? (
-            <ul className={`${styles.linkList} ${styles.relationGrid}`}>
-              {data.outgoing.map((row) => (
-                <RelationRow
-                  key={`${row.relation_type}-${row.target_id}`}
-                  row={row}
-                  incoming={false}
-                />
-              ))}
-            </ul>
+            <RelationRows rows={data.outgoing} />
           ) : (
             <Text c="dimmed">Исходящие связи не указаны</Text>
           )}
@@ -118,15 +160,7 @@ export function RelationsList({
           </Title>
         </Group>
         {data.incoming.length ? (
-          <ul className={`${styles.linkList} ${styles.relationGrid}`}>
-            {data.incoming.map((row) => (
-              <RelationRow
-                key={`${row.relation_type}-${row.source_id}`}
-                row={row}
-                incoming
-              />
-            ))}
-          </ul>
+          <RelationRows rows={data.incoming} incoming />
         ) : (
           <Text c="dimmed">Входящих связей нет</Text>
         )}

@@ -1,4 +1,4 @@
-import { Badge, Group, Stack, Text } from '@mantine/core';
+import { Anchor, Badge, Group, Stack, Text } from '@mantine/core';
 import { GraphIcon } from '@phosphor-icons/react/dist/ssr/Graph';
 import { UsersIcon } from '@phosphor-icons/react/dist/ssr/Users';
 import Link from 'next/link';
@@ -16,10 +16,14 @@ export function OrganizationLink({
   organization: ListSummary['organization'];
 }) {
   return organization ? (
-    <Link href={`${entityPaths.Organization}/${organization.slug}`}>
+    <Anchor
+      component={Link}
+      href={`${entityPaths.Organization}/${organization.slug}`}
+      inherit
+    >
       {organization.name}
       {organization.archived_at ? ' (в архиве)' : ''}
-    </Link>
+    </Anchor>
   ) : (
     'Нет данных'
   );
@@ -51,7 +55,9 @@ export function ListResponsibility({
       {value.inherited_from && (
         <Text size="sm" c="dimmed">
           Унаследовано от{' '}
-          <Link href={`/infrastructure/${value.inherited_from.slug}`}>
+          <Link
+            href={`${entityPaths[value.inherited_from.object_type]}/${value.inherited_from.slug}`}
+          >
             {value.inherited_from.name}
           </Link>
         </Text>

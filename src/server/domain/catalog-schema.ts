@@ -17,6 +17,14 @@ import {
 export { objectTypeSchema, objectTypes } from './cloud-account-schema';
 export type ObjectType = z.infer<typeof objectTypeSchema>;
 export const hostKinds = ['vm', 'bare-metal'] as const;
+export const serviceKinds = [
+  'api',
+  'frontend',
+  'worker',
+  'job',
+  'other',
+] as const;
+export const hostRuntimes = ['docker', 'swarm', 'vm-native', 'other'] as const;
 export const dataResourceKinds = [
   'postgres',
   'mysql',
@@ -41,6 +49,7 @@ export const organizationLabels: Partial<Record<ObjectType, string>> = {
   CloudAccount: 'Юридический владелец',
   Team: 'Организация',
   ExternalDependency: 'Юридический владелец',
+  Product: 'Организация-заказчик',
 };
 export const stackSchema = z
   .array(
@@ -78,6 +87,91 @@ export const organizationFieldsSchema = common.omit({
   criticality: true,
 });
 const ownedFields = common.extend({ owner_team_id: referenceId });
+export const productFieldsSchema = ownedFields.extend({
+  customer_organization_id: referenceId,
+});
+
+export const serviceRelations = {
+  repositories: {
+    target: 'Repository',
+    key: 'repository_id',
+    role: 'source_in',
+    attributes: [],
+  },
+  hosts: {
+    target: 'Host',
+    key: 'host_id',
+    role: 'runs_on',
+    attributes: ['runtime'],
+  },
+  clusters: {
+    target: 'KubernetesCluster',
+    key: 'kubernetes_cluster_id',
+    role: 'runs_on',
+    attributes: [],
+  },
+  data_resources: {
+    target: 'DataResource',
+    key: 'data_resource_id',
+    role: 'uses',
+    attributes: ['required', 'purpose'],
+  },
+  integrations: {
+    target: 'ExternalDependency',
+    key: 'external_dependency_id',
+    role: 'integrates_with',
+    attributes: ['required', 'purpose', 'protocol'],
+  },
+  dependencies: {
+    target: 'Service',
+    key: 'depends_on_service_id',
+    role: 'depends_on',
+    attributes: ['required', 'purpose', 'protocol'],
+  },
+} as const;
+export type ServiceRelationField = keyof typeof serviceRelations;
+export const serviceRelationFields = Object.keys(
+  serviceRelations,
+) as ServiceRelationField[];
+
+const targetId = uuidSchema.toLowerCase();
+const usageFields = {
+  required: z.boolean().nullable().default(null),
+  purpose: z.string().trim().max(2000).nullable().default(null),
+};
+const dependencyFields = {
+  ...usageFields,
+  protocol: z.string().trim().max(200).nullable().default(null),
+};
+export const serviceFieldsSchema = ownedFields.extend({
+  product_id: referenceId,
+  kind: z.enum(serviceKinds).nullable().default(null),
+  stack: stackSchema.default([]),
+  repositories: z.strictObject({ repository_id: targetId }).array().default([]),
+  hosts: z
+    .strictObject({
+      host_id: targetId,
+      runtime: z.enum(hostRuntimes).nullable().default(null),
+    })
+    .array()
+    .default([]),
+  clusters: z
+    .strictObject({ kubernetes_cluster_id: targetId })
+    .array()
+    .default([]),
+  data_resources: z
+    .strictObject({ data_resource_id: targetId, ...usageFields })
+    .array()
+    .default([]),
+  integrations: z
+    .strictObject({ external_dependency_id: targetId, ...dependencyFields })
+    .array()
+    .default([]),
+  dependencies: z
+    .strictObject({ depends_on_service_id: targetId, ...dependencyFields })
+    .array()
+    .default([]),
+});
 export const externalDependencyFieldsSchema = ownedFields.extend({
   organization_id: referenceId,
 });
@@ -162,6 +256,8 @@ export const organizationSchema = organizationFieldsSchema
     criticality: teamSchema.shape.criticality,
   });
 export const hostSchema = hostFieldsSchema.extend(metadata.shape);
+export const productSchema = productFieldsSchema.extend(metadata.shape);
+export const serviceSchema = serviceFieldsSchema.extend(metadata.shape);
 export const repositorySchema = repositoryFieldsSchema
   .extend(metadata.shape)
   .extend({
@@ -190,6 +286,8 @@ export const entitySchema = z.union([
   accountSchema,
   teamSchema,
   organizationSchema,
+  productSchema,
+  serviceSchema,
   externalDependencySchema,
   hostSchema,
   repositorySchema,
@@ -198,11 +296,18 @@ export const entitySchema = z.union([
 ]);
 export type Team = z.infer<typeof teamSchema>;
 export type Host = z.infer<typeof hostSchema>;
+export type Service = z.infer<typeof serviceSchema>;
 export type Entity = z.infer<typeof entitySchema>;
 export const createTeamSchema = teamFieldsSchema.extend({
   comment: z.string().trim().max(2000).nullable().optional(),
 });
 const createOrganizationSchema = organizationFieldsSchema.extend({
+  comment: createAccountSchema.shape.comment,
+});
+const createProductSchema = productFieldsSchema.extend({
+  comment: createAccountSchema.shape.comment,
+});
+const createServiceSchema = serviceFieldsSchema.extend({
   comment: createAccountSchema.shape.comment,
 });
 export const createHostSchema = hostFieldsSchema.extend({
@@ -255,6 +360,8 @@ export const catalogEventSchema = z.discriminatedUnion('object_type', [
   objectEvent('CloudAccount', accountSchema),
   objectEvent('Team', teamSchema),
   objectEvent('Organization', organizationSchema),
+  objectEvent('Product', productSchema),
+  objectEvent('Service', serviceSchema),
   objectEvent('Host', hostSchema),
   objectEvent('Repository', repositorySchema),
   objectEvent('KubernetesCluster', kubernetesClusterSchema),
@@ -290,6 +397,13 @@ export const entityQuerySchemas = {
   CloudAccount: listQuerySchema,
   Team: teamQuerySchema,
   Organization: filters,
+  Product: infrastructureQuerySchema.omit({ cloud_account_id: true }).extend({
+    customer_organization_id: uuidSchema.optional(),
+  }),
+  Service: infrastructureQuerySchema.omit({ cloud_account_id: true }).extend({
+    product_id: uuidSchema.optional(),
+    kind: z.enum(serviceKinds).optional(),
+  }),
   Host: hostQuerySchema,
   Repository: repositoryQuerySchema,
   KubernetesCluster: infrastructureQuerySchema.extend({
@@ -306,6 +420,8 @@ export const entityFieldsSchemas = {
   CloudAccount: accountFieldsSchema,
   Team: teamFieldsSchema,
   Organization: organizationFieldsSchema,
+  Product: productFieldsSchema,
+  Service: serviceFieldsSchema,
   Host: hostFieldsSchema,
   Repository: repositoryFieldsSchema,
   KubernetesCluster: kubernetesClusterFieldsSchema,
@@ -316,6 +432,8 @@ export const entitySchemas = {
   CloudAccount: accountSchema,
   Team: teamSchema,
   Organization: organizationSchema,
+  Product: productSchema,
+  Service: serviceSchema,
   Host: hostSchema,
   Repository: repositorySchema,
   KubernetesCluster: kubernetesClusterSchema,
@@ -326,6 +444,8 @@ export const createSchemas = {
   CloudAccount: createAccountSchema,
   Team: createTeamSchema,
   Organization: createOrganizationSchema,
+  Product: createProductSchema,
+  Service: createServiceSchema,
   Host: createHostSchema,
   Repository: createRepositorySchema,
   KubernetesCluster: createKubernetesClusterSchema,
@@ -336,6 +456,24 @@ export const updateSchemas = {
   CloudAccount: updateAccountSchema,
   Team: updateTeamSchema,
   Organization: createOrganizationSchema.extend(updateMetadata),
+  Product: createProductSchema.extend(updateMetadata),
+  Service: createServiceSchema.extend({
+    ...updateMetadata,
+    repositories: serviceFieldsSchema.shape.repositories
+      .removeDefault()
+      .optional(),
+    hosts: serviceFieldsSchema.shape.hosts.removeDefault().optional(),
+    clusters: serviceFieldsSchema.shape.clusters.removeDefault().optional(),
+    data_resources: serviceFieldsSchema.shape.data_resources
+      .removeDefault()
+      .optional(),
+    integrations: serviceFieldsSchema.shape.integrations
+      .removeDefault()
+      .optional(),
+    dependencies: serviceFieldsSchema.shape.dependencies
+      .removeDefault()
+      .optional(),
+  }),
   Host: updateHostSchema,
   Repository: updateRepositorySchema,
   KubernetesCluster: createKubernetesClusterSchema.extend(updateMetadata),
@@ -348,6 +486,8 @@ export const entityPaths = {
   CloudAccount: '/infrastructure',
   Team: '/teams',
   Organization: '/organizations',
+  Product: '/products',
+  Service: '/services',
   Host: '/hosts',
   Repository: '/repositories',
   KubernetesCluster: '/kubernetes-clusters',
@@ -358,6 +498,8 @@ export const entityLabels = {
   CloudAccount: 'Облачный аккаунт',
   Team: 'Команда',
   Organization: 'Организация',
+  Product: 'Продукт',
+  Service: 'Сервис',
   Host: 'Сервер',
   Repository: 'Репозиторий',
   KubernetesCluster: 'Kubernetes-кластер',
