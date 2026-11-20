@@ -28,13 +28,29 @@ export async function seed(pool: Pool) {
         throw error;
     }
   }
+  await add('Organization', {
+    name: 'Гранд Отель',
+    slug: 'grand-hotel',
+    description:
+      'Юридическое лицо отеля. Владеет облачным аккаунтом и системой бронирования.',
+  });
+  const organization = await getEntityBySlug(
+    pool,
+    'Organization',
+    'grand-hotel',
+  );
   for (const input of [
     {
       name: 'Платформа',
       slug: 'platform',
       contact: 'platform@example.com',
     },
-    { name: 'Команда SHOP', slug: 'shop-team', contact: 'shop@example.com' },
+    {
+      name: 'Команда SHOP',
+      slug: 'shop-team',
+      contact: 'shop@example.com',
+      organization_id: organization.id,
+    },
   ])
     await add('Team', input);
   const team = await getEntityBySlug(pool, 'Team', 'platform');
@@ -44,6 +60,7 @@ export async function seed(pool: Pool) {
       slug: 'yc-shop',
       provider: 'yandex-cloud',
       description: 'Production-аккаунт продукта SHOP',
+      organization_id: organization.id,
       external_keys: [
         {
           key: 'yc-shop:cloud/demo-cloud-shop',
@@ -204,6 +221,7 @@ export async function seed(pool: Pool) {
       name: 'OPERA API',
       slug: 'opera-api',
       description: 'Внешний интерфейс получения сведений о бронированиях.',
+      organization_id: organization.id,
       external_keys: [{ key: 'opera:booking-api' }],
     },
   ])

@@ -7,7 +7,23 @@ import {
   lifecycleLabels,
 } from '@/components/cloud-accounts/labels';
 import type { ListSummary } from '@/server/domain/catalog';
+import { entityPaths } from '@/server/domain/catalog-schema';
 import styles from './catalog.module.css';
+
+export function OrganizationLink({
+  organization,
+}: {
+  organization: ListSummary['organization'];
+}) {
+  return organization ? (
+    <Link href={`${entityPaths.Organization}/${organization.slug}`}>
+      {organization.name}
+      {organization.archived_at ? ' (в архиве)' : ''}
+    </Link>
+  ) : (
+    'Нет данных'
+  );
+}
 
 export function ListResponsibility({
   value,

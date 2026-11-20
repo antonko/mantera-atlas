@@ -22,7 +22,7 @@ export const fieldLabels: Record<string, string> = {
   description: 'Описание',
   provider: 'Площадка',
   account_identifier: 'ID облака / аккаунта или логин',
-  billing_entity: 'Юрлицо-плательщик',
+  organization_id: 'Организация',
   lifecycle: 'Состояние',
   criticality: 'Критичность',
   links: 'Ссылки',

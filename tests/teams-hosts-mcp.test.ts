@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeEach, expect, test } from 'vitest';
 import { POST } from '@/app/api/mcp/route';
 import {
@@ -19,7 +20,7 @@ beforeEach(async () => {
   process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
   await applyMigrations(pool);
   await pool.query(
-    'TRUNCATE data_resources, external_dependencies, kubernetes_clusters, repositories, hosts, cloud_accounts, teams, external_keys, audit_events RESTART IDENTITY',
+    'TRUNCATE data_resources, external_dependencies, kubernetes_clusters, repositories, hosts, cloud_accounts, teams, organizations, external_keys, audit_events RESTART IDENTITY',
   );
 });
 afterAll(async () => {
@@ -675,4 +676,218 @@ test('MCP DataResource and ExternalDependency share web validation, revision and
       (await call(`list_${tool}_history`, { id: objectId })).data.items,
     ).toHaveLength(revision + 3);
   }
+});
+
+test('organization CRUD and its three source relations share validation and audit across web and MCP', async () => {
+  const organization = await call(
+    'create_organization',
+    { name: 'Гранд Отель', external_keys: [{ key: 'inn:0000000001' }] },
+    'catalog-agent',
+  );
+  expect(organization.ok).toBe(true);
+  const { id } = organization.data;
+  expect(
+    (await call('list_organizations', { q: 'гранд отель' })).data.total,
+  ).toBe(1);
+  expect(
+    await saveEntity('Team', null, {
+      name: 'Команда без действительной организации',
+      organization_id: randomUUID(),
+    }),
+  ).toMatchObject({ ok: false, error: { code: 'INVALID_RELATION' } });
+  expect(
+    (await call('find_object_by_external_key', { key: 'inn:0000000001' })).data,
+  ).toMatchObject({ id, object_type: 'Organization' });
+  expect(
+    (await call('create_organization', { name: 'Гранд Отель' })).data.error
+      ?.code,
+  ).toBe('SLUG_CONFLICT');
+
+  const team = await saveEntity('Team', null, {
+    name: 'Служба отеля',
+    organization_id: id,
+  });
+  expect(team.ok).toBe(true);
+  if (!team.ok) throw Error(team.error.message);
+  const account = await call('create_cloud_account', {
+    name: 'Cloud',
+    provider: 'Selectel',
+    organization_id: id,
+    owner_team_id: team.value.id,
+  });
+  const external = await call('create_external_dependency', {
+    name: 'OPERA API',
+    organization_id: id,
+  });
+  expect(account.ok && external.ok).toBe(true);
+  expect((await call('list_teams', { organization_id: id })).data.total).toBe(
+    1,
+  );
+  expect(
+    (await call('list_external_dependencies', { organization_id: id })).data
+      .total,
+  ).toBe(1);
+  const sources = [
+    ['Team', team.value.id, 'belongs_to_organization'],
+    ['CloudAccount', account.data.id, 'legally_owned_by'],
+    ['ExternalDependency', external.data.id, 'legally_owned_by'],
+  ] as const;
+  const incoming = await call('get_object_relations', {
+    object_type: 'Organization',
+    id,
+  });
+  expect(incoming.data.incoming).toHaveLength(3);
+  for (const [object_type, source_id, relation_type] of sources) {
+    expect(incoming.data.incoming).toContainEqual(
+      expect.objectContaining({
+        source_type: object_type,
+        source_id,
+        relation_type,
+      }),
+    );
+    const outgoing = await call('get_object_relations', {
+      object_type,
+      id: source_id,
+    });
+    expect(outgoing.data.outgoing).toContainEqual(
+      expect.objectContaining({
+        target_type: 'Organization',
+        target_id: id,
+        relation_type,
+      }),
+    );
+  }
+  expect(
+    (
+      await call('get_object_relations', {
+        object_type: 'CloudAccount',
+        id: account.data.id,
+      })
+    ).data.responsibility?.owner?.id,
+  ).toBe(team.value.id);
+
+  expect(
+    (
+      await call('update_organization', {
+        id,
+        name: 'Гранд Отель Плюс',
+        expected_revision: 1,
+      })
+    ).ok,
+  ).toBe(true);
+  expect(
+    (
+      await call('update_organization', {
+        id,
+        name: 'Конфликт',
+        expected_revision: 1,
+      })
+    ).data.error?.code,
+  ).toBe('REVISION_CONFLICT');
+  expect(
+    (await call('archive_organization', { id, expected_revision: 2 })).ok,
+  ).toBe(true);
+  expect(
+    (await call('list_organizations', { archive: 'archived' })).data.total,
+  ).toBe(1);
+  const rejected = await saveEntity('Team', null, {
+    name: 'Другая команда',
+    organization_id: id,
+  });
+  expect(rejected).toMatchObject({
+    ok: false,
+    error: { code: 'INVALID_RELATION' },
+  });
+  expect(
+    (
+      await call('create_external_dependency', {
+        name: 'Другая система',
+        organization_id: id,
+      })
+    ).data.error?.code,
+  ).toBe('INVALID_RELATION');
+  expect(
+    await saveEntity('Team', team.value.id, {
+      name: team.value.name,
+      expected_revision: team.value.revision,
+      organization_id: id,
+    }),
+  ).toMatchObject({ ok: true });
+  expect(
+    (await call('get_object_relations', { object_type: 'Organization', id }))
+      .data.incoming,
+  ).toHaveLength(3);
+  const unlink = [
+    [
+      'update_team',
+      { id: team.value.id, name: team.value.name, expected_revision: 2 },
+    ],
+    [
+      'update_cloud_account',
+      {
+        id: account.data.id,
+        name: 'Cloud',
+        provider: 'Selectel',
+        expected_revision: 1,
+        owner_team_id: team.value.id,
+      },
+    ],
+    [
+      'update_external_dependency',
+      { id: external.data.id, name: 'OPERA API', expected_revision: 1 },
+    ],
+  ] as const;
+  for (const [tool, input] of unlink)
+    expect((await call(tool, { ...input, organization_id: null })).ok).toBe(
+      true,
+    );
+  expect(
+    (await call('get_object_relations', { object_type: 'Organization', id }))
+      .data.incoming,
+  ).toHaveLength(0);
+  expect(
+    (await call('restore_organization', { id, expected_revision: 3 })).ok,
+  ).toBe(true);
+  expect(
+    (
+      await call('revert_organization', {
+        id,
+        expected_revision: 4,
+        target_revision: 1,
+      })
+    ).ok,
+  ).toBe(true);
+  expect((await call('get_organization', { id })).data).toMatchObject({
+    name: 'Гранд Отель',
+    slug: 'grand-otel',
+    revision: 5,
+  });
+  const history = await call('list_organization_history', { id });
+  expect(history.data.items).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        action: 'create',
+        object_id: id,
+        actor_label: 'catalog-agent',
+        origin: 'mcp',
+      }),
+      expect.objectContaining({
+        action: 'create',
+        object_id: team.value.id,
+        origin: 'web',
+        related_object_ids: [id],
+      }),
+      ...sources.map(([, source_id]) =>
+        expect.objectContaining({
+          action: 'update',
+          object_id: source_id,
+          related_object_ids: [id],
+          changed_fields: ['organization_id'],
+        }),
+      ),
+    ]),
+  );
+  expect(
+    (await call('list_changes', { object_type: 'Organization' })).data.items,
+  ).toHaveLength(5);
 });

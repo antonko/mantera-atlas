@@ -173,6 +173,7 @@ export function createInfrastructureServer(
   );
   for (const [type, singular, plural] of [
     ['Team', 'team', 'teams'],
+    ['Organization', 'organization', 'organizations'],
     ['Host', 'host', 'hosts'],
     ['Repository', 'repository', 'repositories'],
     ['KubernetesCluster', 'kubernetes_cluster', 'kubernetes_clusters'],

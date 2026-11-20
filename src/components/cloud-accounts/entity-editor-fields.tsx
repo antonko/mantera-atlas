@@ -21,6 +21,7 @@ import {
   hostFieldsSchema,
   kubernetesClusterFieldsSchema,
   type ObjectType,
+  organizationLabels,
   placementFields,
   placementTargets,
   repositoryFieldsSchema,
@@ -128,18 +129,6 @@ export function EntityDetailsFields({
               }
               error={form.errors.account_identifier}
             />
-            <TextInput
-              label="Юрлицо-плательщик"
-              maxLength={500}
-              value={form.values.billing_entity ?? ''}
-              onChange={(event) =>
-                form.setFieldValue(
-                  'billing_entity',
-                  event.currentTarget.value || null,
-                )
-              }
-              error={form.errors.billing_entity}
-            />
           </>
         )}
         <TextInput
@@ -156,7 +145,7 @@ export function EntityDetailsFields({
           error={form.errors.slug}
           maxLength={100}
         />
-        {type !== 'Team' && (
+        {'lifecycle' in schemaFields && (
           <>
             <Select
               label="Состояние"
@@ -468,9 +457,9 @@ export function EntityRelationFields({
   autoFocus?: boolean;
 }) {
   const form = useEditorFormContext();
-  const ownerInput = useRef<HTMLInputElement>(null);
+  const firstInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    const input = ownerInput.current;
+    const input = firstInput.current;
     const active = document.activeElement;
     // После загрузки заменяем фокус с кнопки закрытия или исчезнувшей кнопки повтора.
     if (
@@ -503,7 +492,7 @@ export function EntityRelationFields({
     <>
       {'owner_team_id' in schemaFields && (
         <Select
-          ref={ownerInput}
+          ref={firstInput}
           label="Команда-владелец (собственная)"
           data-autofocus={autoFocus || undefined}
           description={
@@ -518,6 +507,21 @@ export function EntityRelationFields({
           clearButtonProps={{ 'aria-label': 'Очистить команду' }}
           data={relationChoices('Team', [form.values.owner_team_id])}
           {...form.getInputProps('owner_team_id')}
+        />
+      )}
+      {'organization_id' in schemaFields && (
+        <Select
+          ref={type === 'Team' ? firstInput : undefined}
+          label={organizationLabels[type]}
+          placeholder="Выберите организацию"
+          data-autofocus={autoFocus && type === 'Team' ? true : undefined}
+          searchable
+          openOnFocus={!autoFocus}
+          clearable
+          clearButtonProps={{ 'aria-label': 'Очистить организацию' }}
+          nothingFoundMessage="Организации не найдены"
+          data={relationChoices('Organization', [form.values.organization_id])}
+          {...form.getInputProps('organization_id')}
         />
       )}
       {type === 'DataResource' ? (

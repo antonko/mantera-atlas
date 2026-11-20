@@ -6,7 +6,7 @@ import {
   criticalities,
   eventSchema,
   listQuerySchema,
-  objectTypeSchema,
+  type objectTypeSchema,
   revisionSchema,
   safeUrlSchema,
   slugSchema,
@@ -33,10 +33,15 @@ export const clusterManagementKinds = ['managed', 'self-managed'] as const;
 const common = accountFieldsSchema.omit({
   provider: true,
   account_identifier: true,
-  billing_entity: true,
+  organization_id: true,
   owner_team_id: true,
 });
-const referenceId = uuidSchema.toLowerCase().nullable().default(null);
+const referenceId = accountFieldsSchema.shape.organization_id;
+export const organizationLabels: Partial<Record<ObjectType, string>> = {
+  CloudAccount: 'Юридический владелец',
+  Team: 'Организация',
+  ExternalDependency: 'Юридический владелец',
+};
 export const stackSchema = z
   .array(
     z.strictObject({
@@ -66,11 +71,17 @@ export const teamFieldsSchema = common
   .omit({ lifecycle: true, criticality: true })
   .extend({
     contact: z.string().trim().max(500).nullable().default(null),
+    organization_id: referenceId,
   });
-export const externalDependencyFieldsSchema = common.extend({
-  owner_team_id: referenceId,
+export const organizationFieldsSchema = common.omit({
+  lifecycle: true,
+  criticality: true,
 });
-const infrastructureFieldsSchema = externalDependencyFieldsSchema.extend({
+const ownedFields = common.extend({ owner_team_id: referenceId });
+export const externalDependencyFieldsSchema = ownedFields.extend({
+  organization_id: referenceId,
+});
+const infrastructureFieldsSchema = ownedFields.extend({
   cloud_account_id: referenceId,
   stack: stackSchema.default([]),
   cloud_scope: z.string().trim().max(2000).nullable().default(null),
@@ -144,6 +155,12 @@ export const teamSchema = teamFieldsSchema.extend(metadata.shape).extend({
   lifecycle: z.literal('active').default('active'),
   criticality: z.null().default(null),
 });
+export const organizationSchema = organizationFieldsSchema
+  .extend(metadata.shape)
+  .extend({
+    lifecycle: teamSchema.shape.lifecycle,
+    criticality: teamSchema.shape.criticality,
+  });
 export const hostSchema = hostFieldsSchema.extend(metadata.shape);
 export const repositorySchema = repositoryFieldsSchema
   .extend(metadata.shape)
@@ -172,6 +189,7 @@ export const legacyExternalDependencySchema = externalDependencySchema.extend({
 export const entitySchema = z.union([
   accountSchema,
   teamSchema,
+  organizationSchema,
   externalDependencySchema,
   hostSchema,
   repositorySchema,
@@ -183,6 +201,9 @@ export type Host = z.infer<typeof hostSchema>;
 export type Entity = z.infer<typeof entitySchema>;
 export const createTeamSchema = teamFieldsSchema.extend({
   comment: z.string().trim().max(2000).nullable().optional(),
+});
+const createOrganizationSchema = organizationFieldsSchema.extend({
+  comment: createAccountSchema.shape.comment,
 });
 export const createHostSchema = hostFieldsSchema.extend({
   comment: z.string().trim().max(2000).nullable().optional(),
@@ -215,23 +236,44 @@ export const updateHostSchema = createHostSchema.extend({
   external_keys: updateAccountSchema.shape.external_keys,
   expected_revision: revisionSchema,
 });
-const auditSnapshotSchema = z.union([
-  entitySchema,
-  legacyDataResourceSchema,
-  legacyExternalDependencySchema,
+export type AuditSnapshot =
+  | Entity
+  | z.infer<
+      typeof legacyDataResourceSchema | typeof legacyExternalDependencySchema
+    >;
+function objectEvent<T extends ObjectType, S extends z.ZodType<AuditSnapshot>>(
+  type: T,
+  snapshot: S,
+) {
+  return eventSchema.extend({
+    object_type: z.literal(type),
+    before: snapshot.nullable(),
+    after: snapshot,
+  });
+}
+export const catalogEventSchema = z.discriminatedUnion('object_type', [
+  objectEvent('CloudAccount', accountSchema),
+  objectEvent('Team', teamSchema),
+  objectEvent('Organization', organizationSchema),
+  objectEvent('Host', hostSchema),
+  objectEvent('Repository', repositorySchema),
+  objectEvent('KubernetesCluster', kubernetesClusterSchema),
+  objectEvent(
+    'DataResource',
+    z.union([dataResourceSchema, legacyDataResourceSchema]),
+  ),
+  objectEvent(
+    'ExternalDependency',
+    z.union([externalDependencySchema, legacyExternalDependencySchema]),
+  ),
 ]);
-export type AuditSnapshot = z.infer<typeof auditSnapshotSchema>;
-export const catalogEventSchema = eventSchema.extend({
-  object_type: objectTypeSchema,
-  before: auditSnapshotSchema.nullable(),
-  after: auditSnapshotSchema,
-});
 export type CatalogEvent = z.infer<typeof catalogEventSchema>;
 const filters = listQuerySchema.extend({
   q: z.string().trim().max(500).optional(),
   archive: z.enum(['all', 'active', 'archived']).default('all'),
 });
-export const teamQuerySchema = filters;
+const organizationFilter = { organization_id: uuidSchema.optional() };
+export const teamQuerySchema = filters.extend(organizationFilter);
 const infrastructureQuerySchema = filters.extend({
   lifecycle: hostFieldsSchema.shape.lifecycle.removeDefault().optional(),
   criticality: z.enum(criticalities).optional(),
@@ -247,6 +289,7 @@ export const repositoryQuerySchema = filters.extend({
 export const entityQuerySchemas = {
   CloudAccount: listQuerySchema,
   Team: teamQuerySchema,
+  Organization: filters,
   Host: hostQuerySchema,
   Repository: repositoryQuerySchema,
   KubernetesCluster: infrastructureQuerySchema.extend({
@@ -255,13 +298,14 @@ export const entityQuerySchemas = {
   DataResource: infrastructureQuerySchema.extend({
     kind: z.enum(dataResourceKinds).optional(),
   }),
-  ExternalDependency: infrastructureQuerySchema.omit({
-    cloud_account_id: true,
-  }),
+  ExternalDependency: infrastructureQuerySchema
+    .omit({ cloud_account_id: true })
+    .extend(organizationFilter),
 };
 export const entityFieldsSchemas = {
   CloudAccount: accountFieldsSchema,
   Team: teamFieldsSchema,
+  Organization: organizationFieldsSchema,
   Host: hostFieldsSchema,
   Repository: repositoryFieldsSchema,
   KubernetesCluster: kubernetesClusterFieldsSchema,
@@ -271,6 +315,7 @@ export const entityFieldsSchemas = {
 export const entitySchemas = {
   CloudAccount: accountSchema,
   Team: teamSchema,
+  Organization: organizationSchema,
   Host: hostSchema,
   Repository: repositorySchema,
   KubernetesCluster: kubernetesClusterSchema,
@@ -280,6 +325,7 @@ export const entitySchemas = {
 export const createSchemas = {
   CloudAccount: createAccountSchema,
   Team: createTeamSchema,
+  Organization: createOrganizationSchema,
   Host: createHostSchema,
   Repository: createRepositorySchema,
   KubernetesCluster: createKubernetesClusterSchema,
@@ -289,6 +335,7 @@ export const createSchemas = {
 export const updateSchemas = {
   CloudAccount: updateAccountSchema,
   Team: updateTeamSchema,
+  Organization: createOrganizationSchema.extend(updateMetadata),
   Host: updateHostSchema,
   Repository: updateRepositorySchema,
   KubernetesCluster: createKubernetesClusterSchema.extend(updateMetadata),
@@ -300,6 +347,7 @@ export const updateSchemas = {
 export const entityPaths = {
   CloudAccount: '/infrastructure',
   Team: '/teams',
+  Organization: '/organizations',
   Host: '/hosts',
   Repository: '/repositories',
   KubernetesCluster: '/kubernetes-clusters',
@@ -309,6 +357,7 @@ export const entityPaths = {
 export const entityLabels = {
   CloudAccount: 'Облачный аккаунт',
   Team: 'Команда',
+  Organization: 'Организация',
   Host: 'Сервер',
   Repository: 'Репозиторий',
   KubernetesCluster: 'Kubernetes-кластер',

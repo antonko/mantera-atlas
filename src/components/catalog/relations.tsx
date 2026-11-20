@@ -12,12 +12,16 @@ import styles from './object.module.css';
 import { ObjectIcon } from './object-icon';
 
 const relationLabels: Record<string, string> = {
+  belongs_to_organization: 'Организация',
   hosted_in: 'Размещён в аккаунте',
+  legally_owned_by: 'Юридический владелец',
   owned_by: 'Владелец',
   runs_on: 'Работает на этой площадке',
 };
 const incomingLabels: Record<string, string> = {
+  belongs_to_organization: 'Команда этой организации',
   hosted_in: 'Размещён в этом аккаунте',
+  legally_owned_by: 'Принадлежит этой организации',
   owned_by: 'Владелец — эта команда',
   runs_on: 'Работает на этой площадке',
 };
@@ -63,11 +67,13 @@ export function RelationsList({
   incomingOnly = false,
   grouped = false,
   outgoingAction,
+  responsibility,
 }: {
   data: Relations;
   incomingOnly?: boolean;
   grouped?: boolean;
   outgoingAction?: ReactNode;
+  responsibility?: Relations['responsibility'];
 }) {
   return (
     <Stack gap={grouped ? 0 : 'lg'}>
@@ -93,13 +99,15 @@ export function RelationsList({
           ) : (
             <Text c="dimmed">Исходящие связи не указаны</Text>
           )}
-          <div className={styles.context}>
-            <Title order={3} mb="sm" className={styles.sectionTitle}>
-              <UsersIcon size={20} aria-hidden="true" />
-              Ответственные
-            </Title>
-            <ListResponsibility value={data.responsibility} />
-          </div>
+          {responsibility && (
+            <div className={styles.context}>
+              <Title order={3} mb="sm" className={styles.sectionTitle}>
+                <UsersIcon size={20} aria-hidden="true" />
+                Ответственные
+              </Title>
+              <ListResponsibility value={responsibility} />
+            </div>
+          )}
         </section>
       )}
       <section className={ui.card}>

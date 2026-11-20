@@ -683,11 +683,17 @@ function EntityEditorForm({
   return (
     <div className={styles.stack}>
       <PageHeader
-        title={`Создать: ${entityLabels[type].toLowerCase()}`}
+        title={
+          type === 'Organization'
+            ? 'Создать организацию'
+            : `Создать: ${entityLabels[type].toLowerCase()}`
+        }
         description={
           type === 'Team'
             ? 'Команда технической ответственности'
-            : 'Объект production-каталога'
+            : type === 'Organization'
+              ? undefined
+              : 'Объект production-каталога'
         }
       />
       <div className={ui.surfaceStack}>

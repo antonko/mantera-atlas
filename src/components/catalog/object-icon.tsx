@@ -1,3 +1,4 @@
+import { BuildingsIcon } from '@phosphor-icons/react/dist/ssr/Buildings';
 import { CloudIcon } from '@phosphor-icons/react/dist/ssr/Cloud';
 import { DatabaseIcon } from '@phosphor-icons/react/dist/ssr/Database';
 import { GitForkIcon } from '@phosphor-icons/react/dist/ssr/GitFork';
@@ -17,6 +18,7 @@ export function ObjectIcon({
   const Icon = {
     CloudAccount: CloudIcon,
     Team: UsersIcon,
+    Organization: BuildingsIcon,
     Host: HardDrivesIcon,
     Repository: GitForkIcon,
     KubernetesCluster: GraphIcon,

@@ -43,6 +43,13 @@
       "when": 1795022656923,
       "tag": "0005_single_data_resource_placement",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795184261951,
+      "tag": "0006_organizations",
+      "breakpoints": true
     }
   ]
 }

@@ -6,6 +6,7 @@ z.config(z.locales.ru());
 export const objectTypes = [
   'CloudAccount',
   'Team',
+  'Organization',
   'Host',
   'Repository',
   'KubernetesCluster',
@@ -74,7 +75,7 @@ export const accountFieldsSchema = z.strictObject({
   provider: z.string().trim().min(1, 'Укажите площадку').max(200),
   owner_team_id: uuidSchema.nullable().default(null),
   account_identifier: nullableText(500).default(null),
-  billing_entity: nullableText(500).default(null),
+  organization_id: uuidSchema.toLowerCase().nullable().default(null),
   lifecycle: z.enum(lifecycles).default('active'),
   criticality: z.enum(criticalities).nullable().default(null),
   links: z.array(linkSchema).max(50).default([]),

@@ -17,7 +17,7 @@ export default async function Changes() {
     <>
       <PageHeader
         title="Изменения"
-        description="История каталога: значения до и после, источник и неподтверждённая подпись инициатора. Команды, серверы и облачные аккаунты."
+        description="История каталога: значения до и после, источник и неподтверждённая подпись инициатора."
       />
       <section className={styles.card}>{content}</section>
     </>

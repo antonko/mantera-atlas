@@ -14,6 +14,7 @@ export function generateStaticParams() {
           '/changes',
           '/hosts',
           '/teams',
+          '/organizations',
           '/repositories',
           '/data',
           '/external-dependencies',

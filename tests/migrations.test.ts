@@ -58,7 +58,7 @@ test('catalog migrations are idempotent and preserve legacy objects', async () =
     ).rows[0].id;
     const account = (
       await pool.query(
-        "INSERT INTO cloud_accounts (name,slug,provider,owner_team_id,operator_team_id,description) VALUES ('Облако','cloud','Новая площадка',$1,$2,'Сохранить описание') RETURNING *",
+        "INSERT INTO cloud_accounts (name,slug,provider,owner_team_id,operator_team_id,description,billing_entity) VALUES ('Облако','cloud','Новая площадка',$1,$2,'Сохранить описание','Прежний плательщик') RETURNING *",
         [owner, retired],
       )
     ).rows[0];
@@ -79,7 +79,7 @@ test('catalog migrations are idempotent and preserve legacy objects', async () =
     await pool.query(
       `INSERT INTO audit_events
       (transaction_id,object_type,object_id,action,origin,actor_kind,revision,changed_fields,"after",related_object_ids)
-      VALUES (gen_random_uuid(),'CloudAccount',$1,'create','web','anonymous',1,ARRAY['name','owner_team_id','operator_team_id','external_bindings'],$2,$3)`,
+      VALUES (gen_random_uuid(),'CloudAccount',$1,'create','web','anonymous',1,ARRAY['name','owner_team_id','operator_team_id','external_bindings','billing_entity'],$2,$3)`,
       [
         account.id,
         JSON.stringify({ ...account, external_bindings: [binding] }),
@@ -92,6 +92,8 @@ test('catalog migrations are idempotent and preserve legacy objects', async () =
       await pool.query('SELECT * FROM cloud_accounts WHERE id=$1', [account.id])
     ).rows[0];
     expect(saved).not.toHaveProperty('operator_team_id');
+    expect(saved).not.toHaveProperty('billing_entity');
+    expect(saved.organization_id).toBeNull();
     expect(saved).toMatchObject({
       owner_team_id: owner,
       provider: 'Новая площадка',
@@ -103,6 +105,7 @@ test('catalog migrations are idempotent and preserve legacy objects', async () =
       ])
     ).rows[0];
     expect(event.after).not.toHaveProperty('operator_team_id');
+    expect(event.after).not.toHaveProperty('billing_entity');
     expect(event.after.owner_team_id).toBe(owner);
     expect(event.changed_fields).toEqual([
       'name',

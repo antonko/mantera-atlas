@@ -30,6 +30,7 @@ import { DomainError } from './errors';
 const tables = {
   CloudAccount: 'cloud_accounts',
   Team: 'teams',
+  Organization: 'organizations',
   Host: 'hosts',
   Repository: 'repositories',
   KubernetesCluster: 'kubernetes_clusters',
@@ -39,6 +40,7 @@ const tables = {
 const relationColumns = [
   ['cloud_account_id', 'cloud_accounts'],
   ['owner_team_id', 'teams'],
+  ['organization_id', 'organizations'],
   ['host_id', 'hosts'],
   ['kubernetes_cluster_id', 'kubernetes_clusters'],
 ] as const;
@@ -783,6 +785,7 @@ export async function getEntityRelationOptions(pool: Pool, type: ObjectType) {
   const fields = entityFieldsSchemas[type].shape;
   const targets: ObjectType[] = [];
   if ('owner_team_id' in fields) targets.push('Team');
+  if ('organization_id' in fields) targets.push('Organization');
   if ('cloud_account_id' in fields) targets.push('CloudAccount');
   if (type === 'DataResource') targets.push('Host', 'KubernetesCluster');
   return targets.length ? relationOptions(pool, targets) : [];
@@ -791,6 +794,11 @@ export async function getEntityRelationOptions(pool: Pool, type: ObjectType) {
 export type ListSummary = {
   relations: number;
   hosts: number;
+  organization: {
+    name: string;
+    slug: string;
+    archived_at: string | null;
+  } | null;
   responsibility: Relations['responsibility'];
 };
 
@@ -854,6 +862,19 @@ export async function getListSummaries(
         )
       ).rows
     : [];
+  const organizationIds = items.flatMap((item) =>
+    'organization_id' in item && item.organization_id
+      ? [item.organization_id]
+      : [],
+  );
+  const organizations = new Map(
+    organizationIds.length
+      ? (await relationOptions(pool, [], organizationIds)).map((row) => [
+          row.id,
+          row,
+        ])
+      : [],
+  );
   const describe = (id: string | null) => {
     const team = teams.find((team) => team.id === id);
     return team
@@ -878,6 +899,10 @@ export async function getListSummaries(
         {
           relations: count?.relations ?? 0,
           hosts: count?.hosts ?? 0,
+          organization:
+            'organization_id' in item && item.organization_id
+              ? (organizations.get(item.organization_id) ?? null)
+              : null,
           responsibility: {
             owner: describe(owner),
             inherited_from: inherited

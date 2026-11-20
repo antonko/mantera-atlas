@@ -1,6 +1,6 @@
 # Метамодель Atlas P0
 
-**Версия:** 0.31 · **Дата:** 18 ноября 2026 года · соответствует [ТЗ](Atlas_Development_DevOps_Spec_v02.md) v0.31
+**Версия:** 0.34 · **Дата:** 20 ноября 2026 года · соответствует [ТЗ](Atlas_Development_DevOps_Spec_v02.md) v0.34
 
 Проектная детализация полей, связей и хранения по ТЗ, разделы 3–6 и 9. Требования остаются
 в ТЗ; здесь — их раскладка в таблицы и ограничения.
@@ -23,7 +23,7 @@
 [006-add-repositories](../specs/006-add-repositories/spec.md) и
 [007-data-external-dependencies](../specs/007-data-external-dependencies/spec.md)
 реализуют CloudAccount, Team, Host, Repository, KubernetesCluster, DataResource
-и ExternalDependency. Срезы покрывают формы, MCP, внешние ключи, аудит и
+и ExternalDependency. [013-organizations](../specs/013-organizations/spec.md) добавляет Organization. Срезы покрывают формы, MCP, внешние ключи, аудит и
 SQL-представления. Размещение и ответственность читаются с обеих сторон связи.
 Унаследованная команда вычисляется при чтении.
 
@@ -32,7 +32,7 @@ SQL-представления. Размещение и ответственно
 | Что | Правило |
 |---|---|
 | Идентификатор | `id uuid`, генерируется при создании, неизменяем, сохраняется при переименовании, импорте и экспорте; уникален во всём каталоге, поэтому ссылку «на любой объект» задаёт пара `(object_type, object_id)` |
-| `object_type` | Перечисление из девяти типов: `Product`, `Service`, `Repository`, `Host`, `KubernetesCluster`, `DataResource`, `CloudAccount`, `Team`, `ExternalDependency` |
+| `object_type` | Перечисление из десяти типов: `Product`, `Service`, `Repository`, `Host`, `KubernetesCluster`, `DataResource`, `CloudAccount`, `Team`, `Organization`, `ExternalDependency` |
 | Slug | `^[a-z0-9]+(-[a-z0-9]+)*$`, до 100 символов; `UNIQUE` в таблице типа, включая архивные; без `/` — участвует в URL. Генерируется из `name` один раз при создании; при смене `name` не пересчитывается, меняется только явно; старый slug не сохраняется. Конфликт со slug архивного объекта сообщает, что объект в архиве |
 | Имена | Таблицы и колонки — `snake_case`, таблицы во множественном числе |
 | Время | `timestamptz`, UTC |
@@ -61,7 +61,7 @@ SQL-представления. Размещение и ответственно
 
 ## 3. Общие колонки таблиц объектов
 
-Есть в каждой из 9 таблиц. В Drizzle — один объект колонок, подставляемый в каждую таблицу; в БД общей таблицы нет.
+Есть в каждой из 10 таблиц. В Drizzle — один объект колонок, подставляемый в каждую таблицу; в БД общей таблицы нет.
 
 | Колонка | Тип | Обяз. | Правило |
 |---|---|---|---|
@@ -76,7 +76,7 @@ SQL-представления. Размещение и ответственно
 | `created_at`, `updated_at` | timestamptz | да | `updated_at` — для «давно не обновлявшихся» |
 | `archived_at` | timestamptz | нет | `null` — активен |
 
-Форма не показывает `lifecycle` и `criticality` у Team и `criticality` у Repository: колонки общие, но для этих типов смысла не имеют.
+Форма не показывает `lifecycle` и `criticality` у Team и Organization и `criticality` у Repository: колонки общие, но для этих типов смысла не имеют.
 
 ## 4. Таблицы объектов: собственные колонки
 
@@ -84,7 +84,7 @@ SQL-представления. Размещение и ответственно
 
 | Таблица (тип) | Колонка | Тип | Обяз. | Значения и правило |
 |---|---|---|---|---|
-| `products` (`Product`) | — | | | Только общие колонки и ссылки на команды |
+| `products` (`Product`) | — | | | Только общие колонки, ссылки на команды и будущая связь с заказчиком |
 | `services` (`Service`) | `kind` | enum | нет | `api`, `frontend`, `worker`, `job`, `other` |
 | | `stack` | jsonb | да | Стек production-версии сервиса: `node 22`, `next 15`; формат ниже |
 | `repositories` (`Repository`) | `url` | text | да | HTTP(S) URL без учётных данных, параметров и фрагмента; перед записью нормализуется: хост в нижнем регистре, без `.git` и завершающего `/`. `UNIQUE` — защита от дублей при повторном прогоне агента |
@@ -103,7 +103,7 @@ SQL-представления. Размещение и ответственно
 | | `cloud_scope` | text | нет | Как у `hosts` |
 | `cloud_accounts` (`CloudAccount`) | `provider` | text | да | Непустая строка до 200 символов, пробелы по краям удаляются; произвольная площадка |
 | | `account_identifier` | text | нет | ID облака / аккаунта или логин; до 500 символов, без уникальности и автоматического создания внешнего ключа |
-| | `billing_entity` | text | нет | Юрлицо-плательщик, свободный текст до 500 символов; отдельной сущности не создаёт |
+| `organizations` (`Organization`) | — | | | Только общие колонки и внешние ключи |
 | `teams` (`Team`) | `contact` | text | нет | Канал или адрес команды, до 500 символов; состав и роли не моделируются |
 | `external_dependencies` (`ExternalDependency`) | — | | | Только общие колонки и ссылки; внутреннее устройство не моделируется |
 
@@ -129,6 +129,9 @@ SQL-представления. Размещение и ответственно
 | `part_of` | Service → Product | `services.product_id` | 0..1 |
 | `hosted_in` | Host, KubernetesCluster, DataResource → CloudAccount | `cloud_account_id` в `hosts`, `kubernetes_clusters`, `data_resources` | 0..1 |
 | `owned_by` | Product, Service, Host, KubernetesCluster, DataResource, CloudAccount, ExternalDependency → Team | `owner_team_id` в таблицах этих типов | 0..1 |
+| `belongs_to_organization` | Team → Organization | `teams.organization_id` | 0..1 |
+| `legally_owned_by` | CloudAccount, ExternalDependency → Organization | `organization_id` в `cloud_accounts` и `external_dependencies` | 0..1 |
+| `commissioned_by` | Product → Organization | `products.customer_organization_id` (вместе с Product) | 0..1 |
 | `depends_on` | Service → Service | `service_dependencies` | 0..n |
 | `integrates_with` | Service → ExternalDependency | `service_integrations` | 0..n |
 | `source_in` | Service → Repository | `service_repositories` | 0..n |
@@ -140,7 +143,7 @@ SQL-представления. Размещение и ответственно
 
 `DataResource` имеет максимум одно место размещения из `cloud_account_id`, `host_id`
 и `kubernetes_cluster_id`. Ограничение проверяют доменный слой и PostgreSQL.
-Связи `ExternalDependency` ограничены командой-владельцем и входящими интеграциями Service.
+У `ExternalDependency` есть команда-владелец, организация-владелец и входящие интеграции Service. Связи с Organization не участвуют в impact.
 `runs_on` у Service — только production-площадки; один Service на нескольких Host или в нескольких кластерах — несколько строк, а не несколько объектов.
 
 Таблицы связей: составной PK исключает дубли, обе колонки — внешние ключи `ON DELETE RESTRICT` (раздел 1). Строки принадлежат агрегату источника: добавляются и удаляются только его записью; архивация цели строку не трогает (раздел 2).
@@ -193,7 +196,7 @@ SQL-представления. Размещение и ответственно
 
 Состав узлов не хранится — его вычисляет рецепт типа (ТЗ, раздел 6). Хранится только оформление. Таблицы называются `diagrams*`, чтобы не путать со SQL-представлениями.
 
-`diagrams` — не больше одной на объект, создаётся при первом сохранении; до этого — авторазмещение ELK. У Team и Repository схемы нет.
+`diagrams` — не больше одной на объект, создаётся при первом сохранении; до этого — авторазмещение ELK. У Team, Repository и Organization схемы нет.
 
 | Колонка | Тип | Обяз. | Правило |
 |---|---|---|---|
@@ -293,7 +296,7 @@ SQL-представления. Размещение и ответственно
 
 Правила обхода:
 
-- Участвуют только неархивные объекты. Product — итоговый узел, от него обход не продолжается; Team в обход не входит.
+- Участвуют только неархивные объекты. Product — итоговый узел, от него обход не продолжается; Team и Organization в обход не входят.
 - Каждый объект попадает в результат один раз, поэтому циклы `depends_on` и повторные пути не зацикливают обход. Для объекта сохраняется путь — цепочка связей от отказавшего объекта.
 - **Сила пути:** если на пути есть связь с `required = false` — «через optional»; иначе если есть `required IS NULL` — «неизвестно»; иначе — «обязательная». Связи без атрибута `required` (`hosted_in`, `runs_on`, `part_of`) путь не ослабляют. Объект, достижимый несколькими путями, показывается с самым сильным, при равной силе — с кратчайшим.
 - **Частичное размещение:** Service, затронутый по `runs_on`, у которого есть неархивные `runs_on` на площадки вне затронутых, получает пометку «есть площадки вне отказа» с числом затронутых и всех площадок. Это не меняет силу пути и не исключает объект из результата: Atlas показывает потенциальное влияние и не делает вывода о доступности.
@@ -301,7 +304,7 @@ SQL-представления. Размещение и ответственно
 
 Экспорт JSON: `{ format_version, exported_at, objects: { products, services, repositories, hosts, kubernetes_clusters, data_resources, cloud_accounts, teams, external_dependencies }, relations: { service_dependencies, service_integrations, service_repositories, service_hosts, service_clusters, service_data_resources }, external_keys, diagrams }`; ссылки с одной целью — колонками внутри объектов, атрибуты связей — полями строк `relations`, у `diagrams` вложены `nodes` и `edges`. Аудит не экспортируется.
 
-Импорт — только в пустой каталог, иначе ошибка без изменений. Он идёт через доменный сервис с `origin = import`, одной транзакцией, и сохраняет UUID; UUID проверяется на уникальность по всем типам. Ссылки-колонки между типами не образуют циклов, поэтому объекты вставляются сразу со ссылками в порядке Team → CloudAccount → Product, Repository → ExternalDependency, Host, KubernetesCluster, DataResource → Service, затем строки таблиц связей и binding, затем схемы. После вставки на каждый агрегат пишется одно событие `create` с полным снимком; `revision` начинается с 1.
+Импорт — только в пустой каталог, иначе ошибка без изменений. Он идёт через доменный сервис с `origin = import`, одной транзакцией, и сохраняет UUID; UUID проверяется на уникальность по всем типам. Ссылки-колонки между типами не образуют циклов, поэтому объекты вставляются сразу со ссылками в порядке Organization → Team → CloudAccount → Product, Repository → ExternalDependency, Host, KubernetesCluster, DataResource → Service, затем строки таблиц связей и binding, затем схемы. После вставки на каждый агрегат пишется одно событие `create` с полным снимком; `revision` начинается с 1.
 
 P1 добавит миграциями `sources`, `observations`, `discovery_runs`, `discovery_issues`; в P0 их и заготовок под них нет. Scope источника (кластеры, namespaces, аккаунты, метки) — конфигурация `sources`; объекты вне production-scope в каталог и наблюдения не попадают.
 

@@ -1,3 +1,4 @@
+import { BuildingsIcon } from '@phosphor-icons/react/dist/ssr/Buildings';
 import { ChartPieSliceIcon } from '@phosphor-icons/react/dist/ssr/ChartPieSlice';
 import { ClockCounterClockwiseIcon } from '@phosphor-icons/react/dist/ssr/ClockCounterClockwise';
 import { CloudIcon } from '@phosphor-icons/react/dist/ssr/Cloud';
@@ -77,6 +78,12 @@ export const navigation = [
     label: 'Команды',
     icon: UsersThreeIcon,
     description: 'Ответственные команды',
+  },
+  {
+    href: '/organizations',
+    label: 'Организации',
+    icon: BuildingsIcon,
+    description: 'Юридические лица и компании',
   },
   {
     href: '/architecture',

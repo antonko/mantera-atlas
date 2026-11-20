@@ -43,20 +43,36 @@ const objectColumns = () => ({
   updated_at: timestamp({ withTimezone: true }).notNull().defaultNow(),
   archived_at: timestamp({ withTimezone: true }),
 });
-export const teams = pgTable('teams', {
-  ...objectColumns(),
-  contact: text(),
-});
+export const organizations = pgTable('organizations', objectColumns());
+const organizationReference = () =>
+  uuid().references(() => organizations.id, {
+    onDelete: 'restrict',
+  });
+export const teams = pgTable(
+  'teams',
+  {
+    ...objectColumns(),
+    contact: text(),
+    organization_id: organizationReference(),
+  },
+  (table) => [index('teams_organization_idx').on(table.organization_id)],
+);
 const teamReferences = () => ({
   owner_team_id: uuid().references(() => teams.id, { onDelete: 'restrict' }),
 });
-export const cloudAccounts = pgTable('cloud_accounts', {
-  ...objectColumns(),
-  ...teamReferences(),
-  provider: text().notNull(),
-  account_identifier: text(),
-  billing_entity: text(),
-});
+export const cloudAccounts = pgTable(
+  'cloud_accounts',
+  {
+    ...objectColumns(),
+    ...teamReferences(),
+    provider: text().notNull(),
+    account_identifier: text(),
+    organization_id: organizationReference(),
+  },
+  (table) => [
+    index('cloud_accounts_organization_idx').on(table.organization_id),
+  ],
+);
 const inet = customType<{ data: string }>({ dataType: () => 'inet' });
 const accountReferences = () => ({
   cloud_account_id: uuid().references(() => cloudAccounts.id, {
@@ -110,10 +126,17 @@ export const dataResources = pgTable(
     index('data_resources_cluster_idx').on(table.kubernetes_cluster_id),
   ],
 );
-export const externalDependencies = pgTable('external_dependencies', {
-  ...objectColumns(),
-  ...teamReferences(),
-});
+export const externalDependencies = pgTable(
+  'external_dependencies',
+  {
+    ...objectColumns(),
+    ...teamReferences(),
+    organization_id: organizationReference(),
+  },
+  (table) => [
+    index('external_dependencies_organization_idx').on(table.organization_id),
+  ],
+);
 export const externalKeys = pgTable(
   'external_keys',
   {
@@ -174,13 +197,16 @@ function catalogRows(type: string, table: string, fields: string[] = []) {
   return `SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, '${type}'::text AS object_type, concat_ws(' ',${search.join(',')}) AS search_text FROM ${table} c`;
 }
 
+const organizationSearch =
+  '(SELECT name FROM organizations WHERE id=c.organization_id)';
 const catalogViewSql = [
   catalogRows('CloudAccount', 'cloud_accounts', [
     'c.provider',
     'c.account_identifier',
-    'c.billing_entity',
+    organizationSearch,
   ]),
-  catalogRows('Team', 'teams', ['c.contact']),
+  catalogRows('Team', 'teams', ['c.contact', organizationSearch]),
+  catalogRows('Organization', 'organizations'),
   catalogRows('Host', 'hosts', [
     'c.hostname',
     "array_to_string(c.ip_addresses,' ')",
@@ -197,7 +223,9 @@ const catalogViewSql = [
     stackSearch,
     'c.cloud_scope',
   ]),
-  catalogRows('ExternalDependency', 'external_dependencies'),
+  catalogRows('ExternalDependency', 'external_dependencies', [
+    organizationSearch,
+  ]),
 ].join(' UNION ALL ');
 
 function edgeRows(
@@ -217,6 +245,30 @@ const placedObjects = [
   ['DataResource', 'data_resources'],
 ] as const;
 const graphViewSql = [
+  edgeRows(
+    'belongs_to_organization',
+    'Team',
+    'Organization',
+    'teams',
+    'id',
+    'organization_id',
+  ),
+  edgeRows(
+    'legally_owned_by',
+    'CloudAccount',
+    'Organization',
+    'cloud_accounts',
+    'id',
+    'organization_id',
+  ),
+  edgeRows(
+    'legally_owned_by',
+    'ExternalDependency',
+    'Organization',
+    'external_dependencies',
+    'id',
+    'organization_id',
+  ),
   edgeRows(
     'owned_by',
     'CloudAccount',

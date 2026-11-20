@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, expect, test } from 'vitest';
 import { createPool } from '@/server/db/client';
 import { applyMigrations } from '@/server/db/migrate';
+import { createEntity } from '@/server/domain/catalog';
 import {
   createCloudAccount,
   getCloudAccount,
@@ -20,7 +21,7 @@ const editable = (account: Awaited<ReturnType<typeof createCloudAccount>>) => ({
   slug: account.slug,
   provider: account.provider,
   account_identifier: account.account_identifier,
-  billing_entity: account.billing_entity,
+  organization_id: account.organization_id,
   description: account.description,
   lifecycle: account.lifecycle,
   criticality: account.criticality,
@@ -31,7 +32,7 @@ const editable = (account: Awaited<ReturnType<typeof createCloudAccount>>) => ({
 beforeEach(async () => {
   await applyMigrations(pool);
   await pool.query(
-    'TRUNCATE data_resources, external_dependencies, kubernetes_clusters, repositories, hosts, cloud_accounts, teams, external_keys, audit_events RESTART IDENTITY',
+    'TRUNCATE data_resources, external_dependencies, kubernetes_clusters, repositories, hosts, cloud_accounts, teams, organizations, external_keys, audit_events RESTART IDENTITY',
   );
 });
 afterAll(async () => {
@@ -39,12 +40,24 @@ afterAll(async () => {
 });
 
 test('CRUD keeps UUID, slug, all fields, external keys and account isolation', async () => {
+  const owner = await createEntity(
+    pool,
+    'Organization',
+    { name: 'Mantera' },
+    context,
+  );
+  const newOwner = await createEntity(
+    pool,
+    'Organization',
+    { name: 'New owner' },
+    context,
+  );
   const first = await createCloudAccount(
     pool,
     {
       ...base,
       account_identifier: 'cloud-shop',
-      billing_entity: 'ООО «Мантера»',
+      organization_id: owner.id,
       links: [{ title: 'Консоль', url: 'https://console.yandex.cloud' }],
       external_keys: [{ key: 'yc-prod:cloud/cloud-one' }],
     },
@@ -64,17 +77,17 @@ test('CRUD keeps UUID, slug, all fields, external keys and account isolation', a
       description: 'Описание',
       criticality: 'high',
       account_identifier: 'shop@example.com',
-      billing_entity: 'ООО «Новый плательщик»',
+      organization_id: newOwner.id,
     },
     { origin: 'web' },
   );
   expect(await getCloudAccount(pool, first.id)).toMatchObject({
     account_identifier: 'shop@example.com',
-    billing_entity: 'ООО «Новый плательщик»',
+    organization_id: newOwner.id,
   });
   expect(second).toMatchObject({
     account_identifier: null,
-    billing_entity: null,
+    organization_id: null,
   });
   expect(changed.id).toBe(first.id);
   expect(changed.slug).toBe('yc-shop');
@@ -87,7 +100,9 @@ test('CRUD keeps UUID, slug, all fields, external keys and account isolation', a
     object_type: 'CloudAccount',
     search_text: expect.stringContaining('cloud-one'),
   });
-  expect((await pool.query('SELECT * FROM graph_edges')).rows).toEqual([]);
+  expect(
+    (await pool.query('SELECT source_id,target_id FROM graph_edges')).rows,
+  ).toEqual([{ source_id: first.id, target_id: newOwner.id }]);
   expect(await getCloudAccount(pool, second.id)).toEqual(second);
   const firstPage = await listCloudAccounts(pool, { page_size: 1 });
   const secondPage = await listCloudAccounts(pool, { page_size: 1, page: 2 });
@@ -105,7 +120,7 @@ test('CRUD keeps UUID, slug, all fields, external keys and account isolation', a
         'description',
         'criticality',
         'account_identifier',
-        'billing_entity',
+        'organization_id',
       ]),
     },
   );
@@ -115,7 +130,8 @@ test('strict validation rejects invalid provider, secrets in URLs, retired tags,
   for (const invalid of [
     { provider: '   ' },
     { account_identifier: 'x'.repeat(501) },
-    { billing_entity: 123 },
+    { billing_entity: 'Retired field' },
+    { organization_id: 123 },
     { external_keys: [{ key: '  ' }] },
     { external_keys: [{ key: 'vm\n84721' }] },
     { external_keys: [{ key: 'vm\0' }] },
@@ -402,9 +418,15 @@ test('account list rejects removed search and filter parameters', async () => {
 
 test('account details clear and revert to snapshots created before the new fields', async () => {
   const account = await createCloudAccount(pool, base, context);
+  const owner = await createEntity(
+    pool,
+    'Organization',
+    { name: 'Hotel' },
+    context,
+  );
   // Снимок прежнего формата: новые поля отсутствуют до миграции.
   await pool.query(
-    "UPDATE audit_events SET after = after - 'account_identifier' - 'billing_entity' WHERE object_id=$1",
+    "UPDATE audit_events SET after = after - 'account_identifier' - 'organization_id' WHERE object_id=$1",
     [account.id],
   );
   const changed = await updateCloudAccount(
@@ -413,23 +435,23 @@ test('account details clear and revert to snapshots created before the new field
     {
       ...editable(account),
       account_identifier: '  cloud-123  ',
-      billing_entity: '  ООО «Плательщик»  ',
+      organization_id: owner.id,
     },
     context,
   );
   expect(changed).toMatchObject({
     account_identifier: 'cloud-123',
-    billing_entity: 'ООО «Плательщик»',
+    organization_id: owner.id,
   });
   const cleared = await updateCloudAccount(
     pool,
     account.id,
-    { ...editable(changed), account_identifier: null, billing_entity: null },
+    { ...editable(changed), account_identifier: null, organization_id: null },
     context,
   );
   expect(cleared).toMatchObject({
     account_identifier: null,
-    billing_entity: null,
+    organization_id: null,
   });
   const restored = await operateCloudAccount(
     pool,
@@ -440,7 +462,7 @@ test('account details clear and revert to snapshots created before the new field
   );
   expect(restored).toMatchObject({
     account_identifier: changed.account_identifier,
-    billing_entity: changed.billing_entity,
+    organization_id: changed.organization_id,
   });
   const reverted = await operateCloudAccount(
     pool,
@@ -451,7 +473,7 @@ test('account details clear and revert to snapshots created before the new field
   );
   expect(reverted).toMatchObject({
     account_identifier: null,
-    billing_entity: null,
+    organization_id: null,
   });
   expect((await getCloudAccountHistory(pool, account.id)).items).toHaveLength(
     5,

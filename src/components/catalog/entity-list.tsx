@@ -33,9 +33,10 @@ import {
   type Entity,
   entityPaths,
   type ObjectType,
+  organizationLabels,
 } from '@/server/domain/catalog-schema';
 import styles from './catalog.module.css';
-import { ListRelations, ListStatus } from './list-context';
+import { ListRelations, ListStatus, OrganizationLink } from './list-context';
 import { ObjectIcon } from './object-icon';
 export function EntityList({
   type,
@@ -147,6 +148,7 @@ export function EntityList({
   );
   const mainFilter = {
     Team: null,
+    Organization: null,
     Host: null,
     ExternalDependency: null,
     Repository: {
@@ -198,7 +200,7 @@ export function EntityList({
           }}
         >
           <div
-            className={`${styles.primaryFilters} ${type === 'ExternalDependency' ? styles.searchOnly : ''}`}
+            className={`${styles.primaryFilters} ${type === 'ExternalDependency' || type === 'Organization' ? styles.searchOnly : ''}`}
           >
             <TextInput
               ref={searchRef}
@@ -210,6 +212,7 @@ export function EntityList({
                   DataResource: 'Название, движок, стек, внешний ключ',
                   KubernetesCluster: 'Название, стек, внешний ключ',
                   ExternalDependency: 'Название, описание или внешний ключ',
+                  Organization: 'Название, описание или внешний ключ',
                 }[type]
               }
               value={filters.q ?? ''}
@@ -304,7 +307,7 @@ export function EntityList({
                   onChange={(value) => change('kind', value)}
                 />
               )}
-              {type !== 'Repository' && (
+              {type !== 'Repository' && type !== 'Organization' && (
                 <>
                   <Select
                     label="Состояние"
@@ -359,6 +362,7 @@ export function EntityList({
             {
               Host: 'Таблица серверов',
               Team: 'Таблица команд',
+              Organization: 'Таблица организаций',
               Repository: 'Таблица репозиториев',
               DataResource: 'Таблица ресурсов данных',
               KubernetesCluster: 'Таблица Kubernetes-кластеров',
@@ -381,6 +385,8 @@ export function EntityList({
                     <Table.Th>Контакт</Table.Th>
                     <Table.Th>Связи</Table.Th>
                   </>
+                ) : type === 'Organization' ? (
+                  <Table.Th>Связи</Table.Th>
                 ) : type === 'Repository' ? (
                   <>
                     <Table.Th>Репозиторий</Table.Th>
@@ -411,7 +417,9 @@ export function EntityList({
                     <Text size="sm" c="dimmed">
                       {highlight(item.slug)}
                     </Text>
-                    {(type === 'Team' || type === 'ExternalDependency') &&
+                    {(type === 'Team' ||
+                      type === 'ExternalDependency' ||
+                      type === 'Organization') &&
                       item.description && (
                         <Text
                           size="sm"
@@ -423,13 +431,29 @@ export function EntityList({
                           {highlight(item.description)}
                         </Text>
                       )}
-                    {'contact' in item && item.archived_at && (
-                      <Badge color="gray" mt="xs">
-                        В архиве
-                      </Badge>
+                    {summaries[item.id].organization && (
+                      <Text size="sm" c="dimmed" mt={4}>
+                        {organizationLabels[type]}:{' '}
+                        <OrganizationLink
+                          organization={summaries[item.id].organization}
+                        />
+                      </Text>
                     )}
+                    {(type === 'Team' || type === 'Organization') &&
+                      item.archived_at && (
+                        <Badge color="gray" mt="xs">
+                          В архиве
+                        </Badge>
+                      )}
                   </Table.Td>
-                  {'contact' in item ? (
+                  {type === 'Organization' ? (
+                    <Table.Td>
+                      <ListRelations
+                        href={`${entityPaths.Organization}/${item.slug}`}
+                        count={summaries[item.id].relations}
+                      />
+                    </Table.Td>
+                  ) : 'contact' in item ? (
                     <>
                       <Table.Td>{item.contact || 'Не указан'}</Table.Td>
                       <Table.Td>
@@ -572,6 +596,7 @@ export function EntityList({
               ? 'Ничего не найдено'
               : {
                   Team: 'Команд пока нет',
+                  Organization: 'Организаций пока нет',
                   Host: 'Серверов пока нет',
                   Repository: 'Репозиториев пока нет',
                   DataResource: 'Ресурсов данных пока нет',

@@ -80,7 +80,7 @@ export async function CatalogPage({
     const data = await listEntities(pool, type, query);
     const [summaries, choices] = await Promise.all([
       getListSummaries(pool, type, data.items),
-      type === 'Team' || type === 'Repository'
+      type === 'Team' || type === 'Repository' || type === 'Organization'
         ? []
         : relationOptions(
             pool,
@@ -123,6 +123,7 @@ export async function CatalogPage({
         title={
           {
             Team: 'Команды',
+            Organization: 'Организации',
             Host: 'Серверы',
             Repository: 'Репозитории',
             KubernetesCluster: 'Kubernetes-кластеры',
@@ -135,6 +136,7 @@ export async function CatalogPage({
           {
             {
               Team: 'Создать команду',
+              Organization: 'Создать организацию',
               Host: 'Создать сервер',
               Repository: 'Создать репозиторий',
               KubernetesCluster: 'Создать Kubernetes-кластер',

@@ -25,6 +25,7 @@ import { type ReactNode, useRef, useState, useTransition } from 'react';
 import {
   ListResponsibility,
   ListStatus,
+  OrganizationLink,
 } from '@/components/catalog/list-context';
 import presentation from '@/components/catalog/object.module.css';
 import { ObjectIcon } from '@/components/catalog/object-icon';
@@ -35,6 +36,7 @@ import {
   entityLabels,
   entityPaths,
   type ObjectType,
+  organizationLabels,
 } from '@/server/domain/catalog-schema';
 import { PageHeader } from '../ui/page-header';
 import ui from '../ui/ui.module.css';
@@ -63,6 +65,7 @@ const date = (value: string) => dateFormatter.format(new Date(value));
 const editLabels = {
   CloudAccount: 'Редактировать облачный аккаунт',
   Team: 'Редактировать команду',
+  Organization: 'Редактировать организацию',
   Host: 'Редактировать сервер',
   Repository: 'Редактировать репозиторий',
   KubernetesCluster: 'Редактировать кластер',
@@ -83,6 +86,9 @@ export function AccountDetails({
   description: ReactNode;
   history: ReactNode;
 }) {
+  const organization = relations?.outgoing.find(
+    (row) => row.target_type === 'Organization',
+  );
   const placement = relations?.outgoing.find(
     (row) =>
       row.relation_type === 'hosted_in' || row.relation_type === 'runs_on',
@@ -156,7 +162,7 @@ export function AccountDetails({
   const relationCount =
     (relations?.incoming.length ?? 0) + (relations?.outgoing.length ?? 0);
   const status =
-    type !== 'Team' ? (
+    type !== 'Team' && type !== 'Organization' ? (
       <Stack gap={4}>
         <ListStatus
           lifecycle={account.lifecycle}
@@ -194,18 +200,30 @@ export function AccountDetails({
       {status && <div className={styles.detailStatus}>{status}</div>}
       <dl className={styles.details}>
         {'provider' in account && (
-          <>
-            <div>
-              <dt>ID облака / аккаунта или логин</dt>
-              <dd>
-                <code>{account.account_identifier || 'Не указан'}</code>
-              </dd>
-            </div>
-            <div>
-              <dt>Юрлицо-плательщик</dt>
-              <dd>{account.billing_entity || 'Не указано'}</dd>
-            </div>
-          </>
+          <div>
+            <dt>ID облака / аккаунта или логин</dt>
+            <dd>
+              <code>{account.account_identifier || 'Не указан'}</code>
+            </dd>
+          </div>
+        )}
+        {organizationLabels[type] && (
+          <div>
+            <dt>{organizationLabels[type]}</dt>
+            <dd>
+              <OrganizationLink
+                organization={
+                  organization
+                    ? {
+                        name: organization.target_name,
+                        slug: organization.target_slug,
+                        archived_at: organization.target_archived_at,
+                      }
+                    : null
+                }
+              />
+            </dd>
+          </div>
         )}
         {'url' in account && (
           <>
@@ -339,7 +357,9 @@ export function AccountDetails({
               <ArrowUpRightIcon size={16} aria-hidden="true" />
             </Anchor>
           </Group>
-          {type === 'Team' || type === 'Repository' ? (
+          {type === 'Team' ||
+          type === 'Organization' ||
+          type === 'Repository' ? (
             <Text size="sm" c="dimmed">
               Явные связи с объектами: {relationCount}.
             </Text>
@@ -575,10 +595,16 @@ export function AccountDetails({
             {relations && (
               <RelationsList
                 data={relations}
-                incomingOnly={type === 'Team'}
+                incomingOnly={type === 'Organization'}
                 grouped
+                responsibility={
+                  'owner_team_id' in account
+                    ? relations.responsibility
+                    : undefined
+                }
                 outgoingAction={
-                  'owner_team_id' in account && editButton('relations')
+                  ('owner_team_id' in account || organizationLabels[type]) &&
+                  editButton('relations')
                 }
               />
             )}

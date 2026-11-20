@@ -8,8 +8,10 @@ import {
   ListRelations,
   ListResponsibility,
   ListStatus,
+  OrganizationLink,
 } from '@/components/catalog/list-context';
 import type { ListSummary } from '@/server/domain/catalog';
+import { organizationLabels } from '@/server/domain/catalog-schema';
 import type { accountListSchema } from '@/server/domain/cloud-account-schema';
 import { ContentState } from '../ui/content-state';
 import styles from './accounts.module.css';
@@ -79,7 +81,10 @@ export function AccountList({
                 ID / логин: {account.account_identifier || 'Не указан'}
               </Text>
               <Text size="sm">
-                Юрлицо-плательщик: {account.billing_entity || 'Не указано'}
+                {organizationLabels.CloudAccount}:{' '}
+                <OrganizationLink
+                  organization={summaries[account.id].organization}
+                />
               </Text>
               <Text
                 size="sm"
