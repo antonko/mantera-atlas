@@ -16,7 +16,7 @@ import {
 } from '@/server/domain/catalog';
 import { entityPaths, type ObjectType } from '@/server/domain/catalog-schema';
 import { slugSchema } from '@/server/domain/cloud-account-schema';
-import { DomainError, publicError } from '@/server/domain/errors';
+import { DomainError, reportPublicError } from '@/server/domain/errors';
 import { CreateEntityButton } from './create-entity-button';
 import { EntityHistory } from './entity-history';
 import { EntityList } from './entity-list';
@@ -64,7 +64,13 @@ export async function EntityPage({
     );
   } catch (error) {
     if (error instanceof DomainError && error.status === 404) notFound();
-    return <LoadError message={publicError(error).error.message} />;
+    return (
+      <LoadError
+        message={
+          reportPublicError(error, 'PAGE_LOAD_FAILED', 'catalog').error.message
+        }
+      />
+    );
   }
 }
 export async function CatalogPage({
@@ -112,7 +118,7 @@ export async function CatalogPage({
       />
     );
   } catch (error) {
-    const failure = publicError(error);
+    const failure = reportPublicError(error, 'PAGE_LOAD_FAILED', 'catalog');
     content = (
       <Stack align="center" gap="sm">
         <LoadError message={failure.error.message} />

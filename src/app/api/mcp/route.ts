@@ -1,5 +1,6 @@
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { getDatabasePool } from '@/server/db/client';
+import { logError } from '@/server/log-error';
 import { createInfrastructureServer } from '@/server/mcp/infrastructure';
 
 const handler = createMcpHandler(
@@ -9,8 +10,8 @@ const handler = createMcpHandler(
       ctx.requestInfo?.headers.get('x-atlas-agent') ?? null,
     ),
   {
-    onerror() {
-      console.error('MCP_REQUEST_FAILED');
+    onerror(error) {
+      logError('MCP_REQUEST_FAILED', error);
     },
   },
 );

@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeEach, expect, test } from 'vitest';
+import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { z } from 'zod';
 import { createPool, getDatabasePool } from '@/server/db/client';
 import { applyMigrations } from '@/server/db/migrate';
@@ -68,6 +68,36 @@ const bySlug = async (table: string, slug: string) =>
 const changesCount = async () =>
   (await pool.query('SELECT count(*)::int AS count FROM audit_events')).rows[0]
     .count as number;
+
+test('plan_changes logs a missing PostgreSQL column while returning a public error', async () => {
+  await pool.query(
+    'ALTER TABLE services RENAME COLUMN web_exposure TO web_exposure_test',
+  );
+  const output = vi.spyOn(console, 'log');
+  try {
+    const result = await call('plan_changes', {
+      objects: [
+        { object_type: 'Service', slug: 'test', fields: { name: 'Test' } },
+      ],
+    });
+    expect(result.ok).toBe(false);
+    expect(result.data.error?.code).toBe('SERVICE_UNAVAILABLE');
+    expect(result.raw).not.toContain('web_exposure');
+    expect(output).toHaveBeenCalledWith(
+      expect.stringContaining(
+        '"event":"MCP_TOOL_FAILED","operation":"plan_changes"',
+      ),
+    );
+    expect(output.mock.calls.flat().join()).toContain(
+      '"code":"42703","missingColumn":"web_exposure"',
+    );
+  } finally {
+    output.mockRestore();
+    await pool.query(
+      'ALTER TABLE services RENAME COLUMN web_exposure_test TO web_exposure',
+    );
+  }
+});
 
 test('tool schemas publish uuid format without regex and describe the catalog', async () => {
   const { payload } = await mcpRequest('tools/list', {});

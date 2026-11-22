@@ -9,6 +9,7 @@ import {
   updateEntity,
 } from './catalog';
 import { accountSchema } from './cloud-account-schema';
+import { parseStored } from './errors';
 
 export { listChanges } from './catalog';
 
@@ -18,14 +19,18 @@ export const createCloudAccount = async (
   input: unknown,
   context: Context,
 ) =>
-  accountSchema.parse(await createEntity(pool, 'CloudAccount', input, context));
+  parseStored(
+    accountSchema,
+    await createEntity(pool, 'CloudAccount', input, context),
+  );
 export const updateCloudAccount = async (
   pool: Pool,
   id: unknown,
   input: unknown,
   context: Context,
 ) =>
-  accountSchema.parse(
+  parseStored(
+    accountSchema,
     await updateEntity(pool, 'CloudAccount', id, input, context),
   );
 export const operateCloudAccount = async (
@@ -35,18 +40,19 @@ export const operateCloudAccount = async (
   input: unknown,
   context: Context,
 ) =>
-  accountSchema.parse(
+  parseStored(
+    accountSchema,
     await operateEntity(pool, 'CloudAccount', id, action, input, context),
   );
 export const getCloudAccount = async (pool: Pool, id: unknown) =>
-  accountSchema.parse(await getEntity(pool, 'CloudAccount', id));
+  parseStored(accountSchema, await getEntity(pool, 'CloudAccount', id));
 export const getCloudAccountBySlug = async (pool: Pool, slug: unknown) =>
-  accountSchema.parse(await getEntityBySlug(pool, 'CloudAccount', slug));
+  parseStored(accountSchema, await getEntityBySlug(pool, 'CloudAccount', slug));
 export const listCloudAccounts = async (pool: Pool, input: unknown = {}) => {
   const result = await listEntities(pool, 'CloudAccount', input);
   return {
     ...result,
-    items: result.items.map((item) => accountSchema.parse(item)),
+    items: result.items.map((item) => parseStored(accountSchema, item)),
   };
 };
 export const getCloudAccountHistory = (

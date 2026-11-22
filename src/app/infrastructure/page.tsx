@@ -6,7 +6,7 @@ import { getDatabasePool } from '@/server/db/client';
 import { getListSummaries } from '@/server/domain/catalog';
 import { listQuerySchema } from '@/server/domain/cloud-account-schema';
 import { listCloudAccounts } from '@/server/domain/cloud-accounts';
-import { publicError } from '@/server/domain/errors';
+import { reportPublicError } from '@/server/domain/errors';
 export const dynamic = 'force-dynamic';
 export default async function Infrastructure({
   searchParams,
@@ -26,7 +26,14 @@ export default async function Infrastructure({
       />
     );
   } catch (error) {
-    content = <LoadError message={publicError(error).error.message} />;
+    content = (
+      <LoadError
+        message={
+          reportPublicError(error, 'PAGE_LOAD_FAILED', 'infrastructure').error
+            .message
+        }
+      />
+    );
   }
   return (
     <>

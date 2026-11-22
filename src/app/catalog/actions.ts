@@ -11,13 +11,16 @@ import {
   updateEntity,
 } from '@/server/domain/catalog';
 import { objectTypeSchema } from '@/server/domain/catalog-schema';
-import { publicError } from '@/server/domain/errors';
+import { reportPublicError } from '@/server/domain/errors';
 
-async function run<T>(operation: () => Promise<T>) {
+async function run<T>(name: string, operation: () => Promise<T>) {
   try {
     return { ok: true as const, value: await operation() };
   } catch (error) {
-    return { ok: false as const, ...publicError(error) };
+    return {
+      ok: false as const,
+      ...reportPublicError(error, 'SERVER_ACTION_FAILED', name),
+    };
   }
 }
 export async function saveEntity(
@@ -25,7 +28,7 @@ export async function saveEntity(
   id: string | null,
   input: unknown,
 ) {
-  return run(() => {
+  return run('saveEntity', () => {
     const type = objectTypeSchema.parse(rawType);
     return id
       ? updateEntity(getDatabasePool(), type, id, input, { origin: 'web' })
@@ -38,7 +41,7 @@ export async function entityOperation(
   rawAction: unknown,
   input: unknown,
 ) {
-  return run(() =>
+  return run('entityOperation', () =>
     operateEntity(
       getDatabasePool(),
       objectTypeSchema.parse(rawType),
@@ -54,7 +57,7 @@ export async function loadEntityHistory(
   id: string,
   input: unknown,
 ) {
-  return run(() =>
+  return run('loadEntityHistory', () =>
     getEntityHistory(
       getDatabasePool(),
       objectTypeSchema.parse(rawType),
@@ -65,13 +68,13 @@ export async function loadEntityHistory(
 }
 
 export async function loadEntityRelations(rawType: unknown, id: string) {
-  return run(() =>
+  return run('loadEntityRelations', () =>
     getRelations(getDatabasePool(), objectTypeSchema.parse(rawType), id),
   );
 }
 
 export async function loadEntityRelationOptions(rawType: unknown) {
-  return run(() =>
+  return run('loadEntityRelationOptions', () =>
     getEntityRelationOptions(
       getDatabasePool(),
       objectTypeSchema.parse(rawType),
@@ -80,5 +83,5 @@ export async function loadEntityRelationOptions(rawType: unknown) {
 }
 
 export async function loadChanges(input: unknown) {
-  return run(() => listChanges(getDatabasePool(), input));
+  return run('loadChanges', () => listChanges(getDatabasePool(), input));
 }

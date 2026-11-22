@@ -1,4 +1,5 @@
-import { ZodError } from 'zod';
+import { ZodError, type ZodType } from 'zod';
+import { logError } from '@/server/log-error';
 import type { DomainErrorBody } from './cloud-account-schema';
 
 export class DomainError extends Error {
@@ -41,4 +42,22 @@ export function publicError(error: unknown): {
       message: 'Не удалось выполнить запрос. Повторите попытку позже.',
     },
   };
+}
+
+export function reportPublicError(
+  error: unknown,
+  event: string,
+  operation: string,
+) {
+  const failure = publicError(error);
+  if (failure.status >= 500 || error instanceof SyntaxError)
+    logError(event, error, operation);
+  return failure;
+}
+
+export function parseStored<T>(schema: ZodType<T>, value: unknown): T {
+  const result = schema.safeParse(value);
+  if (!result.success)
+    throw new Error('STORED_DATA_INVALID', { cause: result.error });
+  return result.data;
 }

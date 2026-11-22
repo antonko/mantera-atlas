@@ -24,7 +24,6 @@ import {
   createAccountSchema,
   externalKeysQuerySchema,
   historyQuerySchema,
-  listQuerySchema,
   operationSchema,
   revertSchema,
   updateAccountSchema,
@@ -46,7 +45,7 @@ import {
   desiredStateSchema,
   planChanges,
 } from '@/server/domain/desired-state';
-import { DomainError, publicError } from '@/server/domain/errors';
+import { DomainError, reportPublicError } from '@/server/domain/errors';
 
 const idField = { id: uuidSchema };
 const agentNameLimit = 200;
@@ -63,7 +62,7 @@ function agentName(header: string | null) {
   return name;
 }
 
-async function run(operation: () => Promise<unknown>) {
+async function run(name: string, operation: () => Promise<unknown>) {
   try {
     return {
       content: [
@@ -71,7 +70,7 @@ async function run(operation: () => Promise<unknown>) {
       ],
     };
   } catch (error) {
-    const failure = publicError(error);
+    const failure = reportPublicError(error, 'MCP_TOOL_FAILED', name);
     return {
       isError: true as const,
       content: [
@@ -101,7 +100,8 @@ export function createInfrastructureServer(
         'Список облачных аккаунтов с поиском q (название, площадка, ID, домены ссылок, внешние ключи), фильтром archive и пагинацией.',
       inputSchema: entityQuerySchemas.CloudAccount,
     },
-    async (query) => run(() => listCloudAccounts(pool, query)),
+    async (query) =>
+      run('list_cloud_accounts', () => listCloudAccounts(pool, query)),
   );
   server.registerTool(
     'get_cloud_account',
@@ -109,7 +109,7 @@ export function createInfrastructureServer(
       description: 'Карточка облачного аккаунта по UUID.',
       inputSchema: z.strictObject(idField),
     },
-    async ({ id }) => run(() => getCloudAccount(pool, id)),
+    async ({ id }) => run('get_cloud_account', () => getCloudAccount(pool, id)),
   );
   server.registerTool(
     'create_cloud_account',
@@ -118,7 +118,10 @@ export function createInfrastructureServer(
         'Создать облачный аккаунт. Повтор занятого slug не создаёт второй объект.',
       inputSchema: createAccountSchema,
     },
-    async (input) => run(() => createCloudAccount(pool, input, writeContext())),
+    async (input) =>
+      run('create_cloud_account', () =>
+        createCloudAccount(pool, input, writeContext()),
+      ),
   );
   server.registerTool(
     'update_cloud_account',
@@ -128,7 +131,9 @@ export function createInfrastructureServer(
       inputSchema: updateAccountSchema.extend(idField),
     },
     async ({ id, ...input }) =>
-      run(() => updateCloudAccount(pool, id, input, writeContext())),
+      run('update_cloud_account', () =>
+        updateCloudAccount(pool, id, input, writeContext()),
+      ),
   );
   server.registerTool(
     'archive_cloud_account',
@@ -137,7 +142,7 @@ export function createInfrastructureServer(
       inputSchema: operationSchema.extend(idField),
     },
     async ({ id, ...input }) =>
-      run(() =>
+      run('archive_cloud_account', () =>
         operateCloudAccount(pool, id, 'archive', input, writeContext()),
       ),
   );
@@ -148,7 +153,7 @@ export function createInfrastructureServer(
       inputSchema: operationSchema.extend(idField),
     },
     async ({ id, ...input }) =>
-      run(() =>
+      run('restore_cloud_account', () =>
         operateCloudAccount(pool, id, 'restore', input, writeContext()),
       ),
   );
@@ -160,7 +165,9 @@ export function createInfrastructureServer(
       inputSchema: revertSchema.extend(idField),
     },
     async ({ id, ...input }) =>
-      run(() => operateCloudAccount(pool, id, 'revert', input, writeContext())),
+      run('revert_cloud_account', () =>
+        operateCloudAccount(pool, id, 'revert', input, writeContext()),
+      ),
   );
   server.registerTool(
     'list_cloud_account_history',
@@ -169,7 +176,9 @@ export function createInfrastructureServer(
       inputSchema: historyQuerySchema.extend(idField),
     },
     async ({ id, ...query }) =>
-      run(() => getCloudAccountHistory(pool, id, query)),
+      run('list_cloud_account_history', () =>
+        getCloudAccountHistory(pool, id, query),
+      ),
   );
   server.registerTool(
     'list_changes',
@@ -177,7 +186,7 @@ export function createInfrastructureServer(
       description: 'Общий журнал объектов каталога.',
       inputSchema: changesQuerySchema,
     },
-    async (query) => run(() => listChanges(pool, query)),
+    async (query) => run('list_changes', () => listChanges(pool, query)),
   );
   for (const [type, singular, plural] of [
     ['Team', 'team', 'teams'],
@@ -196,7 +205,8 @@ export function createInfrastructureServer(
         description: `Список ${plural} с серверными фильтрами и пагинацией.`,
         inputSchema: entityQuerySchemas[type],
       },
-      async (input: unknown) => run(() => listEntities(pool, type, input)),
+      async (input: unknown) =>
+        run(`list_${plural}`, () => listEntities(pool, type, input)),
     );
     server.registerTool(
       `get_${singular}`,
@@ -204,7 +214,7 @@ export function createInfrastructureServer(
         description: `Прочитать ${type} по UUID.`,
         inputSchema: z.strictObject(idField),
       },
-      async ({ id }) => run(() => getEntity(pool, type, id)),
+      async ({ id }) => run(`get_${singular}`, () => getEntity(pool, type, id)),
     );
     server.registerTool(
       `create_${singular}`,
@@ -213,7 +223,9 @@ export function createInfrastructureServer(
         inputSchema: createSchemas[type],
       },
       async (input: unknown) =>
-        run(() => createEntity(pool, type, input, writeContext())),
+        run(`create_${singular}`, () =>
+          createEntity(pool, type, input, writeContext()),
+        ),
     );
     server.registerTool(
       `update_${singular}`,
@@ -222,7 +234,9 @@ export function createInfrastructureServer(
         inputSchema: updateSchemas[type].safeExtend(idField),
       },
       async ({ id, ...input }: { id: string; expected_revision: number }) =>
-        run(() => updateEntity(pool, type, id, input, writeContext())),
+        run(`update_${singular}`, () =>
+          updateEntity(pool, type, id, input, writeContext()),
+        ),
     );
     for (const action of ['archive', 'restore', 'revert'] as const) {
       server.registerTool(
@@ -235,7 +249,7 @@ export function createInfrastructureServer(
           ).extend(idField),
         },
         async ({ id, ...input }) =>
-          run(() =>
+          run(`${action}_${singular}`, () =>
             operateEntity(pool, type, id, action, input, writeContext()),
           ),
       );
@@ -247,7 +261,9 @@ export function createInfrastructureServer(
         inputSchema: historyQuerySchema.extend(idField),
       },
       async ({ id, ...input }) =>
-        run(() => getEntityHistory(pool, type, id, input)),
+        run(`list_${singular}_history`, () =>
+          getEntityHistory(pool, type, id, input),
+        ),
     );
   }
   server.registerTool(
@@ -257,7 +273,10 @@ export function createInfrastructureServer(
         'Точное совпадение до 100 внешних ключей среди всех объектов, включая архивные. Для каждого ключа — ссылка на объект или null.',
       inputSchema: externalKeysQuerySchema,
     },
-    async (input) => run(() => findEntitiesByExternalKeys(pool, input)),
+    async (input) =>
+      run('find_objects_by_external_keys', () =>
+        findEntitiesByExternalKeys(pool, input),
+      ),
   );
   server.registerTool(
     'search_catalog',
@@ -266,7 +285,7 @@ export function createInfrastructureServer(
         'Поиск подстроки q сразу по всем типам: название, slug, описание, hostname, IP, URL и домены ссылок, внешние ключи. Возвращает ссылки на объекты; object_type и archive сужают выдачу.',
       inputSchema: catalogSearchSchema,
     },
-    async (input) => run(() => searchCatalog(pool, input)),
+    async (input) => run('search_catalog', () => searchCatalog(pool, input)),
   );
   server.registerTool(
     'describe_catalog',
@@ -275,7 +294,7 @@ export function createInfrastructureServer(
         'Типы каталога: поля, enum, связи, порядок создания и правила желаемого состояния для plan_changes.',
       inputSchema: z.strictObject({}),
     },
-    async () => run(async () => describeCatalog()),
+    async () => run('describe_catalog', async () => describeCatalog()),
   );
   server.registerTool(
     'plan_changes',
@@ -284,7 +303,8 @@ export function createInfrastructureServer(
         'План по желаемому состоянию: objects [{ object_type, slug?, fields }], связи по slug. Возвращает diff по полям, ошибки и plan_id; ничего не записывает. Поля типов — describe_catalog.',
       inputSchema: desiredStateSchema,
     },
-    async (input) => run(() => planChanges(pool, input, writeContext())),
+    async (input) =>
+      run('plan_changes', () => planChanges(pool, input, writeContext())),
   );
   server.registerTool(
     'apply_changes',
@@ -293,7 +313,8 @@ export function createInfrastructureServer(
         'Применить подтверждённый план: тот же запрос, что в plan_changes, и его plan_id. Всё одной транзакцией или ничего; при изменении каталога — PLAN_CHANGED с новым планом.',
       inputSchema: applyChangesSchema,
     },
-    async (input) => run(() => applyChanges(pool, input, writeContext())),
+    async (input) =>
+      run('apply_changes', () => applyChanges(pool, input, writeContext())),
   );
   server.registerTool(
     'get_object_relations',
@@ -306,7 +327,7 @@ export function createInfrastructureServer(
       }),
     },
     async ({ object_type, id }) =>
-      run(() => getRelations(pool, object_type, id)),
+      run('get_object_relations', () => getRelations(pool, object_type, id)),
   );
   return server;
 }

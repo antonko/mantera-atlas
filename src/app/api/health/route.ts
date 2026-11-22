@@ -1,5 +1,6 @@
 import { Client } from 'pg';
 import { databaseConfig } from '@/server/env';
+import { logError } from '@/server/log-error';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -14,13 +15,15 @@ export async function GET() {
       { status: 'ok', database: 'up' },
       { headers: { 'Cache-Control': 'no-store' } },
     );
-  } catch {
-    console.error('DB_UNAVAILABLE');
+  } catch (error) {
+    logError('DB_UNAVAILABLE', error, 'health');
     return Response.json(
       { status: 'unavailable', database: 'down' },
       { status: 503, headers: { 'Cache-Control': 'no-store' } },
     );
   } finally {
-    await client?.end().catch(() => console.error('DB_CLOSE_FAILED'));
+    await client
+      ?.end()
+      .catch((error) => logError('DB_CLOSE_FAILED', error, 'health'));
   }
 }

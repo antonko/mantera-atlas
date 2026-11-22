@@ -26,7 +26,7 @@ import {
   slugSchema,
   uuidSchema,
 } from './cloud-account-schema';
-import { DomainError } from './errors';
+import { DomainError, parseStored } from './errors';
 
 export const tables = {
   CloudAccount: 'cloud_accounts',
@@ -165,7 +165,7 @@ export function generatedSlug(name: string) {
 }
 
 function parseEntityRow(type: ObjectType, row: EntityRow): Entity {
-  return entitySchemas[type].parse({
+  return parseStored<Entity>(entitySchemas[type], {
     ...row,
     created_at: row.created_at.toISOString(),
     updated_at: row.updated_at.toISOString(),
@@ -598,7 +598,10 @@ export async function writeObject(
           [type, id, targetRevision],
         );
         if (!past.rows[0]) throw missing();
-        const snapshot = entitySchemas[type].parse(past.rows[0].after);
+        const snapshot = parseStored<Entity>(
+          entitySchemas[type],
+          past.rows[0].after,
+        );
         const {
           id: _pastId,
           revision: _pastRevision,
@@ -803,7 +806,7 @@ export async function listChanges(pool: Pool, input: unknown = {}) {
     values,
   );
   const items = result.rows.slice(0, query.limit).map((row) =>
-    catalogEventSchema.parse({
+    parseStored(catalogEventSchema, {
       ...row,
       seq: String(row.seq),
       occurred_at: row.occurred_at.toISOString(),

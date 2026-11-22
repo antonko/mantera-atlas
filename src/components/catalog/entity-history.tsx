@@ -3,7 +3,7 @@ import { LoadError } from '@/components/cloud-accounts/load-error';
 import { getDatabasePool } from '@/server/db/client';
 import { listChanges } from '@/server/domain/catalog';
 import type { Entity, ObjectType } from '@/server/domain/catalog-schema';
-import { publicError } from '@/server/domain/errors';
+import { reportPublicError } from '@/server/domain/errors';
 
 export async function EntityHistory({
   object,
@@ -26,6 +26,13 @@ export async function EntityHistory({
       />
     );
   } catch (error) {
-    return <LoadError message={publicError(error).error.message} />;
+    return (
+      <LoadError
+        message={
+          reportPublicError(error, 'PAGE_LOAD_FAILED', 'entity_history').error
+            .message
+        }
+      />
+    );
   }
 }
