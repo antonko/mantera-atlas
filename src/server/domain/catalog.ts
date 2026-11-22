@@ -555,6 +555,9 @@ export async function writeObject(
           'product_id' in before && {
             web_exposure: before.web_exposure,
             monitoring_url: before.monitoring_url,
+            metrics_url: before.metrics_url,
+            logs_url: before.logs_url,
+            error_tracking_url: before.error_tracking_url,
             ...Object.fromEntries(
               serviceRelationFields.map((field) => [field, before[field]]),
             ),

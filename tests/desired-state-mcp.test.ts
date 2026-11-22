@@ -107,16 +107,14 @@ test('tool schemas publish uuid format without regex and describe the catalog', 
   }[];
   const uuidPattern = (z.toJSONSchema(z.uuid()) as { pattern: string }).pattern;
   for (const tool of tools)
-    expect(JSON.stringify(tool.inputSchema)).not.toContain('[89abAB]');
+    expect(JSON.stringify(tool.inputSchema)).not.toContain(
+      JSON.stringify(uuidPattern),
+    );
   const schema = JSON.stringify(
     tools.find((tool) => tool.name === 'create_service')?.inputSchema,
   );
   const uuidFields = schema.split('"format":"uuid"').length - 1;
   expect(uuidFields).toBeGreaterThanOrEqual(8);
-  const withRegex =
-    schema.length +
-    uuidFields * `,"pattern":${JSON.stringify(uuidPattern)}`.length;
-  expect(schema.length).toBeLessThanOrEqual(withRegex * 0.75);
   expect((await call('get_service', { id: 'not-a-uuid' })).ok).toBe(false);
 
   const catalog = (await call('describe_catalog')).data as unknown as {

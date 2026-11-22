@@ -1009,16 +1009,25 @@ test('MCP repeats SHOP → shop-api with two placements and two data resources w
   ).toMatchObject([{ source_id: service, runtime: 'docker' }]);
 });
 
-test('MCP stores, preserves and clears Service web access and monitoring', async () => {
+test('MCP stores, preserves and clears Service web access and observability links', async () => {
   const fields = {
     web_exposure: 'no_http',
     monitoring_url: 'https://monitoring.example.com/status/worker',
+    metrics_url: 'https://metrics.example.com/d/worker',
+    logs_url: 'https://logs.example.com/explore?service=worker',
+    error_tracking_url: 'https://errors.example.com/issues/?project=worker',
   };
   const { data: created } = await call('create_service', {
     name: 'Worker',
     ...fields,
   });
   expect(created).toMatchObject({ ...fields, revision: 1 });
+  const { data: empty } = await call('create_service', { name: 'Empty' });
+  expect(empty).toMatchObject({
+    metrics_url: null,
+    logs_url: null,
+    error_tracking_url: null,
+  });
   const identity = { id: created.id, name: 'Worker' };
   expect((await call('get_service', { id: created.id })).data).toMatchObject(
     fields,
@@ -1032,12 +1041,18 @@ test('MCP stores, preserves and clears Service web access and monitoring', async
       await call('update_service', {
         ...identity,
         expected_revision: 2,
-        monitoring_url: 'https://user:password@monitoring.example.com',
+        error_tracking_url: 'https://user:password@monitoring.example.com',
       })
     ).ok,
   ).toBe(false);
 
-  const cleared = { web_exposure: null, monitoring_url: null };
+  const cleared = {
+    web_exposure: null,
+    monitoring_url: null,
+    metrics_url: null,
+    logs_url: null,
+    error_tracking_url: null,
+  };
   expect(
     (
       await call('update_service', {

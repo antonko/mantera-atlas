@@ -149,6 +149,9 @@ export const serviceFieldsSchema = ownedFields.extend({
   kind: z.enum(serviceKinds).nullable().default(null),
   web_exposure: z.enum(serviceWebExposures).nullable().default(null),
   monitoring_url: safeUrlSchema.nullable().default(null),
+  metrics_url: safeUrlSchema.nullable().default(null),
+  logs_url: safeUrlSchema.nullable().default(null),
+  error_tracking_url: safeUrlSchema.nullable().default(null),
   stack: stackSchema.default([]),
   repositories: z.strictObject({ repository_id: targetId }).array().default([]),
   hosts: z
@@ -449,6 +452,13 @@ export const updateSchemas = {
       .removeDefault()
       .optional(),
     monitoring_url: serviceFieldsSchema.shape.monitoring_url
+      .removeDefault()
+      .optional(),
+    metrics_url: serviceFieldsSchema.shape.metrics_url
+      .removeDefault()
+      .optional(),
+    logs_url: serviceFieldsSchema.shape.logs_url.removeDefault().optional(),
+    error_tracking_url: serviceFieldsSchema.shape.error_tracking_url
       .removeDefault()
       .optional(),
     repositories: serviceFieldsSchema.shape.repositories

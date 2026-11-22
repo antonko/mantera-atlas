@@ -46,6 +46,7 @@ import {
   repositoryKindLabels,
   runtimeLabels,
   serviceKindLabels,
+  serviceLinkFields,
   serviceWebExposureLabels,
 } from './labels';
 
@@ -279,19 +280,19 @@ export function EntityDetailsFields({
               clearButtonProps={{ 'aria-label': 'Очистить веб-доступ' }}
               {...form.getInputProps('web_exposure')}
             />
-            <TextInput
-              label="Ссылка на мониторинг"
-              inputMode="url"
-              maxLength={2000}
-              {...form.getInputProps('monitoring_url')}
-              value={form.values.monitoring_url ?? ''}
-              onChange={(event) =>
-                form.setFieldValue(
-                  'monitoring_url',
-                  event.currentTarget.value || null,
-                )
-              }
-            />
+            {serviceLinkFields.map(([field, label]) => (
+              <TextInput
+                key={field}
+                label={label}
+                inputMode="url"
+                maxLength={2000}
+                {...form.getInputProps(field)}
+                value={form.values[field] ?? ''}
+                onChange={(event) =>
+                  form.setFieldValue(field, event.currentTarget.value || null)
+                }
+              />
+            ))}
           </>
         )}
         {type === 'KubernetesCluster' && (

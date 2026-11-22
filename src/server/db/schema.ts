@@ -164,6 +164,9 @@ export const services = pgTable(
     kind: text({ enum: serviceKinds }),
     web_exposure: text({ enum: serviceWebExposures }),
     monitoring_url: text(),
+    metrics_url: text(),
+    logs_url: text(),
+    error_tracking_url: text(),
     stack: jsonb().$type<Host['stack']>().notNull().default([]),
   },
   (table) => [

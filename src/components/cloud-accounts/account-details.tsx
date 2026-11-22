@@ -46,6 +46,7 @@ import {
   dataResourceKindLabels,
   repositoryKindLabels,
   serviceKindLabels,
+  serviceLinkFields,
   serviceWebExposureLabels,
 } from './labels';
 
@@ -338,20 +339,25 @@ export function AccountDetails({
                   : 'Не указан'}
               </dd>
             </div>
-            {account.monitoring_url && (
-              <div>
-                <dt>Мониторинг</dt>
-                <dd>
-                  <Anchor
-                    href={account.monitoring_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Открыть мониторинг
-                  </Anchor>
-                </dd>
-              </div>
-            )}
+            {serviceLinkFields.map(([field, label, action]) => {
+              const url = account[field];
+              return (
+                url && (
+                  <div key={field}>
+                    <dt>{label}</dt>
+                    <dd>
+                      <Anchor
+                        href={url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        {action}
+                      </Anchor>
+                    </dd>
+                  </div>
+                )
+              );
+            })}
           </>
         )}
         {'stack' in account && (
