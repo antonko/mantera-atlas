@@ -17,7 +17,7 @@ import {
 } from './catalog-schema';
 import {
   changesQuerySchema,
-  externalKeySchema,
+  externalKeysQuerySchema,
   historyQuerySchema,
   operationSchema,
   origins,
@@ -27,7 +27,7 @@ import {
 } from './cloud-account-schema';
 import { DomainError } from './errors';
 
-const tables = {
+export const tables = {
   CloudAccount: 'cloud_accounts',
   Team: 'teams',
   Organization: 'organizations',
@@ -39,15 +39,15 @@ const tables = {
   DataResource: 'data_resources',
   ExternalDependency: 'external_dependencies',
 } as const;
-const relationColumns = [
-  ['cloud_account_id', 'cloud_accounts'],
-  ['owner_team_id', 'teams'],
-  ['organization_id', 'organizations'],
-  ['customer_organization_id', 'organizations'],
-  ['product_id', 'products'],
-  ['host_id', 'hosts'],
-  ['kubernetes_cluster_id', 'kubernetes_clusters'],
-] as const;
+export const referenceTargets = {
+  cloud_account_id: 'CloudAccount',
+  owner_team_id: 'Team',
+  organization_id: 'Organization',
+  customer_organization_id: 'Organization',
+  product_id: 'Product',
+  host_id: 'Host',
+  kubernetes_cluster_id: 'KubernetesCluster',
+} as const satisfies Record<string, ObjectType>;
 
 function inheritsAccountOwner(type: ObjectType) {
   return (
@@ -101,13 +101,13 @@ const contextSchema = z.strictObject({
   origin: z.enum(origins),
   actor_label: z.string().trim().max(200).nullable().optional(),
 });
-type WriteContext = z.input<typeof contextSchema>;
+export type WriteContext = z.input<typeof contextSchema>;
 const missing = () =>
   new DomainError(404, {
     code: 'NOT_FOUND',
     message: 'Объект или версия не найдены',
   });
-function generatedSlug(name: string) {
+export function generatedSlug(name: string) {
   const letters: Record<string, string> = {
     а: 'a',
     б: 'b',
@@ -172,7 +172,7 @@ function parseEntityRow(type: ObjectType, row: EntityRow): Entity {
   });
 }
 
-async function readEntity(
+export async function readEntity(
   connection: Connection,
   type: ObjectType,
   value: string,
@@ -208,8 +208,27 @@ async function externalKeyOwner(connection: Connection, key: string) {
     : null;
 }
 
-export function findEntityByExternalKey(pool: Pool, key: unknown) {
-  return externalKeyOwner(pool, externalKeySchema.parse(key));
+export async function findEntitiesByExternalKeys(pool: Pool, input: unknown) {
+  const { keys } = externalKeysQuerySchema.parse(input);
+  const { rows } = await pool.query<{
+    key: string;
+    id: string;
+    object_type: ObjectType;
+    slug: string;
+    archived_at: Date | null;
+  }>(
+    'SELECT k.key, c.id, c.object_type, c.slug, c.archived_at FROM external_keys k JOIN catalog_objects c ON c.object_type=k.object_type AND c.id=k.object_id WHERE k.key=ANY($1::text[])',
+    [keys],
+  );
+  const owners = new Map(
+    rows.map(({ key, archived_at, ...owner }) => [
+      key,
+      { ...owner, archived_at: archived_at?.toISOString() ?? null },
+    ]),
+  );
+  return {
+    items: keys.map((key) => ({ key, object: owners.get(key) ?? null })),
+  };
 }
 
 export async function getEntityBySlug(
@@ -424,16 +443,48 @@ export async function operateEntity(
   return writeAccount(pool, type, uuidSchema.parse(id), action, input, context);
 }
 
+type WriteAction = 'create' | 'update' | 'archive' | 'restore' | 'revert';
+
 async function writeAccount(
   pool: Pool,
   type: ObjectType,
   id: string | null,
-  action: 'create' | 'update' | 'archive' | 'restore' | 'revert',
+  action: WriteAction,
   input: unknown,
-  rawContext: WriteContext,
+  context: WriteContext,
+) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { after } = await writeObject(client, type, id, action, input, {
+      ...context,
+      transaction_id: randomUUID(),
+    });
+    await client.query('COMMIT');
+    return after;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+// Пишет объект и событие внутри уже открытой транзакции. При ошибке откатывается
+// только к своему savepoint, поэтому вызывающий может продолжить транзакцию.
+export async function writeObject(
+  client: PoolClient,
+  type: ObjectType,
+  id: string | null,
+  action: WriteAction,
+  input: unknown,
+  rawContext: WriteContext & { transaction_id: string },
 ) {
   objectTypeSchema.parse(type);
-  const context = contextSchema.parse(rawContext);
+  const context = contextSchema.parse({
+    origin: rawContext.origin,
+    actor_label: rawContext.actor_label,
+  });
   const parsed =
     action === 'create'
       ? createSchemas[type].parse(input)
@@ -442,10 +493,9 @@ async function writeAccount(
         : action === 'revert'
           ? revertSchema.parse(input)
           : operationSchema.parse(input);
-  const client = await pool.connect();
   let fields: Record<string, unknown> | undefined;
+  await client.query('SAVEPOINT write_object');
   try {
-    await client.query('BEGIN');
     let before: Entity | null = null;
     if (id) {
       // Читаем внешние ключи после блокировки, чтобы увидеть предыдущую завершённую запись.
@@ -541,13 +591,13 @@ async function writeAccount(
       });
     const objectId = id ?? randomUUID();
     const references: string[] = [];
-    for (const [column, targetTable] of relationColumns) {
+    for (const [column, targetType] of Object.entries(referenceTargets)) {
       const target = fields[column];
       const previous =
         before && column in before ? before[column as keyof Entity] : null;
       if (target) {
         const found = await client.query(
-          `SELECT archived_at FROM ${targetTable} WHERE id=$1 FOR SHARE`,
+          `SELECT archived_at FROM ${tables[targetType]} WHERE id=$1 FOR SHARE`,
           [target],
         );
         if (
@@ -616,7 +666,7 @@ async function writeAccount(
     await client.query(
       `INSERT INTO audit_events (transaction_id,object_type,object_id,action,origin,actor_kind,actor_label,comment,revision,reverted_to_revision,changed_fields,before,after,related_object_ids) VALUES ($1,$13,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$14)`,
       [
-        randomUUID(),
+        rawContext.transaction_id,
         objectId,
         action,
         context.origin,
@@ -636,10 +686,10 @@ async function writeAccount(
         [...new Set(references)],
       ],
     );
-    await client.query('COMMIT');
-    return after;
+    await client.query('RELEASE SAVEPOINT write_object');
+    return { before, after, changed };
   } catch (error) {
-    await client.query('ROLLBACK');
+    await client.query('ROLLBACK TO SAVEPOINT write_object');
     if (
       error &&
       typeof error === 'object' &&
@@ -679,8 +729,6 @@ async function writeAccount(
       if (conflict) throw conflict;
     }
     throw error;
-  } finally {
-    client.release();
   }
 }
 

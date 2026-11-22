@@ -35,7 +35,8 @@ export const slugSchema = z
     /^[a-z0-9]+(-[a-z0-9]+)*$/,
     'Используйте строчные латинские буквы, цифры и дефис',
   );
-export const uuidSchema = z.uuid();
+// format: uuid достаточно клиентам MCP; regex Zod повторялся бы в каждом поле схемы.
+export const uuidSchema = z.uuid().meta({ pattern: undefined });
 export const safeUrlSchema = z
   .url({ protocol: /^https?$/ })
   .max(2000)
@@ -65,6 +66,16 @@ export const externalKeySchema = z
     (value) => new TextEncoder().encode(value).length <= 2400,
     'Внешний ключ не должен превышать 2400 байт',
   );
+export const externalKeysQuerySchema = z.strictObject({
+  keys: z
+    .array(externalKeySchema)
+    .min(1)
+    .max(100)
+    .refine(
+      (keys) => new Set(keys).size === keys.length,
+      'Ключи не должны повторяться',
+    ),
+});
 const externalKeyEntrySchema = z.strictObject({
   key: externalKeySchema,
   url: safeUrlSchema.nullable().default(null),
@@ -201,4 +212,4 @@ export type AuditEvent = z.infer<typeof eventSchema>;
 export type DomainErrorBody = Omit<
   z.infer<typeof errorSchema>['error'],
   'current'
-> & { current?: Entity };
+> & { current?: Entity; plan?: Record<string, unknown> };

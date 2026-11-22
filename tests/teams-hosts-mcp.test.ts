@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeEach, expect, test } from 'vitest';
-import { POST } from '@/app/api/mcp/route';
 import {
   entityOperation,
   loadEntityHistory,
@@ -10,7 +9,7 @@ import {
 import { createPool, getDatabasePool } from '@/server/db/client';
 import { applyMigrations } from '@/server/db/migrate';
 import { getEntity, getEntityHistory } from '@/server/domain/catalog';
-import { clearCatalog } from './catalog-fixtures';
+import { callTool, clearCatalog, mcpRequest } from './catalog-fixtures';
 
 const original = process.env.DATABASE_URL;
 afterEach(() => {
@@ -52,53 +51,14 @@ type ToolData = {
   slug?: string;
 };
 
-const call = async (
-  name: string,
-  args: unknown = {},
-  agent?: string,
-): Promise<{ ok: boolean; data: ToolData; raw: string }> => {
-  const headers: Record<string, string> = {
-    'content-type': 'application/json',
-    accept: 'application/json, text/event-stream',
+const call = (name: string, args: unknown = {}, agent?: string) =>
+  callTool<ToolData>(name, args, agent);
+const findKey = async ({ key }: { key: string }) => {
+  const result = await call('find_objects_by_external_keys', { keys: [key] });
+  const { items } = result.data as unknown as {
+    items: { object: ToolData | null }[];
   };
-  if (agent !== undefined) headers['x-atlas-agent'] = agent;
-  const response = await POST(
-    new Request('http://atlas/api/mcp', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'tools/call',
-        params: { name, arguments: args },
-      }),
-    }),
-  );
-  const body = await response.text();
-  const payload = body.includes('data:')
-    ? JSON.parse(
-        body
-          .split('\n')
-          .find((line) => line.startsWith('data: '))
-          ?.slice(6) ?? '{}',
-      )
-    : JSON.parse(body);
-  if (payload.error)
-    return {
-      ok: false as const,
-      data: { error: payload.error } as ToolData,
-      raw: body,
-    };
-  const result = payload.result;
-  const text = result.content[0].text as string;
-  const data = (() => {
-    try {
-      return JSON.parse(text) as ToolData;
-    } catch {
-      return { error: { code: 'VALIDATION_ERROR' } } as ToolData;
-    }
-  })();
-  return { ok: result.isError !== true, data, raw: body };
+  return { ...result, data: items[0].object as ToolData };
 };
 
 test('MCP exposes Team and Host lifecycle, filters, relations and shared history', async () => {
@@ -281,30 +241,7 @@ test('web actions use the same validation, revisions, relations and audit as MCP
 });
 
 test('MCP tool discovery publishes usable schemas for both models and relations', async () => {
-  const response = await POST(
-    new Request('http://atlas/api/mcp', {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        accept: 'application/json, text/event-stream',
-      },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 2,
-        method: 'tools/list',
-        params: {},
-      }),
-    }),
-  );
-  const body = await response.text();
-  const payload = JSON.parse(
-    body.includes('data:')
-      ? (body
-          .split('\n')
-          .find((line) => line.startsWith('data: '))
-          ?.slice(6) ?? '{}')
-      : body,
-  );
+  const { payload } = await mcpRequest('tools/list', {});
   expect(payload.error).toBeUndefined();
   const tools = payload.result.tools as {
     name: string;
@@ -321,7 +258,10 @@ test('MCP tool discovery publishes usable schemas for both models and relations'
       'list_external_dependencies',
       'create_kubernetes_cluster',
       'get_object_relations',
-      'find_object_by_external_key',
+      'find_objects_by_external_keys',
+      'describe_catalog',
+      'plan_changes',
+      'apply_changes',
     ]),
   );
   expect(
@@ -380,21 +320,24 @@ test('MCP finds exact keys across catalog types and preserves omitted keys', asy
     object_type: 'Team',
     archived_at: null,
   };
-  await expect(
-    call('find_object_by_external_key', { key }),
-  ).resolves.toMatchObject({ ok: true, data: lookup });
-  await expect(
-    call('find_object_by_external_key', { key: namespacedKey }),
-  ).resolves.toMatchObject({ ok: true, data: lookup });
+  await expect(findKey({ key })).resolves.toMatchObject({
+    ok: true,
+    data: lookup,
+  });
+  await expect(findKey({ key: namespacedKey })).resolves.toMatchObject({
+    ok: true,
+    data: lookup,
+  });
   for (const missing of [
     '8472',
     'new-cloud:group/Dev',
     'new-cloud:group/devops',
     'another-cloud:group/DevOps',
   ])
-    await expect(
-      call('find_object_by_external_key', { key: missing }),
-    ).resolves.toMatchObject({ ok: true, data: null });
+    await expect(findKey({ key: missing })).resolves.toMatchObject({
+      ok: true,
+      data: null,
+    });
   await expect(
     call('create_host', {
       name: 'Duplicate',
@@ -411,18 +354,17 @@ test('MCP finds exact keys across catalog types and preserves omitted keys', asy
       name: 'Renamed',
     }),
   ).resolves.toMatchObject({ ok: true });
-  await expect(
-    call('find_object_by_external_key', { key }),
-  ).resolves.toMatchObject({ ok: true, data: lookup });
+  await expect(findKey({ key })).resolves.toMatchObject({
+    ok: true,
+    data: lookup,
+  });
   await expect(
     call('archive_team', {
       id: team.id,
       expected_revision: 2,
     }),
   ).resolves.toMatchObject({ ok: true });
-  await expect(
-    call('find_object_by_external_key', { key }),
-  ).resolves.toMatchObject({
+  await expect(findKey({ key })).resolves.toMatchObject({
     ok: true,
     data: { ...lookup, archived_at: expect.any(String) },
   });
@@ -456,10 +398,10 @@ test('Repository shares URL uniqueness, revisions, search and history between we
   expect(results.filter((result) => result.ok)).toHaveLength(1);
   const id = created?.data.id;
   expect(id).toBeDefined();
-  expect(
-    (await call('find_object_by_external_key', { key: 'gitlab:project/42' }))
-      .data,
-  ).toMatchObject({ id, object_type: 'Repository' });
+  expect((await findKey({ key: 'gitlab:project/42' })).data).toMatchObject({
+    id,
+    object_type: 'Repository',
+  });
   expect(
     (
       await call('list_repositories', {
@@ -586,9 +528,10 @@ test('MCP DataResource and ExternalDependency share web validation, revision and
     ['cache:42', 'DataResource', id],
     ['opera:42', 'ExternalDependency', ext.data.id],
   ]) {
-    expect(
-      (await call('find_object_by_external_key', { key })).data,
-    ).toMatchObject({ id: objectId, object_type: objectType });
+    expect((await findKey({ key: String(key) })).data).toMatchObject({
+      id: objectId,
+      object_type: objectType,
+    });
   }
   expect(
     (
@@ -694,9 +637,10 @@ test('organization CRUD and its three source relations share validation and audi
       organization_id: randomUUID(),
     }),
   ).toMatchObject({ ok: false, error: { code: 'INVALID_RELATION' } });
-  expect(
-    (await call('find_object_by_external_key', { key: 'inn:0000000001' })).data,
-  ).toMatchObject({ id, object_type: 'Organization' });
+  expect((await findKey({ key: 'inn:0000000001' })).data).toMatchObject({
+    id,
+    object_type: 'Organization',
+  });
   expect(
     (await call('create_organization', { name: 'Гранд Отель' })).data.error
       ?.code,
@@ -953,10 +897,7 @@ test('MCP repeats SHOP → shop-api with two placements and two data resources w
   });
   expect((await call('list_products')).data.total).toBe(1);
   expect((await call('list_services')).data.total).toBe(1);
-  expect(
-    (await call('find_object_by_external_key', { key: 'argocd:app/shop-api' }))
-      .data.id,
-  ).toBe(service);
+  expect((await findKey({ key: 'argocd:app/shop-api' })).data.id).toBe(service);
   expect(
     (await call('create_service', { ...args, name: 'Duplicate key' })).data
       .error,

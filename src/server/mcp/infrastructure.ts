@@ -3,7 +3,7 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 import {
   createEntity,
-  findEntityByExternalKey,
+  findEntitiesByExternalKeys,
   getEntity,
   getEntityHistory,
   getRelations,
@@ -20,7 +20,7 @@ import {
 import {
   changesQuerySchema,
   createAccountSchema,
-  externalKeySchema,
+  externalKeysQuerySchema,
   historyQuerySchema,
   listQuerySchema,
   operationSchema,
@@ -37,6 +37,13 @@ import {
   operateCloudAccount,
   updateCloudAccount,
 } from '@/server/domain/cloud-accounts';
+import {
+  applyChanges,
+  applyChangesSchema,
+  describeCatalog,
+  desiredStateSchema,
+  planChanges,
+} from '@/server/domain/desired-state';
 import { DomainError, publicError } from '@/server/domain/errors';
 
 const idField = { id: uuidSchema };
@@ -242,13 +249,40 @@ export function createInfrastructureServer(
     );
   }
   server.registerTool(
-    'find_object_by_external_key',
+    'find_objects_by_external_keys',
     {
       description:
-        'Точное совпадение внешнего ключа среди всех объектов, включая архивные. Возвращает ссылку на объект или null.',
-      inputSchema: z.strictObject({ key: externalKeySchema }),
+        'Точное совпадение до 100 внешних ключей среди всех объектов, включая архивные. Для каждого ключа — ссылка на объект или null.',
+      inputSchema: externalKeysQuerySchema,
     },
-    async ({ key }) => run(() => findEntityByExternalKey(pool, key)),
+    async (input) => run(() => findEntitiesByExternalKeys(pool, input)),
+  );
+  server.registerTool(
+    'describe_catalog',
+    {
+      description:
+        'Типы каталога: поля, enum, связи, порядок создания и правила желаемого состояния для plan_changes.',
+      inputSchema: z.strictObject({}),
+    },
+    async () => run(async () => describeCatalog()),
+  );
+  server.registerTool(
+    'plan_changes',
+    {
+      description:
+        'План по желаемому состоянию: objects [{ object_type, slug?, fields }], связи по slug. Возвращает diff по полям, ошибки и plan_id; ничего не записывает. Поля типов — describe_catalog.',
+      inputSchema: desiredStateSchema,
+    },
+    async (input) => run(() => planChanges(pool, input, writeContext())),
+  );
+  server.registerTool(
+    'apply_changes',
+    {
+      description:
+        'Применить подтверждённый план: тот же запрос, что в plan_changes, и его plan_id. Всё одной транзакцией или ничего; при изменении каталога — PLAN_CHANGED с новым планом.',
+      inputSchema: applyChangesSchema,
+    },
+    async (input) => run(() => applyChanges(pool, input, writeContext())),
   );
   server.registerTool(
     'get_object_relations',
