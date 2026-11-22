@@ -90,10 +90,18 @@ test('failed migration rolls back DDL and is not recorded', async () => {
 });
 
 test('seed requires a database configuration', () => {
-  expect(() =>
+  try {
     execFileSync(process.execPath, ['dist/db-cli.cjs', 'seed'], {
       env: { ...process.env, DATABASE_URL: '', TEST_DATABASE_URL: '' },
       stdio: 'pipe',
-    }),
-  ).toThrow();
+    });
+    expect.unreachable();
+  } catch (error) {
+    const stderr = Buffer.isBuffer((error as { stderr?: unknown }).stderr)
+      ? (error as { stderr: Buffer }).stderr.toString()
+      : '';
+    expect(stderr).toContain('DB_COMMAND_FAILED');
+    expect(stderr).toContain('DATABASE_URL_INVALID');
+    expect(stderr).not.toMatch(/postgres(?:ql)?:\/\//);
+  }
 });

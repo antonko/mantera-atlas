@@ -185,6 +185,8 @@ GitHub Actions выполняет тот же check, build и smoke runner/backu
   другой локальный PostgreSQL; не останавливайте чужие сервисы автоматически.
 - Health 503: проверьте db health, URL, пароль и grants. Ответ не раскрывает
   причину подключения, в stdout/stderr только безопасные коды.
+- Ошибка `db:migrate` или `db:seed`: в stderr есть `DB_COMMAND_FAILED` и текст
+  причины. DSN и пароли в это сообщение не попадают.
 - После смены паролей старый volume сохраняет прежние роли: синхронизируйте их
   отдельно, не удаляйте данные.
 - Ошибка pnpm install из-за scripts/policies: в pnpm-workspace.yaml разрешён
