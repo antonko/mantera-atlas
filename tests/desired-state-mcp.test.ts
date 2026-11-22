@@ -138,6 +138,71 @@ test('MCP covers every catalog type and every single-target reference', async ()
   }
 });
 
+test('search finds link domains, cloud accounts by q and objects across types', async () => {
+  const objects = [
+    {
+      object_type: 'CloudAccount',
+      slug: 'travel-cloud',
+      fields: {
+        name: 'Travel cloud',
+        provider: 'Selectel',
+        links: [{ title: 'Панель', url: 'https://my.selectel.ru/travel' }],
+      },
+    },
+    {
+      object_type: 'Host',
+      slug: 'travel-web',
+      fields: {
+        name: 'Travel web',
+        cloud_account: 'travel-cloud',
+        links: [{ title: 'Сайт', url: 'https://travel.example.com/' }],
+      },
+    },
+    {
+      object_type: 'Service',
+      slug: 'travel-site',
+      fields: {
+        name: 'Travel site',
+        external_keys: [
+          { key: 'argocd:app/site', url: 'https://travel.example.com/argo' },
+        ],
+      },
+    },
+  ];
+  const planned = await plan(objects);
+  expect((await apply(objects, planned.plan_id)).ok).toBe(true);
+  expect(
+    (await call('list_hosts', { q: 'travel.example.com' })).data.total,
+  ).toBe(1);
+  expect(
+    (await call('list_cloud_accounts', { q: 'selectel.ru' })).data,
+  ).toMatchObject({ total: 1, items: [{ slug: 'travel-cloud' }] });
+  const found = await call('search_catalog', { q: 'TRAVEL.example.com' });
+  expect(found.data.items?.map((item) => item.object_type)).toEqual([
+    'Service',
+    'Host',
+  ]);
+  expect(
+    (await call('search_catalog', { q: 'travel', object_type: 'Service' })).data
+      .items,
+  ).toEqual([
+    {
+      object_type: 'Service',
+      id: expect.any(String),
+      slug: 'travel-site',
+      name: 'Travel site',
+      archived_at: null,
+    },
+  ]);
+  expect((await call('search_catalog', {})).ok).toBe(false);
+  const { payload } = await mcpRequest('initialize', {
+    protocolVersion: '2025-06-18',
+    capabilities: {},
+    clientInfo: { name: 'test', version: '1' },
+  });
+  expect(payload.result.serverInfo).toMatchObject({ version: '0.2.0' });
+});
+
 test('batch lookup resolves 40 exact keys including archived and missing ones', async () => {
   const types = ['Team', 'Organization', 'Host', 'ExternalDependency'];
   const objects = Array.from({ length: 38 }, (_, index) => ({

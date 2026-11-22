@@ -405,12 +405,8 @@ test('seed is idempotent and preserves manual changes', async () => {
   ).toBe(true);
 });
 
-test('account list rejects removed search and filter parameters', async () => {
-  for (const input of [
-    { q: 'YC' },
-    { provider: 'yandex-cloud' },
-    { archived: 'all' },
-  ]) {
+test('account list rejects removed filter parameters', async () => {
+  for (const input of [{ provider: 'yandex-cloud' }, { archived: 'all' }]) {
     await expect(listCloudAccounts(pool, input)).rejects.toThrow();
   }
 });

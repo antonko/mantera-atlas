@@ -314,7 +314,8 @@ function catalogRows(type: string, table: string, fields: string[] = []) {
     'c.slug',
     'c.description',
     ...fields,
-    `(SELECT string_agg(b.key,' ') FROM external_keys b WHERE b.object_type='${type}' AND b.object_id=c.id)`,
+    `(SELECT string_agg(concat_ws(' ',l->>'title',l->>'url'),' ') FROM jsonb_array_elements(c.links) l)`,
+    `(SELECT string_agg(concat_ws(' ',b.key,b.url),' ') FROM external_keys b WHERE b.object_type='${type}' AND b.object_id=c.id)`,
   ];
   return `SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, '${type}'::text AS object_type, concat_ws(' ',${search.join(',')}) AS search_text FROM ${table} c`;
 }

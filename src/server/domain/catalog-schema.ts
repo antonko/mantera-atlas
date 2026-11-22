@@ -6,7 +6,7 @@ import {
   criticalities,
   eventSchema,
   listQuerySchema,
-  type objectTypeSchema,
+  objectTypeSchema,
   revisionSchema,
   safeUrlSchema,
   slugSchema,
@@ -372,8 +372,12 @@ export const hostQuerySchema = infrastructureQuerySchema.extend({
 export const repositoryQuerySchema = filters.extend({
   kind: z.enum(repositoryKinds).optional(),
 });
+export const catalogSearchSchema = filters.extend({
+  q: z.string().trim().min(1).max(500),
+  object_type: objectTypeSchema.optional(),
+});
 export const entityQuerySchemas = {
-  CloudAccount: listQuerySchema,
+  CloudAccount: filters,
   Team: teamQuerySchema,
   Organization: filters,
   Product: infrastructureQuerySchema.omit({ cloud_account_id: true }).extend({

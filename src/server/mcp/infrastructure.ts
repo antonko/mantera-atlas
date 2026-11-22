@@ -9,9 +9,11 @@ import {
   getRelations,
   listEntities,
   operateEntity,
+  searchCatalog,
   updateEntity,
 } from '@/server/domain/catalog';
 import {
+  catalogSearchSchema,
   createSchemas,
   entityQuerySchemas,
   objectTypeSchema,
@@ -86,7 +88,7 @@ export function createInfrastructureServer(
   pool: Pool,
   agentHeader: string | null,
 ) {
-  const server = new McpServer({ name: 'atlas', version: '0.1.0' });
+  const server = new McpServer({ name: 'atlas', version: '0.2.0' });
   const writeContext = () => ({
     origin: 'mcp' as const,
     actor_label: agentName(agentHeader),
@@ -96,8 +98,8 @@ export function createInfrastructureServer(
     'list_cloud_accounts',
     {
       description:
-        'Список облачных аккаунтов, включая архивные. Только page и page_size.',
-      inputSchema: listQuerySchema,
+        'Список облачных аккаунтов с поиском q (название, площадка, ID, домены ссылок, внешние ключи), фильтром archive и пагинацией.',
+      inputSchema: entityQuerySchemas.CloudAccount,
     },
     async (query) => run(() => listCloudAccounts(pool, query)),
   );
@@ -256,6 +258,15 @@ export function createInfrastructureServer(
       inputSchema: externalKeysQuerySchema,
     },
     async (input) => run(() => findEntitiesByExternalKeys(pool, input)),
+  );
+  server.registerTool(
+    'search_catalog',
+    {
+      description:
+        'Поиск подстроки q сразу по всем типам: название, slug, описание, hostname, IP, URL и домены ссылок, внешние ключи. Возвращает ссылки на объекты; object_type и archive сужают выдачу.',
+      inputSchema: catalogSearchSchema,
+    },
+    async (input) => run(() => searchCatalog(pool, input)),
   );
   server.registerTool(
     'describe_catalog',

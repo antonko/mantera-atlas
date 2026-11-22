@@ -196,7 +196,6 @@ test('MCP rejects invalid input, duplicate slug and the removed audit origin', a
     ).ok,
   ).toBe(false);
   for (const args of [
-    { q: 'shop' },
     { provider: 'timeweb' },
     { archived: 'all' },
     { page_size: 10000 },

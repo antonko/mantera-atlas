@@ -3,6 +3,7 @@ import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import {
   catalogEventSchema,
+  catalogSearchSchema,
   createSchemas,
   type Entity,
   entityFieldsSchemas,
@@ -291,6 +292,37 @@ export async function listEntities(
   } finally {
     client.release();
   }
+}
+
+export async function searchCatalog(pool: Pool, input: unknown) {
+  const query = catalogSearchSchema.parse(input);
+  const values: unknown[] = [query.q];
+  const conditions = ['strpos(lower(search_text), lower($1)) > 0'];
+  if (query.object_type) {
+    values.push(query.object_type);
+    conditions.push(`object_type = $${values.length}`);
+  }
+  if (query.archive !== 'all')
+    conditions.push(
+      `archived_at IS ${query.archive === 'active' ? '' : 'NOT '}NULL`,
+    );
+  const where = `FROM catalog_objects WHERE ${conditions.join(' AND ')}`;
+  const [count, page] = await Promise.all([
+    pool.query(`SELECT count(*)::int AS count ${where}`, values),
+    pool.query(
+      `SELECT object_type, id, slug, name, archived_at ${where} ORDER BY name, id LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+      [...values, query.page_size, (query.page - 1) * query.page_size],
+    ),
+  ]);
+  return {
+    items: page.rows.map((row) => ({
+      ...row,
+      archived_at: row.archived_at?.toISOString() ?? null,
+    })),
+    total: count.rows[0].count as number,
+    page: query.page,
+    page_size: query.page_size,
+  };
 }
 
 async function slugConflict(

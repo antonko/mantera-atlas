@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
@@ -11,7 +11,7 @@ import {
   getEntityHistory,
 } from '@/server/domain/catalog';
 
-test('initial migration creates the catalog and preserves data on repeat', async () => {
+test('migrations create the catalog and preserve data on repeat', async () => {
   const pool = createPool('TEST_DATABASE_URL');
   try {
     await pool.query('DROP SCHEMA IF EXISTS drizzle CASCADE');
@@ -33,7 +33,10 @@ test('initial migration creates the catalog and preserves data on repeat', async
     const { rows } = await pool.query(
       'SELECT count(*)::int AS count FROM drizzle.__drizzle_migrations',
     );
-    expect(rows).toEqual([{ count: 1 }]);
+    const journal = JSON.parse(
+      await readFile('src/server/db/migrations/meta/_journal.json', 'utf8'),
+    ) as { entries: unknown[] };
+    expect(rows).toEqual([{ count: journal.entries.length }]);
   } finally {
     await pool.end();
   }
