@@ -38,7 +38,7 @@ export const tables = {
   KubernetesCluster: 'kubernetes_clusters',
   DataResource: 'data_resources',
   ExternalDependency: 'external_dependencies',
-} as const;
+} as const satisfies Record<ObjectType, string>;
 export const referenceTargets = {
   cloud_account_id: 'CloudAccount',
   owner_team_id: 'Team',

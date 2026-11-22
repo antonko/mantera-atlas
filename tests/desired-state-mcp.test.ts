@@ -2,6 +2,12 @@ import { afterAll, afterEach, beforeEach, expect, test } from 'vitest';
 import { z } from 'zod';
 import { createPool, getDatabasePool } from '@/server/db/client';
 import { applyMigrations } from '@/server/db/migrate';
+import { referenceTargets } from '@/server/domain/catalog';
+import {
+  entityFieldsSchemas,
+  objectTypes,
+} from '@/server/domain/catalog-schema';
+import { creationOrder } from '@/server/domain/desired-state';
 import { callTool, clearCatalog, mcpRequest } from './catalog-fixtures';
 
 const original = process.env.DATABASE_URL;
@@ -112,6 +118,24 @@ test('tool schemas publish uuid format without regex and describe the catalog', 
     kubernetes_cluster: 'KubernetesCluster',
     cloud_account: 'CloudAccount',
   });
+});
+
+test('MCP covers every catalog type and every single-target reference', async () => {
+  for (const type of objectTypes) {
+    for (const key of Object.keys(entityFieldsSchemas[type].shape))
+      if (key.endsWith('_id')) expect(referenceTargets).toHaveProperty(key);
+  }
+  expect([...creationOrder].toSorted()).toEqual([...objectTypes].toSorted());
+  const { payload } = await mcpRequest('tools/list', {});
+  const names = (payload.result.tools as { name: string }[]).map(
+    (tool) => tool.name,
+  );
+  for (const type of objectTypes) {
+    const singular = type.replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase();
+    expect(names).toEqual(
+      expect.arrayContaining([`get_${singular}`, `create_${singular}`]),
+    );
+  }
 });
 
 test('batch lookup resolves 40 exact keys including archived and missing ones', async () => {
