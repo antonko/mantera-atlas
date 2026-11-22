@@ -211,6 +211,18 @@ export function AccountDetails({
         {editButton('details')}
       </Group>
       {status && <div className={styles.detailStatus}>{status}</div>}
+      {account.needs_attention && (
+        <Stack gap="xs" mb="md">
+          <div>
+            <Badge color="yellow">Требует внимания</Badge>
+          </div>
+          {account.attention_note && (
+            <Text size="sm" className={styles.attentionNote}>
+              {account.attention_note}
+            </Text>
+          )}
+        </Stack>
+      )}
       <dl className={styles.details}>
         {'provider' in account && (
           <div>

@@ -41,6 +41,8 @@ const objectColumns = () => ({
   slug: text().notNull().unique(),
   name: text().notNull(),
   description: text(),
+  needs_attention: boolean().notNull().default(false),
+  attention_note: text(),
   lifecycle: text({ enum: lifecycles }).notNull().default('active'),
   criticality: text({ enum: criticalities }),
   links: jsonb().$type<CloudAccount['links']>().notNull().default([]),
@@ -323,7 +325,7 @@ function catalogRows(type: string, table: string, fields: string[] = []) {
     `(SELECT string_agg(concat_ws(' ',l->>'title',l->>'url'),' ') FROM jsonb_array_elements(c.links) l)`,
     `(SELECT string_agg(concat_ws(' ',b.key,b.url),' ') FROM external_keys b WHERE b.object_type='${type}' AND b.object_id=c.id)`,
   ];
-  return `SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, '${type}'::text AS object_type, concat_ws(' ',${search.join(',')}) AS search_text FROM ${table} c`;
+  return `SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, '${type}'::text AS object_type, concat_ws(' ',${search.join(',')}) AS search_text, c.needs_attention FROM ${table} c`;
 }
 
 const organizationSearch =
@@ -494,6 +496,7 @@ export const catalogObjects = pgView('catalog_objects', {
   archived_at: timestamp({ withTimezone: true }),
   object_type: text(),
   search_text: text(),
+  needs_attention: boolean(),
 }).as(sql.raw(catalogViewSql));
 export const graphEdges = pgView('graph_edges', {
   relation_type: text(),

@@ -84,6 +84,10 @@ export const accountFieldsSchema = z.strictObject({
   name: z.string().trim().min(1, 'Укажите название').max(200),
   slug: slugSchema.optional(),
   description: nullableText(20000).default(null),
+  needs_attention: z.boolean().default(false),
+  attention_note: nullableText(2000)
+    .overwrite((value) => value || null)
+    .default(null),
   provider: z.string().trim().min(1, 'Укажите площадку').max(200),
   owner_team_id: uuidSchema.nullable().default(null),
   account_identifier: nullableText(500).default(null),
@@ -97,7 +101,16 @@ export const createAccountSchema = accountFieldsSchema.extend({
   comment: nullableText(2000).optional(),
 });
 export const revisionSchema = z.number().int().positive();
+export const attentionUpdateFields = {
+  needs_attention: accountFieldsSchema.shape.needs_attention
+    .removeDefault()
+    .optional(),
+  attention_note: accountFieldsSchema.shape.attention_note
+    .removeDefault()
+    .optional(),
+};
 export const updateAccountSchema = createAccountSchema.extend({
+  ...attentionUpdateFields,
   external_keys: accountFieldsSchema.shape.external_keys
     .removeDefault()
     .optional(),

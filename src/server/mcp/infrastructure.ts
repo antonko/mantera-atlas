@@ -97,7 +97,7 @@ export function createInfrastructureServer(
     'list_cloud_accounts',
     {
       description:
-        'Список облачных аккаунтов с поиском q (название, площадка, ID, домены ссылок, внешние ключи), фильтром archive и пагинацией.',
+        'Список облачных аккаунтов с поиском q (название, площадка, ID, домены ссылок, внешние ключи), фильтрами archive и attention и пагинацией.',
       inputSchema: entityQuerySchemas.CloudAccount,
     },
     async (query) =>
@@ -282,7 +282,7 @@ export function createInfrastructureServer(
     'search_catalog',
     {
       description:
-        'Поиск подстроки q сразу по всем типам: название, slug, описание, hostname, IP, URL и домены ссылок, внешние ключи. Возвращает ссылки на объекты; object_type и archive сужают выдачу.',
+        'Поиск подстроки q сразу по всем типам: название, slug, описание, hostname, IP, URL и домены ссылок, внешние ключи. Возвращает ссылки на объекты; object_type, archive и attention сужают выдачу.',
       inputSchema: catalogSearchSchema,
     },
     async (input) => run('search_catalog', () => searchCatalog(pool, input)),

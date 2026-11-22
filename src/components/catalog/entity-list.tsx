@@ -99,6 +99,7 @@ export function EntityList({
   );
   const advancedCount = [
     'archive',
+    'attention',
     ...(type === 'Host' ? ['kind'] : []),
     ...(type === 'DataResource' || type === 'KubernetesCluster'
       ? ['cloud_account_id']
@@ -208,9 +209,24 @@ export function EntityList({
       <Text size="sm">Не указано</Text>
     );
   };
+  const attentionFilter = (
+    <Select
+      label="Внимание"
+      data={[
+        { value: 'all', label: 'Все' },
+        { value: 'required', label: 'Требует внимания' },
+        { value: 'clear', label: 'Без отметки' },
+      ]}
+      value={filters.attention || 'all'}
+      onChange={(value) => change('attention', value === 'all' ? null : value)}
+      allowDeselect={false}
+    />
+  );
   return (
     <Stack gap="lg" aria-busy={pending}>
-      {type !== 'Team' && (
+      {type === 'Team' ? (
+        <div className={styles.advancedFilters}>{attentionFilter}</div>
+      ) : (
         <form
           className={styles.filters}
           onSubmit={(event) => {
@@ -303,6 +319,7 @@ export function EntityList({
           </div>
           <div id="catalog-advanced-filters" hidden={!advancedOpen}>
             <div className={styles.advancedFilters}>
+              {attentionFilter}
               <Select
                 label="Архив"
                 data={[
@@ -464,6 +481,11 @@ export function EntityList({
                     <Text size="sm" c="dimmed">
                       {highlight(item.slug)}
                     </Text>
+                    {item.needs_attention && (
+                      <Badge color="yellow" mt="xs">
+                        Требует внимания
+                      </Badge>
+                    )}
                     {'product_id' in item && item.kind && (
                       <Text size="sm" c="dimmed">
                         {serviceKindLabels[item.kind]}

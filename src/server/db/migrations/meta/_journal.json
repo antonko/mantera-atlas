@@ -29,6 +29,13 @@
       "when": 1795367166387,
       "tag": "0003_service_observability_links",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795370768810,
+      "tag": "0004_object_attention",
+      "breakpoints": true
     }
   ]
 }

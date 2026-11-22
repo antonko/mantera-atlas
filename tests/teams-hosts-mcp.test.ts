@@ -1073,3 +1073,77 @@ test('MCP stores, preserves and clears Service web access and observability link
     ]),
   );
 });
+
+test('MCP manages attention and filters before pagination', async () => {
+  const marked = await call('create_host', {
+    name: 'Z Сервер',
+    needs_attention: true,
+    attention_note: '  Проверить адрес  ',
+  });
+  expect(marked.ok).toBe(true);
+  const { id, revision } = marked.data;
+  expect(marked.data).toMatchObject({
+    needs_attention: true,
+    attention_note: 'Проверить адрес',
+  });
+  expect((await call('create_host', { name: 'A Сервер' })).ok).toBe(true);
+
+  const list = await call('list_hosts', {
+    attention: 'required',
+    q: 'Сервер',
+    page_size: 1,
+  });
+  expect(list.data).toMatchObject({ total: 1, items: [{ id }] });
+  const search = await call('search_catalog', {
+    q: 'Сервер',
+    attention: 'clear',
+  });
+  expect(search.data).toMatchObject({
+    total: 1,
+    items: [{ name: 'A Сервер' }],
+  });
+
+  const preserved = await call('update_host', {
+    id,
+    expected_revision: revision,
+    name: 'Z Сервер',
+  });
+  expect(preserved.data).toMatchObject({
+    needs_attention: true,
+    attention_note: 'Проверить адрес',
+  });
+  const cleared = await call('update_host', {
+    id,
+    expected_revision: preserved.data.revision,
+    name: 'Z Сервер',
+    needs_attention: false,
+  });
+  expect(cleared.data).toMatchObject({
+    needs_attention: false,
+    attention_note: null,
+  });
+  expect((await call('list_hosts', { attention: 'required' })).data.total).toBe(
+    0,
+  );
+  const reverted = await call('revert_host', {
+    id,
+    expected_revision: cleared.data.revision,
+    target_revision: revision,
+  });
+  expect(reverted.data).toMatchObject({
+    needs_attention: true,
+    attention_note: 'Проверить адрес',
+  });
+  expect((await getEntityHistory(pool, 'Host', id)).items).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        action: 'update',
+        origin: 'mcp',
+        changed_fields: expect.arrayContaining([
+          'needs_attention',
+          'attention_note',
+        ]),
+      }),
+    ]),
+  );
+});

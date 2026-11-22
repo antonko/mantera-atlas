@@ -23,6 +23,8 @@ export const fieldLabels: Record<string, string> = {
   name: 'Название',
   slug: 'Slug',
   description: 'Описание',
+  needs_attention: 'Требует внимания',
+  attention_note: 'Пояснение к отметке',
   provider: 'Площадка',
   account_identifier: 'ID облака / аккаунта или логин',
   organization_id: 'Организация',
@@ -44,9 +46,13 @@ export const fieldLabels: Record<string, string> = {
 function show(value: unknown) {
   return value == null
     ? '—'
-    : typeof value === 'string'
+    : typeof value === 'boolean'
       ? value
-      : JSON.stringify(value, null, 2);
+        ? 'Да'
+        : 'Нет'
+      : typeof value === 'string'
+        ? value
+        : JSON.stringify(value, null, 2);
 }
 export function SnapshotDiff({
   before,

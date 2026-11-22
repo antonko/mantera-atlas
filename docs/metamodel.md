@@ -70,6 +70,8 @@
 | `slug` | text | да | Раздел 1 |
 | `name` | text | да | До 200 символов; отображаемое имя, например `SHOP API` |
 | `description` | text | нет | Markdown; пустое попадает в обзор качества |
+| `needs_attention` | boolean | да | Отметка «Требует внимания». По умолчанию false |
+| `attention_note` | text | нет | Пояснение до 2000 символов, очищается при снятии отметки |
 | `lifecycle` | enum | да | `planned`, `active` (по умолчанию), `deprecated`; выведенный из работы объект архивируется |
 | `criticality` | enum | нет | `low`, `medium`, `high`, `critical` |
 | `links` | jsonb | да | `[{ title, url }]`, по умолчанию `[]`; документация, дашборды, staging-адреса, Swagger, pipeline. Связей и объектов не создаёт. Идентификаторы production-ресурсов — в `external_keys` |

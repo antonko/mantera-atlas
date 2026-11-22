@@ -356,3 +356,8 @@
   border-inline-start: 2px solid var(--atlas-divider);
   overflow-wrap: anywhere;
 }
+
+.attentionNote {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

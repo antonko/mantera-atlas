@@ -65,6 +65,9 @@ export function AccountList({
                 >
                   {account.provider}
                 </Badge>
+                {account.needs_attention && (
+                  <Badge color="yellow">Требует внимания</Badge>
+                )}
                 <ListStatus
                   lifecycle={account.lifecycle}
                   criticality={account.criticality}

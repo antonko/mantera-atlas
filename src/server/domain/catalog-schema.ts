@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   accountFieldsSchema,
   accountSchema,
+  attentionUpdateFields,
   createAccountSchema,
   criticalities,
   eventSchema,
@@ -322,21 +323,14 @@ const createDataResourceFields = dataResourceFields.extend({
   comment: createAccountSchema.shape.comment,
 });
 const updateMetadata = {
+  ...attentionUpdateFields,
   external_keys: updateAccountSchema.shape.external_keys,
   expected_revision: revisionSchema,
 };
-export const updateRepositorySchema = createRepositorySchema.extend({
-  external_keys: updateAccountSchema.shape.external_keys,
-  expected_revision: revisionSchema,
-});
-export const updateTeamSchema = createTeamSchema.extend({
-  external_keys: updateAccountSchema.shape.external_keys,
-  expected_revision: revisionSchema,
-});
-export const updateHostSchema = createHostSchema.extend({
-  external_keys: updateAccountSchema.shape.external_keys,
-  expected_revision: revisionSchema,
-});
+export const updateRepositorySchema =
+  createRepositorySchema.extend(updateMetadata);
+export const updateTeamSchema = createTeamSchema.extend(updateMetadata);
+export const updateHostSchema = createHostSchema.extend(updateMetadata);
 function objectEvent<T extends ObjectType, S extends z.ZodType<Entity>>(
   type: T,
   snapshot: S,
@@ -360,7 +354,11 @@ export const catalogEventSchema = z.discriminatedUnion('object_type', [
   objectEvent('ExternalDependency', externalDependencySchema),
 ]);
 export type CatalogEvent = z.infer<typeof catalogEventSchema>;
+export const attentionFilterSchema = z.enum(['required', 'clear']).optional();
 const filters = listQuerySchema.extend({
+  attention: attentionFilterSchema.describe(
+    'required — требует внимания, clear — без отметки',
+  ),
   q: z.string().trim().max(500).optional(),
   archive: z.enum(['all', 'active', 'archived']).default('all'),
 });

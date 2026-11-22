@@ -266,6 +266,11 @@ export async function listEntities(
       );
       continue;
     }
+    if (key === 'attention') {
+      values.push(value === 'required');
+      conditions.push(`o.needs_attention = $${values.length}`);
+      continue;
+    }
     values.push(value);
     const parameter = `$${values.length}`;
     if (key === 'q')
@@ -306,6 +311,10 @@ export async function searchCatalog(pool: Pool, input: unknown) {
     conditions.push(
       `archived_at IS ${query.archive === 'active' ? '' : 'NOT '}NULL`,
     );
+  if (query.attention) {
+    values.push(query.attention === 'required');
+    conditions.push(`needs_attention = $${values.length}`);
+  }
   const where = `FROM catalog_objects WHERE ${conditions.join(' AND ')}`;
   const [count, page] = await Promise.all([
     pool.query(`SELECT count(*)::int AS count ${where}`, values),
@@ -551,6 +560,8 @@ export async function writeObject(
     let targetRevision: number | null = null;
     if (action === 'create' || action === 'update') {
       fields = entityFieldsSchemas[type].parse({
+        needs_attention: before?.needs_attention,
+        attention_note: before?.attention_note,
         ...(before &&
           'product_id' in before && {
             web_exposure: before.web_exposure,
@@ -623,6 +634,7 @@ export async function writeObject(
         archivedAt = archived_at;
       }
     }
+    if (!fields.needs_attention) fields.attention_note = null;
     const externalKeys = fields.external_keys as Entity['external_keys'];
     const keys = externalKeys.map(({ key }) => key);
     if (new Set(keys).size !== keys.length)

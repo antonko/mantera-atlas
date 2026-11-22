@@ -1,6 +1,7 @@
 import {
   Anchor,
   Button,
+  Checkbox,
   Group,
   MultiSelect,
   Select,
@@ -380,6 +381,28 @@ export function EntityDetailsFields({
         }
         error={form.errors.description}
       />
+      <Stack gap="sm">
+        <Checkbox
+          label="Требует внимания"
+          {...form.getInputProps('needs_attention', { type: 'checkbox' })}
+        />
+        {form.values.needs_attention && (
+          <Textarea
+            label="Что нужно проверить или актуализировать"
+            autosize
+            minRows={2}
+            maxLength={2000}
+            value={form.values.attention_note ?? ''}
+            onChange={(event) =>
+              form.setFieldValue(
+                'attention_note',
+                event.currentTarget.value || null,
+              )
+            }
+            error={form.errors.attention_note}
+          />
+        )}
+      </Stack>
       <div>
         <Group justify="space-between">
           <Title order={3}>Ссылки</Title>
