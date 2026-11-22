@@ -46,6 +46,7 @@ import {
   repositoryKindLabels,
   runtimeLabels,
   serviceKindLabels,
+  serviceWebExposureLabels,
 } from './labels';
 
 const editorSchema = accountFieldsSchema
@@ -261,14 +262,37 @@ export function EntityDetailsFields({
           />
         )}
         {type === 'Service' && (
-          <Select
-            label="Вид сервиса"
-            placeholder="Не указан"
-            data={options(serviceKindLabels)}
-            clearable
-            clearButtonProps={{ 'aria-label': 'Очистить вид сервиса' }}
-            {...form.getInputProps('kind')}
-          />
+          <>
+            <Select
+              label="Вид сервиса"
+              placeholder="Не указан"
+              data={options(serviceKindLabels)}
+              clearable
+              clearButtonProps={{ 'aria-label': 'Очистить вид сервиса' }}
+              {...form.getInputProps('kind')}
+            />
+            <Select
+              label="Веб-доступ"
+              placeholder="Не указан"
+              data={options(serviceWebExposureLabels)}
+              clearable
+              clearButtonProps={{ 'aria-label': 'Очистить веб-доступ' }}
+              {...form.getInputProps('web_exposure')}
+            />
+            <TextInput
+              label="Ссылка на мониторинг"
+              inputMode="url"
+              maxLength={2000}
+              {...form.getInputProps('monitoring_url')}
+              value={form.values.monitoring_url ?? ''}
+              onChange={(event) =>
+                form.setFieldValue(
+                  'monitoring_url',
+                  event.currentTarget.value || null,
+                )
+              }
+            />
+          </>
         )}
         {type === 'KubernetesCluster' && (
           <Select

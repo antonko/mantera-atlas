@@ -24,6 +24,7 @@ export const serviceKinds = [
   'job',
   'other',
 ] as const;
+export const serviceWebExposures = ['public', 'internal', 'no_http'] as const;
 export const hostRuntimes = ['docker', 'swarm', 'vm-native', 'other'] as const;
 export const dataResourceKinds = [
   'postgres',
@@ -146,6 +147,8 @@ const dependencyFields = {
 export const serviceFieldsSchema = ownedFields.extend({
   product_id: referenceId,
   kind: z.enum(serviceKinds).nullable().default(null),
+  web_exposure: z.enum(serviceWebExposures).nullable().default(null),
+  monitoring_url: safeUrlSchema.nullable().default(null),
   stack: stackSchema.default([]),
   repositories: z.strictObject({ repository_id: targetId }).array().default([]),
   hosts: z
@@ -442,6 +445,12 @@ export const updateSchemas = {
   Product: createProductSchema.extend(updateMetadata),
   Service: createServiceSchema.extend({
     ...updateMetadata,
+    web_exposure: serviceFieldsSchema.shape.web_exposure
+      .removeDefault()
+      .optional(),
+    monitoring_url: serviceFieldsSchema.shape.monitoring_url
+      .removeDefault()
+      .optional(),
     repositories: serviceFieldsSchema.shape.repositories
       .removeDefault()
       .optional(),

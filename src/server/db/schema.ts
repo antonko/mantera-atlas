@@ -26,6 +26,7 @@ import {
   serviceKinds,
   serviceRelationFields,
   serviceRelations,
+  serviceWebExposures,
 } from '../domain/catalog-schema';
 import {
   actions,
@@ -161,6 +162,8 @@ export const services = pgTable(
     ...teamReferences(),
     product_id: uuid().references(() => products.id, { onDelete: 'restrict' }),
     kind: text({ enum: serviceKinds }),
+    web_exposure: text({ enum: serviceWebExposures }),
+    monitoring_url: text(),
     stack: jsonb().$type<Host['stack']>().notNull().default([]),
   },
   (table) => [

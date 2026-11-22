@@ -1008,3 +1008,53 @@ test('MCP repeats SHOP → shop-api with two placements and two data resources w
       .incoming,
   ).toMatchObject([{ source_id: service, runtime: 'docker' }]);
 });
+
+test('MCP stores, preserves and clears Service web access and monitoring', async () => {
+  const fields = {
+    web_exposure: 'no_http',
+    monitoring_url: 'https://monitoring.example.com/status/worker',
+  };
+  const { data: created } = await call('create_service', {
+    name: 'Worker',
+    ...fields,
+  });
+  expect(created).toMatchObject({ ...fields, revision: 1 });
+  const identity = { id: created.id, name: 'Worker' };
+  expect((await call('get_service', { id: created.id })).data).toMatchObject(
+    fields,
+  );
+
+  expect(
+    (await call('update_service', { ...identity, expected_revision: 1 })).data,
+  ).toMatchObject({ ...fields, revision: 2 });
+  expect(
+    (
+      await call('update_service', {
+        ...identity,
+        expected_revision: 2,
+        monitoring_url: 'https://user:password@monitoring.example.com',
+      })
+    ).ok,
+  ).toBe(false);
+
+  const cleared = { web_exposure: null, monitoring_url: null };
+  expect(
+    (
+      await call('update_service', {
+        ...identity,
+        expected_revision: 2,
+        ...cleared,
+      })
+    ).data,
+  ).toMatchObject({ ...cleared, revision: 3 });
+  expect(
+    (await call('list_service_history', { id: created.id })).data.items,
+  ).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        revision: 3,
+        changed_fields: expect.arrayContaining(Object.keys(fields)),
+      }),
+    ]),
+  );
+});

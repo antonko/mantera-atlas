@@ -552,10 +552,13 @@ export async function writeObject(
     if (action === 'create' || action === 'update') {
       fields = entityFieldsSchemas[type].parse({
         ...(before &&
-          'product_id' in before &&
-          Object.fromEntries(
-            serviceRelationFields.map((field) => [field, before[field]]),
-          )),
+          'product_id' in before && {
+            web_exposure: before.web_exposure,
+            monitoring_url: before.monitoring_url,
+            ...Object.fromEntries(
+              serviceRelationFields.map((field) => [field, before[field]]),
+            ),
+          }),
         ...Object.fromEntries(
           Object.entries(parsed).filter(
             ([key, value]) =>

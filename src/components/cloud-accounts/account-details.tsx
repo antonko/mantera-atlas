@@ -46,6 +46,7 @@ import {
   dataResourceKindLabels,
   repositoryKindLabels,
   serviceKindLabels,
+  serviceWebExposureLabels,
 } from './labels';
 
 const EditEntityDetails = dynamic(() =>
@@ -322,12 +323,36 @@ export function AccountDetails({
           </div>
         )}
         {'product_id' in account && (
-          <div>
-            <dt>Вид сервиса</dt>
-            <dd>
-              {account.kind ? serviceKindLabels[account.kind] : 'Не указан'}
-            </dd>
-          </div>
+          <>
+            <div>
+              <dt>Вид сервиса</dt>
+              <dd>
+                {account.kind ? serviceKindLabels[account.kind] : 'Не указан'}
+              </dd>
+            </div>
+            <div>
+              <dt>Веб-доступ</dt>
+              <dd>
+                {account.web_exposure
+                  ? serviceWebExposureLabels[account.web_exposure]
+                  : 'Не указан'}
+              </dd>
+            </div>
+            {account.monitoring_url && (
+              <div>
+                <dt>Мониторинг</dt>
+                <dd>
+                  <Anchor
+                    href={account.monitoring_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Открыть мониторинг
+                  </Anchor>
+                </dd>
+              </div>
+            )}
+          </>
         )}
         {'stack' in account && (
           <div>

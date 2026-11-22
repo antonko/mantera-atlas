@@ -47,6 +47,12 @@ export const clusterManagementLabels = {
   managed: 'Управляемый',
   'self-managed': 'Самостоятельное управление',
 } satisfies Record<(typeof clusterManagementKinds)[number], string>;
+export const serviceWebExposureLabels = {
+  public: 'Публичный',
+  internal: 'Внутренний',
+  no_http: 'Без HTTP(S)',
+};
+
 export const serviceKindLabels = {
   api: 'API',
   frontend: 'Frontend',

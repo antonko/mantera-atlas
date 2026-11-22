@@ -15,6 +15,13 @@
       "when": 1795363766067,
       "tag": "0001_search-links",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795365323470,
+      "tag": "0002_service_web_metadata",
+      "breakpoints": true
     }
   ]
 }

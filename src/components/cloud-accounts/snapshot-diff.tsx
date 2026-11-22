@@ -4,6 +4,8 @@ import styles from './accounts.module.css';
 export const fieldLabels: Record<string, string> = {
   contact: 'Контакт',
   kind: 'Вид',
+  web_exposure: 'Веб-доступ',
+  monitoring_url: 'Ссылка на мониторинг',
   hostname: 'Hostname',
   url: 'URL репозитория',
   default_branch: 'Основная ветка',
