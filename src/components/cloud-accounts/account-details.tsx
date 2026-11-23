@@ -29,7 +29,7 @@ import {
 } from '@/components/catalog/list-context';
 import presentation from '@/components/catalog/object.module.css';
 import { ObjectIcon } from '@/components/catalog/object-icon';
-import { RelationRows, RelationsList } from '@/components/catalog/relations';
+import { RelationGroups, RelationsList } from '@/components/catalog/relations';
 import type { Relations } from '@/server/domain/catalog';
 import {
   type Entity,
@@ -115,10 +115,15 @@ export function AccountDetails({
           relations.outgoing.filter((row) => row.relation_type === role),
         )
       : [];
+  const overviewIncomingRole =
+    type === 'Product'
+      ? 'part_of'
+      : type === 'Service'
+        ? 'depends_on'
+        : 'runs_on';
   const overviewIncoming =
     relations?.incoming.filter(
-      (row) =>
-        row.relation_type === (type === 'Product' ? 'part_of' : 'depends_on'),
+      (row) => row.relation_type === overviewIncomingRole,
     ) ?? [];
   const hostCount = hostedObjects.filter(
     (row) => row.source_type === 'Host',
@@ -191,25 +196,49 @@ export function AccountDetails({
     ) : (
       account.archived_at && <Badge color="gray">В архиве</Badge>
     );
-  const information = (
-    <section className={ui.card}>
-      <Group justify="space-between" align="flex-start" mb="lg" gap="md">
-        <Group gap="sm" wrap="nowrap">
-          <span className={presentation.objectIcon}>
-            <ObjectIcon type={type} size={24} />
-          </span>
-          <div>
-            <Text size="sm" c="dimmed">
-              {entityLabels[type]}
-              {'provider' in account ? ` · ${account.provider}` : ''}
-            </Text>
-            <Title order={2} className={presentation.sectionTitle}>
-              Основные сведения
-            </Title>
-          </div>
-        </Group>
-        {editButton('details')}
-      </Group>
+  const productOverview = type === 'Product';
+  const links = (
+    <section className={productOverview ? undefined : ui.card}>
+      <Stack gap="md">
+        <Title
+          order={productOverview ? 3 : 2}
+          className={presentation.sectionTitle}
+        >
+          <LinkSimpleIcon size={20} aria-hidden="true" />
+          Ссылки
+          {account.links.length > 0 && (
+            <Badge color="gray">{account.links.length}</Badge>
+          )}
+        </Title>
+        {account.links.length ? (
+          <ul className={presentation.linkList}>
+            {account.links.map((link, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: ссылки не имеют ID, список только для чтения
+              <li key={index}>
+                <Anchor
+                  href={link.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={presentation.linkRow}
+                >
+                  <LinkSimpleIcon size={18} aria-hidden="true" />
+                  <span className={presentation.rowText}>
+                    <span className={presentation.rowName}>{link.title}</span>
+                    <span className={presentation.rowMeta}>{link.url}</span>
+                  </span>
+                  <ArrowUpRightIcon size={18} aria-hidden="true" />
+                </Anchor>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <Text c="dimmed">Ссылки не указаны</Text>
+        )}
+      </Stack>
+    </section>
+  );
+  const summary = (
+    <>
       {status && <div className={styles.detailStatus}>{status}</div>}
       {account.needs_attention && (
         <Stack gap="xs" mb="md">
@@ -403,6 +432,35 @@ export function AccountDetails({
           </dd>
         </div>
       </dl>
+    </>
+  );
+  const information = (
+    <section className={ui.card}>
+      <Group justify="space-between" align="flex-start" mb="lg" gap="md">
+        <Group gap="sm" wrap="nowrap">
+          <span className={presentation.objectIcon}>
+            <ObjectIcon type={type} size={24} />
+          </span>
+          <div>
+            <Text size="sm" c="dimmed">
+              {entityLabels[type]}
+              {'provider' in account ? ` · ${account.provider}` : ''}
+            </Text>
+            <Title order={2} className={presentation.sectionTitle}>
+              Основные сведения
+            </Title>
+          </div>
+        </Group>
+        {editButton('details')}
+      </Group>
+      {productOverview ? (
+        <div className={styles.productSummary}>
+          <div>{summary}</div>
+          {links}
+        </div>
+      ) : (
+        summary
+      )}
       {relations && (
         <div className={presentation.context}>
           <Group justify="space-between" gap="sm" mb="sm">
@@ -431,7 +489,7 @@ export function AccountDetails({
               {type === 'Service' && (
                 <>
                   {overviewOutgoing.length > 0 ? (
-                    <RelationRows rows={overviewOutgoing} />
+                    <RelationGroups rows={overviewOutgoing} headingOrder={4} />
                   ) : (
                     <Text size="sm" c="dimmed">
                       Связи сервиса не указаны
@@ -444,21 +502,23 @@ export function AccountDetails({
                   )}
                 </>
               )}
-              {(type === 'Product' || overviewIncoming.length > 0) && (
-                <div>
-                  <Title order={4} mb="xs">
-                    {type === 'Product'
-                      ? 'Сервисы продукта'
-                      : 'Зависимые сервисы'}
-                  </Title>
-                  {overviewIncoming.length > 0 ? (
-                    <RelationRows rows={overviewIncoming} incoming />
-                  ) : (
+              {overviewIncoming.length > 0 ? (
+                <RelationGroups
+                  rows={overviewIncoming}
+                  incoming
+                  headingOrder={4}
+                />
+              ) : (
+                type === 'Product' && (
+                  <div>
+                    <Title order={4} size="h5" mb={4}>
+                      Сервисы продукта
+                    </Title>
                     <Text size="sm" c="dimmed">
                       Сервисы не добавлены
                     </Text>
-                  )}
-                </div>
+                  </div>
+                )
               )}
             </Stack>
           ) : type === 'ExternalDependency' ? (
@@ -504,6 +564,27 @@ export function AccountDetails({
               <ListResponsibility value={relations.responsibility} />
             </div>
           )}
+          {(type === 'Host' || type === 'KubernetesCluster') && (
+            <Stack gap="md" mt="md">
+              {!overviewIncoming.some(
+                (row) => row.source_type === 'Service',
+              ) && (
+                <div>
+                  <Title order={4} size="h5" mb={4}>
+                    Размещённые сервисы
+                  </Title>
+                  <Text size="sm" c="dimmed">
+                    Сервисы не указаны
+                  </Text>
+                </div>
+              )}
+              <RelationGroups
+                rows={overviewIncoming}
+                incoming
+                headingOrder={4}
+              />
+            </Stack>
+          )}
         </div>
       )}
     </section>
@@ -515,43 +596,6 @@ export function AccountDetails({
         Описание
       </Title>
       {description || <Text c="dimmed">Описание не указано</Text>}
-    </section>
-  );
-  const links = (
-    <section className={ui.card}>
-      <Stack gap="md">
-        <Title order={2} className={presentation.sectionTitle}>
-          <LinkSimpleIcon size={20} aria-hidden="true" />
-          Ссылки
-          {account.links.length > 0 && (
-            <Badge color="gray">{account.links.length}</Badge>
-          )}
-        </Title>
-        {account.links.length ? (
-          <ul className={presentation.linkList}>
-            {account.links.map((link, index) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: ссылки не имеют ID, список только для чтения
-              <li key={index}>
-                <Anchor
-                  href={link.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={presentation.linkRow}
-                >
-                  <LinkSimpleIcon size={18} aria-hidden="true" />
-                  <span className={presentation.rowText}>
-                    <span className={presentation.rowName}>{link.title}</span>
-                    <span className={presentation.rowMeta}>{link.url}</span>
-                  </span>
-                  <ArrowUpRightIcon size={18} aria-hidden="true" />
-                </Anchor>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <Text c="dimmed">Ссылки не указаны</Text>
-        )}
-      </Stack>
     </section>
   );
   const metadata = (
@@ -640,7 +684,7 @@ export function AccountDetails({
             <div className={ui.surfaceStack}>
               {information}
               {descriptionSection}
-              {links}
+              {!productOverview && links}
               {account.external_keys.length > 0 && (
                 <section className={ui.card}>
                   <Title

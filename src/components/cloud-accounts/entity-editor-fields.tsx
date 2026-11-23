@@ -1,5 +1,4 @@
 import {
-  Anchor,
   Button,
   Checkbox,
   Group,
@@ -441,16 +440,6 @@ export function EntityDetailsFields({
             >
               Удалить
             </Button>
-            {safeUrlSchema.safeParse(form.values.links[index].url).success && (
-              <Anchor
-                href={form.values.links[index].url}
-                target="_blank"
-                rel="noopener noreferrer"
-                size="sm"
-              >
-                Открыть ссылку {index + 1}
-              </Anchor>
-            )}
           </div>
         ))}
       </div>

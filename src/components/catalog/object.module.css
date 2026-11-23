@@ -76,17 +76,25 @@
   margin: 0;
   padding: 0;
 }
+.relationGroups,
 .relationGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
-  column-gap: 24px;
+  grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(100%, max(24rem, calc((100% - 24px) / 2))), 1fr)
+    );
+}
+.relationGroups {
+  gap: 16px 24px;
+}
+.relationGrid {
+  gap: 4px 24px;
 }
 .linkList > li {
   min-width: 0;
-  border-bottom: 1px solid var(--atlas-divider);
 }
-.linkList > li:last-child {
-  border-bottom: 0;
+.linkList:not(.relationGrid) > li:not(:last-child) {
+  border-bottom: 1px solid var(--atlas-divider);
 }
 .linkRow {
   display: flex;
@@ -126,6 +134,7 @@
 }
 @media (max-width: 48em) {
   .contextGrid,
+  .relationGroups,
   .relationGrid {
     grid-template-columns: minmax(0, 1fr);
   }

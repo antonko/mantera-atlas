@@ -12,40 +12,60 @@ import { ListResponsibility } from './list-context';
 import styles from './object.module.css';
 import { ObjectIcon } from './object-icon';
 
-const relationLabels: Record<string, string> = {
-  belongs_to_organization: 'Организация',
-  hosted_in: 'Размещён в аккаунте',
+type Relation = Relations['incoming'][number];
+
+const outgoingLabels: Record<string, string> = {
+  belongs_to_organization: 'Организация команды',
+  hosted_in: 'Аккаунт размещения',
   legally_owned_by: 'Юридический владелец',
-  owned_by: 'Владелец',
-  runs_on: 'Работает на этой площадке',
+  owned_by: 'Ответственная команда',
+  runs_on: 'Площадки размещения',
   commissioned_by: 'Организация-заказчик',
-  part_of: 'Входит в продукт',
-  source_in: 'Исходный код',
-  uses: 'Использует ресурс данных',
-  integrates_with: 'Интегрируется с системой',
-  depends_on: 'Зависит от сервиса',
+  part_of: 'Продукт',
+  source_in: 'Репозитории исходного кода',
+  uses: 'Используемые ресурсы данных',
+  integrates_with: 'Интеграции с внешними системами',
+  depends_on: 'Сервисы, от которых зависит этот сервис',
 };
 const incomingLabels: Record<string, string> = {
-  belongs_to_organization: 'Команда этой организации',
-  hosted_in: 'Размещён в этом аккаунте',
-  legally_owned_by: 'Принадлежит этой организации',
-  owned_by: 'Владелец — эта команда',
-  runs_on: 'Работает на этой площадке',
-  commissioned_by: 'Продукт для этой организации',
-  part_of: 'Сервис этого продукта',
-  source_in: 'Код сервиса в этом репозитории',
-  uses: 'Использует этот ресурс данных',
-  integrates_with: 'Интегрируется с этой системой',
-  depends_on: 'Зависит от этого сервиса',
+  belongs_to_organization: 'Команды организации',
+  hosted_in: 'Объекты в этом аккаунте',
+  legally_owned_by: 'Объекты в собственности организации',
+  owned_by: 'Объекты в ведении команды',
+  runs_on: 'Объекты на этой площадке',
+  commissioned_by: 'Продукты для этой организации',
+  part_of: 'Сервисы продукта',
+  source_in: 'Сервисы с кодом в этом репозитории',
+  uses: 'Сервисы, использующие этот ресурс данных',
+  integrates_with: 'Сервисы, интегрированные с этой системой',
+  depends_on: 'Сервисы, которые зависят от этого сервиса',
 };
 
-function RelationRow({
-  row,
-  incoming,
-}: {
-  row: Relations['incoming'][number];
-  incoming: boolean;
-}) {
+function relationGroupLabel(row: Relation, incoming: boolean) {
+  if (row.relation_type === 'runs_on') {
+    if (incoming) {
+      if (row.source_type === 'Service') return 'Размещённые сервисы';
+      if (row.source_type === 'DataResource')
+        return 'Размещённые ресурсы данных';
+    } else {
+      if (row.target_type === 'Host') return 'Размещение на серверах';
+      if (row.target_type === 'KubernetesCluster')
+        return 'Размещение в Kubernetes';
+    }
+  }
+  if (incoming && row.relation_type === 'hosted_in') {
+    if (row.source_type === 'Host') return 'Серверы в аккаунте';
+    if (row.source_type === 'KubernetesCluster')
+      return 'Кластеры Kubernetes в аккаунте';
+    if (row.source_type === 'DataResource') return 'Ресурсы данных в аккаунте';
+  }
+  return (
+    (incoming ? incomingLabels : outgoingLabels)[row.relation_type] ??
+    row.relation_type
+  );
+}
+
+function RelationRow({ row, incoming }: { row: Relation; incoming: boolean }) {
   const type = incoming ? row.source_type : row.target_type;
   const name = incoming ? row.source_name : row.target_name;
   const slug = incoming ? row.source_slug : row.target_slug;
@@ -76,15 +96,11 @@ function RelationRow({
           <span className={styles.rowName}>{name}</span>
           <span className={styles.rowMeta}>
             {entityLabels[type]} · {slug}
+            {archived ? ' · В архиве' : ''}
           </span>
           {attributes.length > 0 && (
             <span className={styles.rowMeta}>{attributes.join(' · ')}</span>
           )}
-          <span className={styles.rowMeta}>
-            {(incoming ? incomingLabels : relationLabels)[row.relation_type] ??
-              row.relation_type}
-            {archived ? ' · В архиве' : ''}
-          </span>
         </span>
         <ArrowUpRightIcon size={18} aria-hidden="true" />
       </Anchor>
@@ -92,7 +108,7 @@ function RelationRow({
   );
 }
 
-export function RelationRows({
+function RelationRows({
   rows,
   incoming = false,
 }: {
@@ -109,6 +125,38 @@ export function RelationRows({
         />
       ))}
     </ul>
+  );
+}
+
+export function RelationGroups({
+  rows,
+  incoming = false,
+  headingOrder = 3,
+}: {
+  rows: Relation[];
+  incoming?: boolean;
+  headingOrder?: 3 | 4;
+}) {
+  if (rows.length === 0) return null;
+
+  const groups = new Map<string, Relation[]>();
+  for (const row of rows) {
+    const label = relationGroupLabel(row, incoming);
+    const group = groups.get(label);
+    if (group) group.push(row);
+    else groups.set(label, [row]);
+  }
+  return (
+    <div className={styles.relationGroups}>
+      {Array.from(groups, ([label, group]) => (
+        <section key={label}>
+          <Title order={headingOrder} size="h5" mb={4}>
+            {label}
+          </Title>
+          <RelationRows rows={group} incoming={incoming} />
+        </section>
+      ))}
+    </div>
   );
 }
 
@@ -137,7 +185,7 @@ export function RelationsList({
             {outgoingAction}
           </Group>
           {data.outgoing.length ? (
-            <RelationRows rows={data.outgoing} />
+            <RelationGroups rows={data.outgoing} />
           ) : (
             <Text c="dimmed">Исходящие связи не указаны</Text>
           )}
@@ -160,7 +208,7 @@ export function RelationsList({
           </Title>
         </Group>
         {data.incoming.length ? (
-          <RelationRows rows={data.incoming} incoming />
+          <RelationGroups rows={data.incoming} incoming />
         ) : (
           <Text c="dimmed">Входящих связей нет</Text>
         )}
