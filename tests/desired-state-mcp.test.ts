@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { z } from 'zod';
+import { loadCatalogSearch } from '@/app/catalog/actions';
 import { createPool, getDatabasePool } from '@/server/db/client';
 import { applyMigrations } from '@/server/db/migrate';
 import { referenceTargets } from '@/server/domain/catalog';
@@ -229,6 +230,87 @@ test('search finds link domains, cloud accounts by q and objects across types', 
     clientInfo: { name: 'test', version: '1' },
   });
   expect(payload.result.serverInfo).toMatchObject({ version: '0.2.0' });
+});
+
+test('web search ranks matches across all object types before limiting the page', async () => {
+  const repositoryUrl = `https://git.example.com/${'very-long-path/'.repeat(40)}catalog`;
+  const fieldsByType: Partial<Record<(typeof objectTypes)[number], object>> = {
+    CloudAccount: { provider: 'Selectel' },
+    DataResource: { kind: 'postgres' },
+    Host: {
+      hostname: 'host-production.example.com',
+      ip_addresses: ['192.0.2.10', '2001:db8::1'],
+    },
+    Repository: { url: repositoryUrl },
+    Service: { external_keys: [{ key: 'argocd:app/catalog' }] },
+  };
+  const objects = [
+    ...objectTypes.map((object_type) => ({
+      object_type,
+      slug: object_type.toLowerCase(),
+      fields: {
+        name: `${object_type} Каталог catalog`,
+        ...fieldsByType[object_type],
+      },
+    })),
+    ...Array.from({ length: 12 }, (_, index) => ({
+      object_type: 'Team',
+      slug: `partial-${index}`,
+      fields: { name: `A catalog ${index}` },
+    })),
+    {
+      object_type: 'Product',
+      slug: 'catalog',
+      fields: { name: 'Catalog' },
+    },
+  ];
+  const planned = await plan(objects);
+  expect((await apply(objects, planned.plan_id)).ok).toBe(true);
+  const host = await bySlug('hosts', 'host');
+  const archived = await bySlug('teams', 'partial-0');
+  if (!host || !archived) throw Error('Search fixtures are missing');
+  expect(
+    (
+      await call('archive_team', {
+        id: archived.id,
+        expected_revision: archived.revision,
+      })
+    ).ok,
+  ).toBe(true);
+
+  const all = await call('search_catalog', { q: 'catalog' });
+  expect(all.ok).toBe(true);
+  expect(new Set(all.data.items?.map((item) => item.object_type))).toEqual(
+    new Set(objectTypes),
+  );
+  expect(all.data.items?.[0]).toMatchObject({ slug: 'partial-0' });
+  expect(await loadCatalogSearch(' CATALOG ')).toMatchObject({
+    ok: true,
+    value: {
+      total: objects.length,
+      items: [
+        expect.objectContaining({ slug: 'catalog' }),
+        ...Array.from({ length: 9 }, () =>
+          expect.objectContaining({ archived_at: null }),
+        ),
+      ],
+    },
+  });
+  for (const [query, slug, archived_at] of [
+    [host.id.toUpperCase(), 'host', null],
+    ['CLOUDACCOUNT КАТАЛОГ', 'cloudaccount', null],
+    ['HOST-PRODUCTION.example.com', 'host', null],
+    ['192.0.2.10', 'host', null],
+    ['2001:db8::1', 'host', null],
+    [repositoryUrl, 'repository', null],
+    ['argocd:app/catalog', 'service', null],
+    ['partial-0', 'partial-0', expect.any(String)],
+  ] as const) {
+    expect(await loadCatalogSearch(query)).toMatchObject({
+      ok: true,
+      value: { total: 1, items: [{ slug, archived_at }] },
+    });
+  }
 });
 
 test('batch lookup resolves 40 exact keys including archived and missing ones', async () => {

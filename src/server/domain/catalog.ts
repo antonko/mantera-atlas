@@ -299,10 +299,27 @@ export async function listEntities(
   }
 }
 
-export async function searchCatalog(pool: Pool, input: unknown) {
+type CatalogSearchRow = Pick<Entity, 'id' | 'slug' | 'name'> & {
+  object_type: ObjectType;
+  archived_at: Date | null;
+};
+
+export async function searchCatalog(
+  pool: Pool,
+  input: unknown,
+  order: 'name' | 'relevance' = 'name',
+) {
   const query = catalogSearchSchema.parse(input);
   const values: unknown[] = [query.q];
-  const conditions = ['strpos(lower(search_text), lower($1)) > 0'];
+  const textMatch = 'strpos(lower(search_text), lower($1)) > 0';
+  const exactMatches = ['lower(name) = lower($1)', 'slug = lower($1)'];
+  const conditions = [textMatch];
+  if (uuidSchema.safeParse(query.q).success) {
+    values.push(query.q);
+    const idMatch = `id = $${values.length}::uuid`;
+    conditions[0] = `(${idMatch} OR ${textMatch})`;
+    exactMatches.push(idMatch);
+  }
   if (query.object_type) {
     values.push(query.object_type);
     conditions.push(`object_type = $${values.length}`);
@@ -316,10 +333,14 @@ export async function searchCatalog(pool: Pool, input: unknown) {
     conditions.push(`needs_attention = $${values.length}`);
   }
   const where = `FROM catalog_objects WHERE ${conditions.join(' AND ')}`;
+  const sort =
+    order === 'relevance'
+      ? `(${exactMatches.join(' OR ')}) DESC, (archived_at IS NOT NULL), name, id`
+      : 'name, id';
   const [count, page] = await Promise.all([
     pool.query(`SELECT count(*)::int AS count ${where}`, values),
-    pool.query(
-      `SELECT object_type, id, slug, name, archived_at ${where} ORDER BY name, id LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+    pool.query<CatalogSearchRow>(
+      `SELECT object_type, id, slug, name, archived_at ${where} ORDER BY ${sort} LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
       [...values, query.page_size, (query.page - 1) * query.page_size],
     ),
   ]);

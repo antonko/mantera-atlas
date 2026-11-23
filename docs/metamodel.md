@@ -279,6 +279,8 @@
 | `catalog_objects` | `object_type`, общие колонки раздела 3, `search_text` (hostname, IP, URL репозитория, `stack`, названия и URL `links`, внешние ключи и их URL) | Поиск `Cmd/Ctrl+K`, обзор качества, проверка ссылок «на любой объект», журнал |
 | `graph_edges` | `relation_type`, `source_type`, `source_id`, `target_type`, `target_id`, `required`, `purpose`, `protocol`, `runtime` | Связи в обе стороны на карточке, рецепты схем, impact, обзор качества |
 
+Глобальный поиск и MCP `search_catalog` ищут подстроку в `search_text` без учёта регистра. Полный UUID дополнительно сравнивается с `id`.
+
 Оба — `UNION ALL` по таблицам объектов и связей; колонки-ссылки попадают в `graph_edges` строками, где ссылка не `NULL`. Атрибут, которого нет у таблицы, — `NULL`; `runtime` берётся из `service_hosts`, у строк `service_clusters` — константа `kubernetes`. Всё содержимое `graph_edges` — исходные связи; выведенных рёбер нет.
 
 ## 10. Вычисляется, не хранится

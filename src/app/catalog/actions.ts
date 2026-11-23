@@ -8,6 +8,7 @@ import {
   getRelations,
   listChanges,
   operateEntity,
+  searchCatalog,
   updateEntity,
 } from '@/server/domain/catalog';
 import { objectTypeSchema } from '@/server/domain/catalog-schema';
@@ -84,4 +85,10 @@ export async function loadEntityRelationOptions(rawType: unknown) {
 
 export async function loadChanges(input: unknown) {
   return run('loadChanges', () => listChanges(getDatabasePool(), input));
+}
+
+export async function loadCatalogSearch(q: unknown) {
+  return run('loadCatalogSearch', () =>
+    searchCatalog(getDatabasePool(), { q, page_size: 10 }, 'relevance'),
+  );
 }

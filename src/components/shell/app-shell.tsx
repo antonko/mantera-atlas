@@ -1,13 +1,12 @@
 'use client';
 
-import { ActionIcon, Button, Drawer, Kbd, Text } from '@mantine/core';
+import { ActionIcon, Drawer, Text } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { Spotlight, spotlight } from '@mantine/spotlight';
 import { ListIcon } from '@phosphor-icons/react/dist/ssr/List';
-import { MagnifyingGlassIcon } from '@phosphor-icons/react/dist/ssr/MagnifyingGlass';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { ThemeToggle } from '@/theme/theme-toggle';
+import { CatalogSpotlight } from './catalog-spotlight';
 import {
   foundationNavigation,
   navigation,
@@ -120,16 +119,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             )}
           </nav>
           <div className={styles.headerActions}>
-            <Button
-              variant="default"
-              className={styles.search}
-              leftSection={<MagnifyingGlassIcon size={20} aria-hidden="true" />}
-              onClick={spotlight.open}
-              aria-label="Поиск разделов"
-            >
-              <span className={styles.searchLabel}>Найти раздел</span>
-              <Kbd className={styles.shortcut}>⌘ / Ctrl K</Kbd>
-            </Button>
+            <CatalogSpotlight
+              onNavigate={(href) => {
+                close();
+                const event = new CustomEvent('atlas:navigate', {
+                  detail: { href },
+                  cancelable: true,
+                });
+                if (window.dispatchEvent(event)) router.push(href);
+              }}
+            />
             <ThemeToggle />
           </div>
         </header>
@@ -150,31 +149,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       >
         {links(true)}
       </Drawer>
-      <Spotlight
-        actions={[...navigationLinks, ...foundationNavigation].map(
-          ({ href, label, description, icon: Icon }) => ({
-            id: href,
-            label,
-            description,
-            leftSection: <Icon size={20} aria-hidden="true" />,
-            onClick: () => {
-              close();
-              const event = new CustomEvent('atlas:navigate', {
-                detail: { href },
-                cancelable: true,
-              });
-              if (window.dispatchEvent(event)) router.push(href);
-            },
-          }),
-        )}
-        shortcut={['mod + K']}
-        nothingFound="Раздел не найден. Попробуйте другое название."
-        searchProps={{
-          placeholder: 'Поиск разделов, не объектов',
-          'aria-label': 'Поиск разделов Atlas',
-          leftSection: <MagnifyingGlassIcon size={20} aria-hidden="true" />,
-        }}
-      />
     </div>
   );
 }

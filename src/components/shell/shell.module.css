@@ -114,6 +114,20 @@
 .search {
   font-weight: 400;
 }
+.searchActionBody {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.searchFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.searchFooter:has([role="status"]:empty):not(:has(button)) {
+  padding: 0;
+  border: 0;
+}
 .shortcut {
   margin-left: 1.5rem;
   font-size: 0.875rem;

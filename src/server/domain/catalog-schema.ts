@@ -376,8 +376,9 @@ export const hostQuerySchema = infrastructureQuerySchema.extend({
 export const repositoryQuerySchema = filters.extend({
   kind: z.enum(repositoryKinds).optional(),
 });
+export const catalogSearchMaxLength = 2400;
 export const catalogSearchSchema = filters.extend({
-  q: z.string().trim().min(1).max(500),
+  q: z.string().trim().min(1).max(catalogSearchMaxLength),
   object_type: objectTypeSchema.optional(),
 });
 export const entityQuerySchemas = {

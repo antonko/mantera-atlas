@@ -282,7 +282,7 @@ export function createInfrastructureServer(
     'search_catalog',
     {
       description:
-        'Поиск подстроки q сразу по всем типам: название, slug, описание, hostname, IP, URL и домены ссылок, внешние ключи. Возвращает ссылки на объекты; object_type, archive и attention сужают выдачу.',
+        'Поиск сразу по всем типам: точный UUID или подстрока в названии, slug, описании, hostname, IP, URL и доменах ссылок или внешних ключах. Возвращает ссылки на объекты; object_type, archive и attention сужают выдачу.',
       inputSchema: catalogSearchSchema,
     },
     async (input) => run('search_catalog', () => searchCatalog(pool, input)),

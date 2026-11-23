@@ -63,12 +63,20 @@
   color: var(--atlas-on-selected);
 }
 .mantine-Combobox-option:hover,
-.mantine-Spotlight-action:hover,
-.mantine-Spotlight-action[data-selected] {
+.mantine-Spotlight-action:hover {
   background: var(--atlas-hover);
 }
 .mantine-Spotlight-actionDescription {
   color: var(--atlas-muted);
+}
+.mantine-Spotlight-action[data-selected] {
+  background: var(--atlas-selected);
+  color: var(--atlas-on-selected);
+  --action-description-color: var(--atlas-on-selected);
+  --action-description-opacity: 1;
+}
+.mantine-Spotlight-action[data-selected] .mantine-Spotlight-actionDescription {
+  color: inherit;
 }
 .mantine-Notification-root {
   background: var(--atlas-selected);
