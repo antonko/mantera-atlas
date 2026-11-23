@@ -21,22 +21,27 @@ export const navigation = [
     description: 'Рабочее пространство Atlas',
   },
   {
-    href: '/products',
-    label: 'Продукты',
-    icon: CubeIcon,
-    description: 'Продукты и технические системы',
-  },
-  {
-    href: '/services',
-    label: 'Сервисы',
-    icon: DiamondsFourIcon,
-    description: 'Сервисы и их зависимости',
-  },
-  {
-    href: '/repositories',
-    label: 'Репозитории',
-    icon: GitForkIcon,
-    description: 'Исходный код и инфраструктурные конфигурации',
+    label: 'Продукты и сервисы',
+    children: [
+      {
+        href: '/products',
+        label: 'Продукты',
+        icon: CubeIcon,
+        description: 'Продукты и технические системы',
+      },
+      {
+        href: '/services',
+        label: 'Сервисы',
+        icon: DiamondsFourIcon,
+        description: 'Сервисы и их зависимости',
+      },
+      {
+        href: '/repositories',
+        label: 'Репозитории',
+        icon: GitForkIcon,
+        description: 'Исходный код и инфраструктурные конфигурации',
+      },
+    ],
   },
   {
     label: 'Инфраструктура',
@@ -62,40 +67,54 @@ export const navigation = [
     ],
   },
   {
-    href: '/data',
-    label: 'Данные',
-    icon: DatabaseIcon,
-    description: 'Ресурсы данных',
+    label: 'Данные и интеграции',
+    children: [
+      {
+        href: '/data',
+        label: 'Данные',
+        icon: DatabaseIcon,
+        description: 'Ресурсы данных',
+      },
+      {
+        href: '/external-dependencies',
+        label: 'Внешние зависимости',
+        icon: LinkIcon,
+        description: 'Внешние системы и API, используемые сервисами',
+      },
+    ],
   },
   {
-    href: '/external-dependencies',
-    label: 'Внешние зависимости',
-    icon: LinkIcon,
-    description: 'Внешние системы и API, используемые сервисами',
+    label: 'Команды и организации',
+    children: [
+      {
+        href: '/teams',
+        label: 'Команды',
+        icon: UsersThreeIcon,
+        description: 'Ответственные команды',
+      },
+      {
+        href: '/organizations',
+        label: 'Организации',
+        icon: BuildingsIcon,
+        description: 'Юридические лица и компании',
+      },
+    ],
   },
   {
-    href: '/teams',
-    label: 'Команды',
-    icon: UsersThreeIcon,
-    description: 'Ответственные команды',
-  },
-  {
-    href: '/organizations',
-    label: 'Организации',
-    icon: BuildingsIcon,
-    description: 'Юридические лица и компании',
-  },
-  {
-    href: '/architecture',
-    label: 'Архитектура',
-    icon: GitBranchIcon,
-    description: 'Схемы объектов и связей',
-  },
-  {
-    href: '/changes',
-    label: 'Изменения',
-    icon: ClockCounterClockwiseIcon,
-    description: 'Общий журнал изменений',
+    children: [
+      {
+        href: '/architecture',
+        label: 'Архитектура',
+        icon: GitBranchIcon,
+        description: 'Схемы объектов и связей',
+      },
+      {
+        href: '/changes',
+        label: 'Изменения',
+        icon: ClockCounterClockwiseIcon,
+        description: 'Общий журнал изменений',
+      },
+    ],
   },
 ] as const;
 

@@ -34,13 +34,16 @@
   margin: -0.25rem;
 }
 .navLabel {
-  padding: 0.25rem 0.75rem 0.5rem;
+  margin: 0.5rem 0 0;
+  padding: 0.25rem 0.75rem;
   color: var(--atlas-muted);
   font-size: 0.875rem;
+  font-weight: 400;
 }
-.navChildren {
-  padding-left: 0.75rem;
-  margin-bottom: 0.5rem;
+.navSeparated {
+  border-top: 1px solid var(--atlas-border);
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
 }
 .navLink {
   display: flex;

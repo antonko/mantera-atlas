@@ -58,23 +58,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       aria-label={mobile ? 'Мобильная навигация' : 'Основная навигация'}
       className={styles.nav}
     >
-      <Text className={styles.navLabel}>Каталог</Text>
       {navigation.map((item) =>
         'children' in item ? (
-          <section key={item.label} aria-label={item.label}>
-            <Text
-              component="h2"
-              className={styles.navLabel}
-              mt="sm"
-              mb={0}
-              fw={400}
-            >
-              {item.label}
-            </Text>
-            <div className={styles.navChildren}>
+          'label' in item ? (
+            <section key={item.label} aria-label={item.label}>
+              <h2 className={styles.navLabel}>{item.label}</h2>
+              {item.children.map(renderLink)}
+            </section>
+          ) : (
+            <div key={item.children[0].href} className={styles.navSeparated}>
               {item.children.map(renderLink)}
             </div>
-          </section>
+          )
         ) : (
           renderLink(item)
         ),
