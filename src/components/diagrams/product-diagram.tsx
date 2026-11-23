@@ -1,6 +1,7 @@
 'use client';
 import '@xyflow/react/dist/style.css';
 import { Button, Group, Text, useComputedColorScheme } from '@mantine/core';
+import { useMounted } from '@mantine/hooks';
 import {
   applyNodeChanges,
   Background,
@@ -110,6 +111,7 @@ export function ProductDiagram({
   const [arranging, setArranging] = useState(false);
   const [failed, setFailed] = useState(false);
   const scheme = useComputedColorScheme('light');
+  const mounted = useMounted();
   async function persist(view?: Viewport) {
     const camera = view ?? flow.current?.getViewport();
     if (!camera || conflict) return;
@@ -295,7 +297,7 @@ export function ProductDiagram({
           deleteKeyCode={null}
           multiSelectionKeyCode={null}
           nodesDraggable={!conflict && !arranging}
-          colorMode={scheme}
+          colorMode={mounted ? scheme : 'light'}
           defaultViewport={viewport}
           fitViewOptions={{ padding: 0.16 }}
           minZoom={0.05}
