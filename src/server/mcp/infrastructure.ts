@@ -46,6 +46,7 @@ import {
   planChanges,
 } from '@/server/domain/desired-state';
 import { DomainError, reportPublicError } from '@/server/domain/errors';
+import { getServiceImpact } from '@/server/domain/service-impact';
 
 const idField = { id: uuidSchema };
 const agentNameLimit = 200;
@@ -315,6 +316,26 @@ export function createInfrastructureServer(
     },
     async (input) =>
       run('apply_changes', () => applyChanges(pool, input, writeContext())),
+  );
+  server.registerTool(
+    'get_service_impact',
+    {
+      description:
+        'Кого потенциально затронет отказ сервиса: зависимые сервисы и продукты, путь, сила и команда. Только Service. Ничего не записывает.',
+      inputSchema: z.strictObject({
+        object_type: objectTypeSchema,
+        ...idField,
+      }),
+    },
+    async ({ object_type, id }) =>
+      run('get_service_impact', () => {
+        if (object_type !== 'Service')
+          throw new DomainError(400, {
+            code: 'VALIDATION_ERROR',
+            message: 'Влияние в этом срезе считается только для сервиса',
+          });
+        return getServiceImpact(pool, id);
+      }),
   );
   server.registerTool(
     'get_object_relations',

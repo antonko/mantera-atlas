@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
+import { ServiceImpactView } from '@/components/catalog/service-impact-view';
 import { AccountDetails } from '@/components/cloud-accounts/account-details';
 import { LoadError } from '@/components/cloud-accounts/load-error';
 import { ProductDiagramView } from '@/components/diagrams/product-diagram-view';
@@ -56,6 +57,21 @@ export async function EntityPage({
             <ProductDiagramView id={object.id} name={object.name} />
           ) : type === 'Service' && tab === 'diagram' ? (
             <ServiceDiagramView id={object.id} />
+          ) : null
+        }
+        impact={
+          type === 'Service' && tab === 'impact' ? (
+            <Suspense
+              fallback={
+                <ContentState
+                  kind="loading"
+                  title="Считаем влияние"
+                  description="Ищем сервисы и продукты, которых затронет отказ."
+                />
+              }
+            >
+              <ServiceImpactView id={object.id} />
+            </Suspense>
           ) : null
         }
         history={

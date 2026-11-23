@@ -18,6 +18,7 @@ import { InfoIcon } from '@phosphor-icons/react/dist/ssr/Info';
 import { KeyIcon } from '@phosphor-icons/react/dist/ssr/Key';
 import { LinkSimpleIcon } from '@phosphor-icons/react/dist/ssr/LinkSimple';
 import { PencilSimpleIcon } from '@phosphor-icons/react/dist/ssr/PencilSimple';
+import { WarningIcon } from '@phosphor-icons/react/dist/ssr/Warning';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -95,6 +96,7 @@ export function AccountDetails({
   description,
   history,
   diagram,
+  impact,
 }: {
   account: Entity;
   type: ObjectType;
@@ -102,6 +104,7 @@ export function AccountDetails({
   description: ReactNode;
   history: ReactNode;
   diagram?: ReactNode;
+  impact?: ReactNode;
 }) {
   const organization = relations?.outgoing.find(
     (row) => row.target_type === 'Organization',
@@ -135,8 +138,10 @@ export function AccountDetails({
   const searchParams = useSearchParams();
   const requestedTab = searchParams.get('tab');
   const hasDiagram = type === 'Product' || type === 'Service';
+  const hasImpact = type === 'Service';
   const activeTab =
     (hasDiagram && requestedTab === 'diagram') ||
+    (hasImpact && requestedTab === 'impact') ||
     requestedTab === 'relations' ||
     requestedTab === 'history'
       ? requestedTab
@@ -685,6 +690,14 @@ export function AccountDetails({
               Схема
             </Tabs.Tab>
           )}
+          {hasImpact && (
+            <Tabs.Tab
+              value="impact"
+              leftSection={<WarningIcon size={18} aria-hidden="true" />}
+            >
+              Влияние
+            </Tabs.Tab>
+          )}
           <Tabs.Tab
             value="history"
             leftSection={
@@ -768,6 +781,7 @@ export function AccountDetails({
           </div>
         </Tabs.Panel>
         {hasDiagram && <Tabs.Panel value="diagram">{diagram}</Tabs.Panel>}
+        {hasImpact && <Tabs.Panel value="impact">{impact}</Tabs.Panel>}
         <Tabs.Panel value="history">{historySection}</Tabs.Panel>
       </Tabs>
       {editor === 'details' && (
