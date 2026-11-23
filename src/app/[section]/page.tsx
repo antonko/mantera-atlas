@@ -26,13 +26,26 @@ export function generateStaticParams() {
     .map((item) => ({ section: item.href.slice(1) }));
 }
 
+function findSection(section: string) {
+  return navigationLinks.find((entry) => entry.href === `/${section}`);
+}
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ section: string }>;
+}) {
+  const { section } = await params;
+  return { title: findSection(section)?.label ?? 'Страница не найдена' };
+}
+
 export default async function Section({
   params,
 }: {
   params: Promise<{ section: string }>;
 }) {
   const { section } = await params;
-  const item = navigationLinks.find((entry) => entry.href === `/${section}`);
+  const item = findSection(section);
   if (!item) notFound();
   return (
     <>

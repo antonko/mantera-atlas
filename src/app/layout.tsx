@@ -20,7 +20,10 @@ const halvar = localFont({
 });
 
 export const metadata: Metadata = {
-  title: 'Atlas — каталог разработки и DevOps',
+  title: {
+    default: 'Страница не найдена — Atlas',
+    template: '%s — Atlas',
+  },
   description: 'Системы, сервисы и инфраструктура в одном пространстве',
 };
 

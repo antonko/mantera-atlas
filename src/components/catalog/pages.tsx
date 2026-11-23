@@ -9,7 +9,6 @@ import { MarkdownContent } from '@/components/ui/markdown';
 import { PageHeader } from '@/components/ui/page-header';
 import { getDatabasePool } from '@/server/db/client';
 import {
-  getEntityBySlug,
   getEntityRelations,
   getListSummaries,
   listEntities,
@@ -25,6 +24,8 @@ import { DomainError, reportPublicError } from '@/server/domain/errors';
 import { CreateEntityButton } from './create-entity-button';
 import { EntityHistory } from './entity-history';
 import { type CatalogListResult, EntityList } from './entity-list';
+import { catalogTitles, getPageEntity } from './page-metadata';
+
 export async function EntityPage({
   type,
   slug,
@@ -37,7 +38,7 @@ export async function EntityPage({
   if (!slugSchema.safeParse(slug).success) notFound();
   try {
     const pool = getDatabasePool();
-    const object = await getEntityBySlug(pool, type, slug);
+    const object = await getPageEntity(type, slug);
     const relations = await getEntityRelations(pool, type, object);
     return (
       <AccountDetails
@@ -103,21 +104,7 @@ export function CatalogPage({
   const pageSize = listQuerySchema.shape.page_size.safeParse(query.page_size);
   return (
     <>
-      <PageHeader
-        title={
-          {
-            Team: 'Команды',
-            Organization: 'Организации',
-            Product: 'Продукты',
-            Service: 'Сервисы',
-            Host: 'Серверы',
-            Repository: 'Репозитории',
-            KubernetesCluster: 'Kubernetes-кластеры',
-            DataResource: 'Ресурсы данных',
-            ExternalDependency: 'Внешние зависимости',
-          }[type]
-        }
-      >
+      <PageHeader title={catalogTitles[type]}>
         <CreateEntityButton type={type} />
       </PageHeader>
       <EntityList

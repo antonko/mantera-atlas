@@ -1,5 +1,6 @@
 import { Suspense } from 'react';
 import { CreateEntityButton } from '@/components/catalog/create-entity-button';
+import { catalogTitles } from '@/components/catalog/page-metadata';
 import { AccountList } from '@/components/cloud-accounts/account-list';
 import { LoadError } from '@/components/cloud-accounts/load-error';
 import { ContentState } from '@/components/ui/content-state';
@@ -9,6 +10,10 @@ import { getListSummaries } from '@/server/domain/catalog';
 import { listQuerySchema } from '@/server/domain/cloud-account-schema';
 import { listCloudAccounts } from '@/server/domain/cloud-accounts';
 import { reportPublicError } from '@/server/domain/errors';
+
+const title = catalogTitles.CloudAccount;
+export const metadata = { title };
+
 export const dynamic = 'force-dynamic';
 export default function Infrastructure({
   searchParams,
@@ -17,7 +22,7 @@ export default function Infrastructure({
 }) {
   return (
     <>
-      <PageHeader title="Облачные аккаунты">
+      <PageHeader title={title}>
         <CreateEntityButton type="CloudAccount" />
       </PageHeader>
       <section>

@@ -1,4 +1,8 @@
+import { entityMetadata } from '@/components/catalog/page-metadata';
 import { EntityPage } from '@/components/catalog/pages';
+
+export const generateMetadata = entityMetadata('Organization');
+
 export const dynamic = 'force-dynamic';
 export default async function Page({
   params,
