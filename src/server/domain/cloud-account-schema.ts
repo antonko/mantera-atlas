@@ -136,6 +136,7 @@ export const listQuerySchema = z.strictObject({
   page_size: z.coerce.number().int().min(1).max(100).default(50),
 });
 export const historyQuerySchema = z.strictObject({
+  scope: z.enum(['all', 'own', 'incoming']).default('all'),
   cursor: z
     .string()
     .regex(/^\d{1,19}$/)

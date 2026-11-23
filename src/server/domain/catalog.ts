@@ -831,7 +831,11 @@ export async function listChanges(pool: Pool, input: unknown = {}) {
             : key;
       conditions.push(
         key === 'object_id'
-          ? `(object_id = $${values.length} OR $${values.length}::uuid = ANY(related_object_ids))`
+          ? query.scope === 'own'
+            ? `object_id = $${values.length}`
+            : query.scope === 'incoming'
+              ? `(object_id <> $${values.length} AND $${values.length}::uuid = ANY(related_object_ids))`
+              : `(object_id = $${values.length} OR $${values.length}::uuid = ANY(related_object_ids))`
           : `${column} ${operator} $${values.length}`,
       );
     }

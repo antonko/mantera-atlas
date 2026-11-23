@@ -375,3 +375,9 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+
+@media (min-width: 48em) {
+  .historyScope {
+    align-self: flex-start;
+  }
+}

@@ -327,6 +327,28 @@ test('relations, inherited responsibility, related audit, archive restrictions, 
     { ...editable('Host', host), owner_team_id: team.id },
     context,
   );
+  const ownHistory = await getEntityHistory(pool, 'Team', team.id, {
+    scope: 'own',
+    limit: 1,
+  });
+  expect(ownHistory.items).toHaveLength(1);
+  expect(ownHistory.items[0].object_id).toBe(team.id);
+  const incomingHistory = await getEntityHistory(pool, 'Team', team.id, {
+    scope: 'incoming',
+    limit: 1,
+  });
+  expect(incomingHistory.items).toHaveLength(1);
+  expect(incomingHistory.items[0].object_id).not.toBe(team.id);
+  expect(incomingHistory.next_cursor).not.toBeNull();
+  const incomingNext = await getEntityHistory(pool, 'Team', team.id, {
+    scope: 'incoming',
+    limit: 1,
+    cursor: incomingHistory.next_cursor,
+  });
+  expect(incomingNext.items[0].event_id).not.toBe(
+    incomingHistory.items[0].event_id,
+  );
+  expect(incomingNext.items[0].object_id).not.toBe(team.id);
   const related = (await getEntityHistory(pool, 'Team', team.id)).items;
   expect(
     related.some(

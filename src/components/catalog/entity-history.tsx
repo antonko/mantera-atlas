@@ -15,12 +15,14 @@ export async function EntityHistory({
   try {
     const initial = await listChanges(getDatabasePool(), {
       object_id: object.id,
+      scope: 'own',
     });
     return (
       <AccountHistory
         initial={initial}
         id={object.id}
         revision={object.revision}
+        name={object.name}
         slug={object.slug}
         type={type}
       />
