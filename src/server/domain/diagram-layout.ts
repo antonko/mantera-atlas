@@ -1,0 +1,116 @@
+import type { Pool, PoolClient } from 'pg';
+import { z } from 'zod';
+import type {
+  dataResourceKinds,
+  hostRuntimes,
+  serviceKinds,
+  serviceWebExposures,
+} from './catalog-schema';
+import { DomainError } from './errors';
+
+const coordinate = z.number().min(-10_000_000).max(10_000_000);
+const point = z.strictObject({ x: coordinate, y: coordinate });
+const layoutSchema = z.strictObject({
+  positions: z.record(z.uuid(), point),
+  viewport: point.extend({ zoom: z.number().min(0.05).max(3) }),
+});
+export type Point = z.infer<typeof point>;
+export type DiagramLayout = z.infer<typeof layoutSchema>;
+export type ServicePlacement = {
+  id: string;
+  name: string;
+  kind: 'host' | 'cluster';
+  runtime: (typeof hostRuntimes)[number] | 'kubernetes' | null;
+};
+export type DiagramObject = {
+  id: string;
+  name: string;
+  slug: string;
+  kind: 'Service' | 'ExternalDependency' | 'DataResource';
+  member: boolean;
+  center?: boolean;
+  product_name: string | null;
+  service_kind: (typeof serviceKinds)[number] | null;
+  web_exposure: (typeof serviceWebExposures)[number] | null;
+  data_kind: (typeof dataResourceKinds)[number] | null;
+  runtime?: (typeof hostRuntimes)[number] | 'kubernetes' | null;
+  placements?: ServicePlacement[];
+  links: { title: string; url: string }[];
+};
+export type DiagramRelation = {
+  source: string;
+  target: string;
+  relation: 'depends_on' | 'integrates_with' | 'uses';
+};
+export type DiagramSnapshot = {
+  nodes: { id: string }[];
+  revision: number;
+  layout: DiagramLayout | null;
+};
+
+export async function saveDiagramLayout(
+  pool: Pool,
+  lock: 'products' | 'services',
+  objectId: string,
+  expected: number,
+  input: unknown,
+  read: (db: Pool | PoolClient, id: string) => Promise<DiagramSnapshot>,
+) {
+  const id = z.uuid().parse(objectId);
+  z.number().int().nonnegative().parse(expected);
+  const layout = layoutSchema.parse(input);
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN');
+    await db.query(
+      lock === 'products'
+        ? 'SELECT id FROM products WHERE id=$1 FOR UPDATE'
+        : 'SELECT id FROM services WHERE id=$1 FOR UPDATE',
+      [id],
+    );
+    const current = await read(db, id);
+    if (
+      current.revision !== expected ||
+      Object.keys(layout.positions).length !== current.nodes.length ||
+      current.nodes.some((node) => !layout.positions[node.id])
+    )
+      throw new DomainError(409, {
+        code: 'REVISION_CONFLICT',
+        message: 'Схема изменилась. Загрузите актуальную версию.',
+      });
+    const {
+      rows: [diagram],
+    } = await db.query(
+      `INSERT INTO diagrams(object_id,viewport) VALUES ($1,$2)
+      ON CONFLICT(object_id) DO UPDATE SET revision=diagrams.revision+1, viewport=excluded.viewport, updated_at=now()
+      RETURNING id,revision`,
+      [id, layout.viewport],
+    );
+    await db.query('DELETE FROM diagram_nodes WHERE diagram_id=$1', [
+      diagram.id,
+    ]);
+    await db.query(
+      `INSERT INTO diagram_nodes(diagram_id,node_key,object_id,x,y)
+      SELECT $1,'object:'||key,key::uuid,(value->>'x')::float8,(value->>'y')::float8 FROM jsonb_each($2)`,
+      [diagram.id, layout.positions],
+    );
+    await db.query(
+      `INSERT INTO audit_events(transaction_id,diagram_id,action,origin,actor_kind,revision,changed_fields,before,after)
+      VALUES(gen_random_uuid(),$1,$2,'web','anonymous',$3,ARRAY['positions','viewport'],$4,$5)`,
+      [
+        diagram.id,
+        expected ? 'update' : 'create',
+        diagram.revision,
+        current.layout,
+        layout,
+      ],
+    );
+    await db.query('COMMIT');
+    return Number(diagram.revision);
+  } catch (error) {
+    await db.query('ROLLBACK');
+    throw error;
+  } finally {
+    db.release();
+  }
+}

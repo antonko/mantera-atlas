@@ -86,9 +86,19 @@
   text-decoration: underline;
 }
 .kind {
+  overflow: hidden;
   color: var(--atlas-muted);
   font-size: 12px;
   line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.center {
+  border-color: color-mix(
+    in srgb,
+    var(--atlas-accent) 55%,
+    var(--atlas-border)
+  );
 }
 .boundary {
   position: absolute;
@@ -102,6 +112,12 @@
   color: var(--atlas-text);
   font-size: 13px;
   font-weight: 600;
+}
+.boundary span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .card .handle {
   opacity: 0;
@@ -117,6 +133,27 @@
 }
 :global([data-mantine-color-scheme="dark"]) .canvas {
   --diagram-edge: var(--atlas-border);
+}
+.stage:fullscreen,
+.stage.open {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  background: var(--atlas-surface);
+}
+.stage.open {
+  position: fixed;
+  inset: 0;
+  z-index: 600;
+}
+.stage:fullscreen .canvas,
+.stage.open .canvas {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
 }
 .canvas :global(.react-flow.react-flow) {
   --xy-background-pattern-dots-color-default: color-mix(

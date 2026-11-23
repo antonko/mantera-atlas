@@ -134,8 +134,9 @@ export function AccountDetails({
   ).length;
   const searchParams = useSearchParams();
   const requestedTab = searchParams.get('tab');
+  const hasDiagram = type === 'Product' || type === 'Service';
   const activeTab =
-    (type === 'Product' && requestedTab === 'diagram') ||
+    (hasDiagram && requestedTab === 'diagram') ||
     requestedTab === 'relations' ||
     requestedTab === 'history'
       ? requestedTab
@@ -676,7 +677,7 @@ export function AccountDetails({
           >
             Связи · {relationCount}
           </Tabs.Tab>
-          {type === 'Product' && (
+          {hasDiagram && (
             <Tabs.Tab
               value="diagram"
               leftSection={<GraphIcon size={18} aria-hidden="true" />}
@@ -766,9 +767,7 @@ export function AccountDetails({
             )}
           </div>
         </Tabs.Panel>
-        {type === 'Product' && (
-          <Tabs.Panel value="diagram">{diagram}</Tabs.Panel>
-        )}
+        {hasDiagram && <Tabs.Panel value="diagram">{diagram}</Tabs.Panel>}
         <Tabs.Panel value="history">{historySection}</Tabs.Panel>
       </Tabs>
       {editor === 'details' && (
