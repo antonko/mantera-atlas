@@ -1,6 +1,75 @@
 .card {
-  height: 92px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 108px;
   width: 240px;
+  padding: 16px;
+  background: var(--atlas-surface);
+  color: var(--atlas-text);
+  border: 1px solid var(--atlas-border);
+  border-radius: 12px;
+  font-size: 0.875rem;
+  box-shadow: 0 2px 4px color-mix(in srgb, var(--atlas-text) 5%, transparent);
+}
+.external {
+  border-style: dashed;
+}
+.foreign {
+  background: var(--atlas-well);
+}
+.storage {
+  border-radius: 28px;
+}
+.selected {
+  outline: 1.5px solid var(--diagram-edge-active);
+  outline-offset: 0;
+}
+.mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--atlas-accent-soft);
+  color: var(--atlas-link);
+}
+.external .mark,
+.closed .mark {
+  background: var(--atlas-hover);
+  color: var(--atlas-muted);
+}
+.links {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+.link {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--atlas-link);
+  font-size: 12px;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.link:hover {
+  text-decoration: underline;
+}
+.more {
+  flex: none;
+  color: var(--atlas-muted);
+  font-size: 12px;
+  line-height: 1.2;
+}
+.copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
 }
 .name {
   display: -webkit-box;
@@ -16,16 +85,43 @@
 .name:hover {
   text-decoration: underline;
 }
+.kind {
+  color: var(--atlas-muted);
+  font-size: 12px;
+  line-height: 1.2;
+}
 .boundary {
   position: absolute;
-  border: 1px dashed var(--atlas-muted);
+  border: 1px solid
+    color-mix(in srgb, var(--atlas-accent) 35%, var(--atlas-border));
   border-radius: 16px;
+  background: color-mix(in srgb, var(--atlas-accent) 8%, var(--atlas-well));
   pointer-events: none;
-  color: var(--atlas-muted);
+  z-index: -1;
   padding: 10px 24px;
-  font-size: 14px;
+  color: var(--atlas-text);
+  font-size: 13px;
+  font-weight: 600;
 }
 .card .handle {
   opacity: 0;
   pointer-events: none;
+}
+.canvas {
+  --diagram-edge: var(--atlas-muted);
+  --diagram-edge-active: color-mix(
+    in srgb,
+    var(--atlas-focus) 55%,
+    var(--atlas-muted)
+  );
+}
+:global([data-mantine-color-scheme="dark"]) .canvas {
+  --diagram-edge: var(--atlas-border);
+}
+.canvas :global(.react-flow.react-flow) {
+  --xy-background-pattern-dots-color-default: color-mix(
+    in srgb,
+    var(--atlas-muted) 45%,
+    var(--atlas-border)
+  );
 }

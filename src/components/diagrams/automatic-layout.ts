@@ -27,15 +27,14 @@ export async function automaticLayout(graph: {
   const auto = Object.fromEntries(
     (layout.children ?? []).map((n) => [n.id, { x: n.x ?? 0, y: n.y ?? 0 }]),
   );
-  const outside =
-    Math.max(
-      ...graph.nodes
-        .filter((n) => n.kind === 'Service')
-        .map((n) => auto[n.id].x),
-    ) +
+  const storage =
+    Math.max(...graph.nodes.filter((n) => n.member).map((n) => auto[n.id].x)) +
     width +
     130;
+  const outside = graph.nodes.some((n) => n.kind === 'DataResource')
+    ? storage + width + 100
+    : storage;
   for (const n of graph.nodes)
-    if (n.kind === 'ExternalDependency') auto[n.id].x = outside;
+    if (!n.member) auto[n.id].x = n.kind === 'DataResource' ? storage : outside;
   return restorePositions(graph.nodes, auto);
 }

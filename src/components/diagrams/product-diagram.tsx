@@ -22,7 +22,13 @@ import Link from 'next/link';
 import { useMemo, useRef, useState } from 'react';
 import { arrangeDiagram, saveDiagram } from '@/app/products/diagram-actions';
 import { ObjectIcon } from '@/components/catalog/object-icon';
+import {
+  dataResourceKindLabels,
+  serviceKindLabels,
+  serviceWebExposureLabels,
+} from '@/components/cloud-accounts/labels';
 import styles from '@/components/demos/demos.module.css';
+import { entityPaths } from '@/server/domain/catalog-schema';
 import type {
   DiagramLayout,
   DiagramObject,
@@ -34,10 +40,30 @@ import css from './product-diagram.module.css';
 import { route, svgPath } from './route';
 
 type Card = Node<DiagramObject, 'card'>;
+function caption(data: DiagramObject) {
+  if (data.kind === 'ExternalDependency') return 'Внешняя система';
+  if (data.kind === 'DataResource')
+    return data.data_kind
+      ? dataResourceKindLabels[data.data_kind]
+      : 'Хранилище';
+  const kind = data.service_kind
+    ? serviceKindLabels[data.service_kind]
+    : 'Сервис';
+  if (!data.member) return `${kind} · ${data.product_name ?? 'без продукта'}`;
+  return data.web_exposure === 'public' ? `${kind} · Публичный` : kind;
+}
+const variants = {
+  ExternalDependency: css.external,
+  DataResource: css.storage,
+  Service: '',
+};
 function CardNode({ data, selected }: NodeProps<Card>) {
+  const [first, ...rest] = data.links;
+  const variant =
+    data.kind === 'Service' && !data.member ? css.foreign : variants[data.kind];
   return (
     <div
-      className={`${styles.node} ${selected ? styles.selected : ''} ${css.card}`}
+      className={`${css.card} ${variant} ${data.kind !== 'Service' || data.web_exposure !== 'public' ? css.closed : ''} ${selected ? css.selected : ''}`}
     >
       <Handle
         className={css.handle}
@@ -45,17 +71,49 @@ function CardNode({ data, selected }: NodeProps<Card>) {
         position={Position.Left}
         isConnectable={false}
       />
-      <div className={styles.nodeType}>
-        <ObjectIcon type={data.kind} size={16} />
-        {data.kind === 'Service' ? 'Сервис' : 'Внешняя система'}
-      </div>
-      <Link
-        title={data.name}
-        className={css.name}
-        href={`${data.kind === 'Service' ? '/services' : '/external-dependencies'}/${data.slug}`}
+      <span
+        className={css.mark}
+        title={
+          data.web_exposure
+            ? serviceWebExposureLabels[data.web_exposure]
+            : undefined
+        }
       >
-        {data.name}
-      </Link>
+        <ObjectIcon type={data.kind} size={18} />
+      </span>
+      <span className={css.copy}>
+        <Link
+          title={data.name}
+          className={css.name}
+          href={`${entityPaths[data.kind]}/${data.slug}`}
+        >
+          {data.name}
+        </Link>
+        <span className={css.kind} title={caption(data)}>
+          {caption(data)}
+        </span>
+        {first && (
+          <span className={css.links}>
+            <a
+              className={`${css.link} nodrag nopan`}
+              href={first.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={first.url}
+            >
+              {first.title}
+            </a>
+            {rest.length > 0 && (
+              <span
+                className={css.more}
+                title={rest.map((link) => link.title).join(', ')}
+              >
+                +{rest.length}
+              </span>
+            )}
+          </span>
+        )}
+      </span>
       <Handle
         className={css.handle}
         type="source"
@@ -66,6 +124,11 @@ function CardNode({ data, selected }: NodeProps<Card>) {
   );
 }
 const nodeTypes = { card: CardNode };
+const relationLabels = {
+  depends_on: 'зависит от',
+  integrates_with: 'интегрируется',
+  uses: 'использует',
+};
 const edgeTypes = {
   routed: ({ data, markerEnd, style }: EdgeProps) => (
     <BaseEdge markerEnd={markerEnd} style={style} path={String(data?.path)} />
@@ -185,31 +248,36 @@ export function ProductDiagram({
       return {
         id: r.source + r.target,
         ...r,
-        ariaLabel: `${names[r.source]} → ${names[r.target]}`,
+        ariaLabel: `${names[r.source]} → ${names[r.target]} (${relationLabels[r.relation]})`,
         type: 'routed',
         markerEnd: {
           type: MarkerType.ArrowClosed,
-          color: active ? 'var(--atlas-focus)' : 'var(--atlas-muted)',
+          width: 14,
+          height: 14,
+          color: active ? 'var(--diagram-edge-active)' : 'var(--diagram-edge)',
         },
         data: {
           path: svgPath(path),
         },
         style: {
-          stroke: active ? 'var(--atlas-focus)' : 'var(--atlas-muted)',
-          strokeWidth: active ? 3 : 1.6,
+          stroke: active ? 'var(--diagram-edge-active)' : 'var(--diagram-edge)',
+          strokeWidth: active ? 1.5 : 1.25,
           opacity: selected && !active ? 0.35 : 1,
         },
       };
     });
   }, [nodes, relations, selected]);
-  const members = nodes.filter((n) => n.data.kind === 'Service');
+  const members = nodes.filter((n) => n.data.member);
+  const storages = objects.filter((o) => o.kind === 'DataResource').length;
   const x = Math.min(...members.map((n) => n.position.x)) - 24,
-    y = Math.min(...members.map((n) => n.position.y)) - 46;
+    y = Math.min(...members.map((n) => n.position.y)) - 56;
   return (
     <section className={styles.diagramCard} aria-label="Схема продукта">
       <div className={styles.diagramToolbar}>
         <Text size="sm">
-          Сервисы · {members.length}　 Связи · {relations.length}
+          Сервисы · {members.length}　 Хранилища · {storages}　 Внешние ·{' '}
+          {objects.length - members.length - storages}　 Связи ·{' '}
+          {relations.length}
         </Text>
         <Group gap="xs">
           <Text size="sm" role="status">
@@ -264,7 +332,7 @@ export function ProductDiagram({
           </Button>
         </Group>
       </div>
-      <div className={styles.canvas}>
+      <div className={`${styles.canvas} ${css.canvas}`}>
         <ReactFlow<Card>
           nodes={nodes}
           edges={edges}
@@ -332,7 +400,7 @@ export function ProductDiagram({
               <span>{name}</span>
             </div>
           </ViewportPortal>
-          <Background gap={24} />
+          <Background gap={24} size={2} />
           <Controls
             showInteractive={false}
             onZoomIn={() => requestAnimationFrame(() => void persist())}

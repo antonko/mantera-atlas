@@ -1,6 +1,6 @@
 import type { DiagramObject, Point } from '@/server/domain/product-diagram';
 export const width = 240;
-export const height = 92;
+export const height = 108;
 export function restorePositions(
   nodes: DiagramObject[],
   automatic: Record<string, Point>,

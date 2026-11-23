@@ -1,5 +1,10 @@
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
+import type {
+  dataResourceKinds,
+  serviceKinds,
+  serviceWebExposures,
+} from './catalog-schema';
 import { DomainError } from './errors';
 
 const coordinate = z.number().min(-10_000_000).max(10_000_000);
@@ -14,9 +19,19 @@ export type DiagramObject = {
   id: string;
   name: string;
   slug: string;
-  kind: 'Service' | 'ExternalDependency';
+  kind: 'Service' | 'ExternalDependency' | 'DataResource';
+  member: boolean;
+  product_name: string | null;
+  service_kind: (typeof serviceKinds)[number] | null;
+  web_exposure: (typeof serviceWebExposures)[number] | null;
+  data_kind: (typeof dataResourceKinds)[number] | null;
+  links: { title: string; url: string }[];
 };
-export type DiagramRelation = { source: string; target: string };
+export type DiagramRelation = {
+  source: string;
+  target: string;
+  relation: 'depends_on' | 'integrates_with' | 'uses';
+};
 
 async function readDiagram(db: Pool | PoolClient, id: string) {
   const {
@@ -27,13 +42,17 @@ async function readDiagram(db: Pool | PoolClient, id: string) {
     revision: number;
     layout: DiagramLayout | null;
   }>(
-    `WITH members AS (SELECT id, name, slug FROM services WHERE product_id=$1 AND archived_at IS NULL),
-    edges AS (SELECT g.source_id AS source,g.target_id AS target FROM graph_edges g
+    `WITH members AS (SELECT id, name, slug, kind AS service_kind, web_exposure, links FROM services WHERE product_id=$1 AND archived_at IS NULL),
+    edges AS (SELECT g.source_id AS source,g.target_id AS target,g.relation_type AS relation FROM graph_edges g
       JOIN members m ON m.id=g.source_id WHERE
-      (g.relation_type='depends_on' AND g.target_id IN (SELECT id FROM members))
-      OR (g.relation_type='integrates_with' AND EXISTS (SELECT 1 FROM external_dependencies e WHERE e.id=g.target_id AND e.archived_at IS NULL))),
-    nodes AS (SELECT *, 'Service' AS kind FROM members UNION ALL
-      SELECT id,name,slug,'ExternalDependency' FROM external_dependencies WHERE id IN (SELECT target FROM edges))
+      (g.relation_type='depends_on' AND EXISTS (SELECT 1 FROM services s WHERE s.id=g.target_id AND s.archived_at IS NULL))
+      OR (g.relation_type='integrates_with' AND EXISTS (SELECT 1 FROM external_dependencies e WHERE e.id=g.target_id AND e.archived_at IS NULL))
+      OR (g.relation_type='uses' AND EXISTS (SELECT 1 FROM data_resources r WHERE r.id=g.target_id AND r.archived_at IS NULL))),
+    nodes AS (SELECT id, name, slug, 'Service' AS kind, true AS member, NULL AS product_name, service_kind, web_exposure, NULL AS data_kind, links FROM members UNION ALL
+      SELECT s.id, s.name, s.slug, 'Service', false, p.name, s.kind, s.web_exposure, NULL, s.links FROM services s LEFT JOIN products p ON p.id=s.product_id
+        WHERE s.id IN (SELECT target FROM edges WHERE relation='depends_on') AND s.id NOT IN (SELECT id FROM members) UNION ALL
+      SELECT id, name, slug, 'DataResource', false, NULL, NULL, NULL, kind, links FROM data_resources WHERE id IN (SELECT target FROM edges WHERE relation='uses') UNION ALL
+      SELECT id, name, slug, 'ExternalDependency', false, NULL, NULL, NULL, NULL, links FROM external_dependencies WHERE id IN (SELECT target FROM edges))
     SELECT COALESCE((SELECT jsonb_agg(nodes ORDER BY slug,id) FROM nodes),'[]') AS nodes,
       COALESCE((SELECT jsonb_agg(edges ORDER BY source,target) FROM edges),'[]') AS edges,
       COALESCE(d.revision,0) AS revision,
