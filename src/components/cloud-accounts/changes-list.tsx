@@ -8,7 +8,7 @@ import {
   TextInput,
 } from '@mantine/core';
 import { useDebouncedCallback } from '@mantine/hooks';
-import { useRef, useState } from 'react';
+import { Suspense, use, useRef, useState } from 'react';
 import { loadChanges } from '@/app/catalog/actions';
 import { ContentState } from '@/components/ui/content-state';
 import type { CatalogEvent as AuditEvent } from '@/server/domain/catalog-schema';
@@ -17,12 +17,12 @@ import { origins } from '@/server/domain/cloud-account-schema';
 import styles from './accounts.module.css';
 import { EventList } from './history';
 import { actionLabels, options } from './labels';
-export function ChangesList({
-  initial,
-}: {
-  initial: { items: AuditEvent[]; next_cursor: string | null };
-}) {
-  const [data, setData] = useState(initial);
+
+type ChangesPage = { items: AuditEvent[]; next_cursor: string | null };
+type InitialChanges = ReturnType<typeof loadChanges>;
+
+export function ChangesList({ initial }: { initial: InitialChanges }) {
+  const [data, setData] = useState<ChangesPage>();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [filters, setFilters] = useState<Record<string, string>>({});
@@ -30,11 +30,11 @@ export function ChangesList({
     {},
   );
   const requestId = useRef(0);
-  async function load(more = false, values = filters) {
+  async function load(values = filters, previous?: ChangesPage) {
     const request = ++requestId.current;
     setLoading(true);
     setError('');
-    const query = more
+    const query = previous
       ? activeFilters
       : Object.fromEntries(Object.entries(values).filter(([, value]) => value));
     try {
@@ -46,17 +46,17 @@ export function ChangesList({
         ...(query.to
           ? { to: new Date(`${query.to}+03:00`).toISOString() }
           : {}),
-        ...(more && data.next_cursor ? { cursor: data.next_cursor } : {}),
+        ...(previous?.next_cursor ? { cursor: previous.next_cursor } : {}),
       });
       if (request !== requestId.current) return;
       if (result.ok) {
         setData({
-          items: more
-            ? [...data.items, ...result.value.items]
+          items: previous
+            ? [...previous.items, ...result.value.items]
             : result.value.items,
           next_cursor: result.value.next_cursor,
         });
-        if (!more) setActiveFilters(query);
+        if (!previous) setActiveFilters(query);
       } else setError(result.error.message);
     } catch {
       if (request === requestId.current)
@@ -66,14 +66,14 @@ export function ChangesList({
     }
   }
   const search = useDebouncedCallback((values: Record<string, string>) => {
-    void load(false, values);
+    void load(values);
   }, 350);
   const change = (key: string, value: string | null, immediate = false) => {
     const next = { ...filters, [key]: value ?? '' };
     setFilters(next);
     ++requestId.current;
     search.cancel();
-    if (immediate || !value) void load(false, next);
+    if (immediate || !value) void load(next);
     else search(next);
   };
   return (
@@ -165,46 +165,100 @@ export function ChangesList({
           onClick={() => {
             search.cancel();
             setFilters({});
-            void load(false, {});
+            void load({});
           }}
         >
           Сбросить
         </Button>
       </form>
-      {error && (
+      <Suspense
+        fallback={
+          <ContentState
+            kind="loading"
+            title="Загружаем журнал"
+            description="Читаем события каталога."
+          />
+        }
+      >
+        <ChangesResults
+          data={data}
+          initial={initial}
+          loading={loading}
+          error={error}
+          filtered={Object.values(activeFilters).some(Boolean)}
+          moreDisabled={loading || search.isPending()}
+          onRetry={() => void load()}
+          onMore={(previous) => void load(activeFilters, previous)}
+        />
+      </Suspense>
+    </Stack>
+  );
+}
+
+function ChangesResults({
+  data,
+  initial,
+  loading,
+  error,
+  filtered,
+  moreDisabled,
+  onRetry,
+  onMore,
+}: {
+  data?: ChangesPage;
+  initial: InitialChanges;
+  loading: boolean;
+  error: string;
+  filtered: boolean;
+  moreDisabled: boolean;
+  onRetry: () => void;
+  onMore: (previous: ChangesPage) => void;
+}) {
+  const result = data ? { ok: true as const, value: data } : use(initial);
+  const message = error || (result.ok ? '' : result.error.message);
+  return (
+    <Stack gap="lg">
+      {message && (
         <ContentState
           kind="error"
           title="Журнал недоступен"
-          description={error}
-          onRetry={() => {
-            void load();
-          }}
+          description={message}
+          onRetry={onRetry}
         />
       )}
-      <Text size="sm" c="dimmed" role="status" aria-live="polite">
-        {loading ? 'Обновляем журнал…' : `Событий: ${data.items.length}`}
-      </Text>
-      <div aria-busy={loading}>
-        {!data.items.length && Object.values(activeFilters).some(Boolean) ? (
-          <ContentState
-            kind="empty"
-            title="Ничего не найдено"
-            description="Измените или сбросьте фильтры журнала."
-          />
-        ) : (
-          <EventList items={data.items} />
-        )}
-      </div>
-      {data.next_cursor && (
-        <Button
-          variant="default"
-          disabled={loading || search.isPending()}
-          onClick={() => {
-            void load(true);
-          }}
-        >
-          Ещё события
-        </Button>
+      {result.ok && (
+        <>
+          <Text size="sm" c="dimmed" role="status" aria-live="polite">
+            {loading
+              ? 'Обновляем журнал…'
+              : `Событий: ${result.value.items.length}`}
+          </Text>
+          <div aria-busy={loading}>
+            {!result.value.items.length && filtered ? (
+              <ContentState
+                kind="empty"
+                title="Ничего не найдено"
+                description="Измените или сбросьте фильтры журнала."
+              />
+            ) : (
+              <EventList items={result.value.items} />
+            )}
+          </div>
+          {result.value.next_cursor && (
+            <Button
+              variant="default"
+              disabled={moreDisabled}
+              onClick={() => onMore(result.value)}
+            >
+              Ещё события
+            </Button>
+          )}
+        </>
+      )}
+      {!result.ok && loading && (
+        <Text size="sm" c="dimmed" role="status">
+          Обновляем журнал…
+        </Text>
       )}
     </Stack>
   );

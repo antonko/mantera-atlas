@@ -7,6 +7,7 @@ import {
   Highlight,
   Pagination,
   Select,
+  type SelectProps,
   Stack,
   Table,
   Text,
@@ -18,7 +19,14 @@ import { CaretUpIcon } from '@phosphor-icons/react/dist/ssr/CaretUp';
 import { StackIcon } from '@phosphor-icons/react/dist/ssr/Stack';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useLayoutEffect, useRef, useState, useTransition } from 'react';
+import {
+  Suspense,
+  use,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useTransition,
+} from 'react';
 import {
   clusterManagementLabels,
   criticalityLabels,
@@ -28,6 +36,7 @@ import {
   repositoryKindLabels,
   serviceKindLabels,
 } from '@/components/cloud-accounts/labels';
+import { LoadError } from '@/components/cloud-accounts/load-error';
 import { ContentState } from '@/components/ui/content-state';
 import type { ListSummary, RelationOptions } from '@/server/domain/catalog';
 import {
@@ -45,17 +54,28 @@ import {
   OrganizationLink,
 } from './list-context';
 import { ObjectIcon } from './object-icon';
+
+type FilterChoices = Promise<{ options: RelationOptions; error?: string }>;
+
+export type CatalogListResult =
+  | {
+      data: { items: Entity[]; total: number; page: number; page_size: number };
+      summaries: Record<string, ListSummary>;
+      placements: RelationOptions;
+    }
+  | { error: string; canReset: boolean };
+
 export function EntityList({
   type,
-  data,
+  results,
   choices,
-  summaries,
+  pageSize,
   query,
 }: {
   type: Exclude<ObjectType, 'CloudAccount'>;
-  data: { items: Entity[]; total: number; page: number; page_size: number };
-  choices: RelationOptions;
-  summaries: Record<string, ListSummary>;
+  results: Promise<CatalogListResult>;
+  choices: FilterChoices;
+  pageSize: number;
   query: Record<string, string | string[] | undefined>;
 }) {
   const router = useRouter();
@@ -90,7 +110,7 @@ export function EntityList({
       Object.entries(values).filter(([key, value]) => value && key !== 'page'),
     );
     params.set('page', String(page));
-    params.set('page_size', String(data.page_size));
+    params.set('page_size', String(pageSize));
     return `${entityPaths[type]}?${params}`;
   }
   const paginationDisabled = pending || (filters.q ?? '') !== (active.q ?? '');
@@ -125,35 +145,15 @@ export function EntityList({
     requestedQuery.current = queryString;
     setFilters(Object.fromEntries(new URLSearchParams(queryString)));
   }, [queryString, search]);
-  const highlight = (value: string) => (
-    <Highlight
-      component="span"
-      inherit
-      highlight={active.q?.trim() || []}
-      highlightStyles={{
-        background: 'var(--atlas-accent-soft)',
-        color: 'var(--atlas-text)',
-        fontWeight: 700,
-      }}
-    >
-      {value}
-    </Highlight>
-  );
   const accountFilter = (
-    <Select
+    <RelationFilter
+      choices={choices}
+      target="CloudAccount"
       label="Облачный аккаунт"
       placeholder="Все аккаунты"
-      searchable
-      clearable
       clearButtonProps={{ 'aria-label': 'Очистить облачный аккаунт' }}
       value={filters.cloud_account_id || null}
       onChange={(value) => change('cloud_account_id', value)}
-      data={choices
-        .filter((choice) => choice.object_type === 'CloudAccount')
-        .map((choice) => ({
-          value: choice.id,
-          label: choice.name + (choice.archived_at ? ' (в архиве)' : ''),
-        }))}
     />
   );
   const mainFilter = {
@@ -189,27 +189,6 @@ export function EntityList({
             label: 'Организация-заказчик',
           }
         : null;
-  const placements = new Map(choices.map((choice) => [choice.id, choice]));
-  const renderPlacement = (item: Entity) => {
-    const id =
-      'host_id' in item
-        ? (item.host_id ?? item.kubernetes_cluster_id ?? item.cloud_account_id)
-        : 'cloud_account_id' in item
-          ? item.cloud_account_id
-          : null;
-    const placement = id ? placements.get(id) : undefined;
-    return placement ? (
-      <div className={styles.metaLine}>
-        <ObjectIcon type={placement.object_type} size={16} />
-        <Link href={`${entityPaths[placement.object_type]}/${placement.slug}`}>
-          {placement.name}
-          {placement.archived_at ? ' (в архиве)' : ''}
-        </Link>
-      </div>
-    ) : (
-      <Text size="sm">Не указано</Text>
-    );
-  };
   const attentionFilter = (
     <Select
       label="Внимание"
@@ -224,7 +203,7 @@ export function EntityList({
     />
   );
   return (
-    <Stack gap="lg" aria-busy={pending}>
+    <Stack gap="lg">
       {type === 'Team' ? (
         <div className={styles.advancedFilters}>{attentionFilter}</div>
       ) : (
@@ -335,22 +314,13 @@ export function EntityList({
               {(type === 'DataResource' || type === 'KubernetesCluster') &&
                 accountFilter}
               {parentFilter && (
-                <Select
+                <RelationFilter
+                  choices={choices}
+                  target={parentFilter.type}
                   label={parentFilter.label}
-                  searchable
-                  clearable
                   clearButtonProps={{ 'aria-label': 'Очистить фильтр' }}
                   value={filters[parentFilter.key] || null}
                   onChange={(value) => change(parentFilter.key, value)}
-                  data={choices
-                    .filter(
-                      (choice) => choice.object_type === parentFilter.type,
-                    )
-                    .map((choice) => ({
-                      value: choice.id,
-                      label:
-                        choice.name + (choice.archived_at ? ' (в архиве)' : ''),
-                    }))}
                 />
               )}
               {type === 'Host' && (
@@ -384,31 +354,162 @@ export function EntityList({
                     value={filters.criticality || null}
                     onChange={(value) => change('criticality', value)}
                   />
-                  {(['owner_team_id'] as const).map((key) => (
-                    <Select
-                      key={key}
-                      label="Собственный владелец"
-                      searchable
-                      clearable
-                      clearButtonProps={{ 'aria-label': 'Очистить фильтр' }}
-                      value={filters[key] || null}
-                      onChange={(value) => change(key, value)}
-                      data={choices
-                        .filter((choice) => choice.object_type === 'Team')
-                        .map((choice) => ({
-                          value: choice.id,
-                          label:
-                            choice.name +
-                            (choice.archived_at ? ' (в архиве)' : ''),
-                        }))}
-                    />
-                  ))}
+                  <RelationFilter
+                    choices={choices}
+                    target="Team"
+                    label="Собственный владелец"
+                    clearButtonProps={{ 'aria-label': 'Очистить фильтр' }}
+                    value={filters.owner_team_id || null}
+                    onChange={(value) => change('owner_team_id', value)}
+                  />
                 </>
               )}
             </div>
           </div>
         </form>
       )}
+      <Suspense
+        fallback={
+          <ContentState
+            kind="loading"
+            title="Загружаем каталог"
+            description="Читаем записи"
+          />
+        }
+      >
+        <EntityResults
+          type={type}
+          results={results}
+          queryText={active.q}
+          filtered={filtered}
+          pending={pending}
+          paginationDisabled={paginationDisabled}
+          onPageChange={(page) => {
+            search.cancel();
+            apply(active, page, false);
+          }}
+        />
+      </Suspense>
+    </Stack>
+  );
+}
+
+function RelationFilter({
+  choices,
+  target,
+  ...props
+}: Omit<SelectProps, 'data'> & { choices: FilterChoices; target: string }) {
+  return (
+    <Suspense
+      fallback={
+        <Select
+          {...props}
+          searchable
+          clearable
+          disabled
+          placeholder="Загружаем варианты…"
+        />
+      }
+    >
+      <RelationSelect choices={choices} target={target} {...props} />
+    </Suspense>
+  );
+}
+
+function RelationSelect({
+  choices,
+  target,
+  ...props
+}: Omit<SelectProps, 'data'> & { choices: FilterChoices; target: string }) {
+  const { options, error } = use(choices);
+  return (
+    <Select
+      {...props}
+      searchable
+      clearable
+      disabled={Boolean(error)}
+      placeholder={error ? 'Варианты недоступны' : props.placeholder}
+      data={options
+        .filter((choice) => choice.object_type === target)
+        .map((choice) => ({
+          value: choice.id,
+          label: choice.name + (choice.archived_at ? ' (в архиве)' : ''),
+        }))}
+    />
+  );
+}
+
+function EntityResults({
+  type,
+  results,
+  queryText,
+  filtered,
+  pending,
+  paginationDisabled,
+  onPageChange,
+}: {
+  type: Exclude<ObjectType, 'CloudAccount'>;
+  results: Promise<CatalogListResult>;
+  queryText?: string;
+  filtered: boolean;
+  pending: boolean;
+  paginationDisabled: boolean;
+  onPageChange: (page: number) => void;
+}) {
+  const result = use(results);
+  if ('error' in result) {
+    return (
+      <Stack align="center" gap="sm">
+        <LoadError message={result.error} />
+        {result.canReset && (
+          <Button component="a" variant="default" href={entityPaths[type]}>
+            Сбросить фильтры
+          </Button>
+        )}
+      </Stack>
+    );
+  }
+
+  const { data, summaries, placements: placementOptions } = result;
+  const highlight = (value: string) => (
+    <Highlight
+      component="span"
+      inherit
+      highlight={queryText?.trim() || []}
+      highlightStyles={{
+        background: 'var(--atlas-accent-soft)',
+        color: 'var(--atlas-text)',
+        fontWeight: 700,
+      }}
+    >
+      {value}
+    </Highlight>
+  );
+  const placements = new Map(
+    placementOptions.map((choice) => [choice.id, choice]),
+  );
+  const renderPlacement = (item: Entity) => {
+    const id =
+      'host_id' in item
+        ? (item.host_id ?? item.kubernetes_cluster_id ?? item.cloud_account_id)
+        : 'cloud_account_id' in item
+          ? item.cloud_account_id
+          : null;
+    const placement = id ? placements.get(id) : undefined;
+    return placement ? (
+      <div className={styles.metaLine}>
+        <ObjectIcon type={placement.object_type} size={16} />
+        <Link href={`${entityPaths[placement.object_type]}/${placement.slug}`}>
+          {placement.name}
+          {placement.archived_at ? ' (в архиве)' : ''}
+        </Link>
+      </div>
+    ) : (
+      <Text size="sm">Не указано</Text>
+    );
+  };
+  return (
+    <Stack gap="lg">
       <Text size="sm" c="dimmed" role="status" aria-live="polite">
         {pending ? 'Обновляем список…' : `Найдено: ${data.total}`}
       </Text>
@@ -701,10 +802,7 @@ export function EntityList({
             value={data.page}
             total={Math.ceil(data.total / data.page_size)}
             disabled={paginationDisabled}
-            onChange={(page) => {
-              search.cancel();
-              apply(active, page, false);
-            }}
+            onChange={onPageChange}
           />
         </Group>
       )}
