@@ -1,18 +1,16 @@
 'use client';
 
-import { Badge, Group, Text, Title } from '@mantine/core';
+import { Group, Text, Title } from '@mantine/core';
 import styles from './ui.module.css';
 
 export function PageHeader({
   title,
   description,
-  demo = false,
   children,
   preserveCase = false,
 }: {
   title: string;
   description?: string;
-  demo?: boolean;
   preserveCase?: boolean;
   children?: React.ReactNode;
 }) {
@@ -25,15 +23,13 @@ export function PageHeader({
         wrap="wrap"
       >
         <div className={styles.heading}>
-          <Group gap="sm" mb={description ? 'sm' : 0}>
-            <Title
-              order={1}
-              className={preserveCase ? styles.objectTitle : undefined}
-            >
-              {title}
-            </Title>
-            {demo && <Badge color="gray">Демо</Badge>}
-          </Group>
+          <Title
+            order={1}
+            className={preserveCase ? styles.objectTitle : undefined}
+            mb={description ? 'sm' : 0}
+          >
+            {title}
+          </Title>
           {description && (
             <Text c="dimmed" maw="44rem">
               {description}

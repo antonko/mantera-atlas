@@ -1,5 +1,7 @@
 # Проверка UI-основы
 
+Демо-маршруты `/ui`, `/ui/form` и `/ui/diagram` удалены. Шаги ниже описывают проверку на 15.11.2026.
+
 1. `pnpm install --frozen-lockfile`, `pnpm dev`; открыть http://localhost:3000.
    Для UI-демо БД не требуется. Node/pnpm — по package.json.
 2. Пройти все ссылки из [контракта](contracts/ui.md), Back/Forward, неизвестный URL.

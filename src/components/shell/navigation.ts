@@ -10,7 +10,6 @@ import { GitForkIcon } from '@phosphor-icons/react/dist/ssr/GitFork';
 import { GraphIcon } from '@phosphor-icons/react/dist/ssr/Graph';
 import { HardDrivesIcon } from '@phosphor-icons/react/dist/ssr/HardDrives';
 import { LinkIcon } from '@phosphor-icons/react/dist/ssr/Link';
-import { PaletteIcon } from '@phosphor-icons/react/dist/ssr/Palette';
 import { UsersThreeIcon } from '@phosphor-icons/react/dist/ssr/UsersThree';
 
 export const navigation = [
@@ -128,24 +127,3 @@ type NavigationLink = {
 export const navigationLinks = navigation.flatMap<NavigationLink>((item) =>
   'children' in item ? [...item.children] : [item],
 );
-
-export const foundationNavigation = [
-  {
-    href: '/ui',
-    label: 'Основа интерфейса',
-    icon: PaletteIcon,
-    description: 'Компоненты и состояния',
-  },
-  {
-    href: '/ui/diagram',
-    label: 'Демо схемы',
-    icon: GitBranchIcon,
-    description: 'Перемещение блоков и навигация по полотну',
-  },
-  {
-    href: '/ui/form',
-    label: 'Демо формы',
-    icon: CubeIcon,
-    description: 'Поля, валидация и результат',
-  },
-] as const;

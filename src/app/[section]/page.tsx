@@ -54,7 +54,7 @@ export default async function Section({
         <ContentState
           kind="empty"
           title="Раздел в разработке"
-          description="Здесь появятся данные каталога. Пока можно изучить схему и форму в разделе «Основа интерфейса»."
+          description="Здесь появятся данные каталога."
         />
       </section>
     </>

@@ -7,11 +7,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { ThemeToggle } from '@/theme/theme-toggle';
 import { CatalogSpotlight } from './catalog-spotlight';
-import {
-  foundationNavigation,
-  navigation,
-  navigationLinks,
-} from './navigation';
+import { navigation, navigationLinks } from './navigation';
 import styles from './shell.module.css';
 
 function Brand() {
@@ -26,7 +22,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [opened, { open, close }] = useDisclosure(false);
-  const section = [...navigationLinks, ...foundationNavigation].find(
+  const section = navigationLinks.find(
     (item) =>
       item.href === pathname ||
       (item.href !== '/' && pathname.startsWith(`${item.href}/`)),
@@ -137,7 +133,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </main>
         <footer className={styles.footer}>
           <span>© Mantera Digital</span>
-          <Link href="/ui">Основа интерфейса</Link>
         </footer>
       </div>
       <Drawer

@@ -150,10 +150,6 @@
   font-size: 0.875rem;
   color: var(--atlas-muted);
 }
-.footer a {
-  color: var(--atlas-muted);
-  text-underline-offset: 0.25rem;
-}
 .skip {
   position: fixed;
   top: 0.5rem;

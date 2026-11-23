@@ -35,7 +35,6 @@ import {
   serviceKindLabels,
   serviceWebExposureLabels,
 } from '@/components/cloud-accounts/labels';
-import styles from '@/components/demos/demos.module.css';
 import { entityPaths } from '@/server/domain/catalog-schema';
 import type {
   DiagramLayout,
@@ -379,10 +378,10 @@ export function DiagramCanvas({
   return (
     <section
       ref={stage}
-      className={`${styles.diagramCard} ${css.stage} ${expanded ? css.open : ''}`}
+      className={`${css.diagramCard} ${css.stage} ${expanded ? css.open : ''}`}
       aria-label={label}
     >
-      <div className={styles.diagramToolbar}>
+      <div className={css.diagramToolbar}>
         <Text size="sm">{summary}</Text>
         <Group gap="xs">
           <Text size="sm" role="status">
@@ -451,7 +450,7 @@ export function DiagramCanvas({
           </ActionIcon>
         </Group>
       </div>
-      <div className={`${styles.canvas} ${css.canvas}`}>
+      <div className={css.canvas}>
         <ReactFlow<Card>
           nodes={nodes}
           edges={edges}

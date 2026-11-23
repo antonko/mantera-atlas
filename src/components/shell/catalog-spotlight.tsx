@@ -11,11 +11,11 @@ import {
   entityLabels,
   entityPaths,
 } from '@/server/domain/catalog-schema';
-import { foundationNavigation, navigationLinks } from './navigation';
+import { navigationLinks } from './navigation';
 import styles from './shell.module.css';
 
 const [searchStore, search] = createSpotlight();
-const sections = [...navigationLinks, ...foundationNavigation];
+const sections = navigationLinks;
 const listId = 'atlas-search-results';
 const optionId = (id: string) => `${listId}-${id}`;
 const setOptionId = (id: string) => (button: HTMLButtonElement | null) => {
