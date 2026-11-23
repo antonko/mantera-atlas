@@ -91,15 +91,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className={styles.brandBlock}>
           <Brand />
           <Text size="sm" c="dimmed">
-            Разработка и DevOps
+            Каталог архитектуры
           </Text>
         </div>
         {links()}
         <div className={styles.sideFoot}>
           <Text size="sm" c="dimmed">
-            Единое пространство
-            <br />
-            для систем и их связей
+            Контур: Production
           </Text>
         </div>
       </aside>
@@ -144,9 +142,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {children}
         </main>
         <footer className={styles.footer}>
-          <span>
-            Atlas <span aria-hidden="true">·</span> Каталог разработки и DevOps
-          </span>
+          <span>© Mantera Digital</span>
           <Link href="/ui">Основа интерфейса</Link>
         </footer>
       </div>

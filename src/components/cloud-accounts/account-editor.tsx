@@ -523,6 +523,7 @@ function EntityEditorForm({
                         entityFieldsSchemas[type].shape,
                       ).filter(
                         (field) =>
+                          (type !== 'Team' || field !== 'external_keys') &&
                           JSON.stringify(
                             (
                               error.current as unknown as Record<
@@ -531,11 +532,11 @@ function EntityEditorForm({
                               >
                             )[field],
                           ) !==
-                          JSON.stringify(
-                            (draft as unknown as Record<string, unknown>)[
-                              field
-                            ],
-                          ),
+                            JSON.stringify(
+                              (draft as unknown as Record<string, unknown>)[
+                                field
+                              ],
+                            ),
                       )}
                     />
                     <Button

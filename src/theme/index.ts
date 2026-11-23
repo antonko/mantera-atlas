@@ -19,6 +19,7 @@ export const theme = createTheme({
     'var(--font-halvar), Bahnschrift, Roboto, "Helvetica Neue", Arial, sans-serif',
   primaryColor: 'teal',
   primaryShade: 6,
+  cursorType: 'pointer',
   autoContrast: true,
   respectReducedMotion: true,
   colors: {

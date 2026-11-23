@@ -443,61 +443,63 @@ export function EntityDetailsFields({
           </div>
         ))}
       </div>
-      <div className={styles.externalKeys}>
-        <Group justify="space-between">
-          <Title order={3}>Внешние ключи</Title>
-          <Button
-            variant="default"
-            size="sm"
-            disabled={form.values.external_keys.length >= 50}
-            onClick={() =>
-              form.insertListItem('external_keys', {
-                key: '',
-                url: null,
-              })
-            }
-          >
-            Добавить внешний ключ
-          </Button>
-        </Group>
-        <Text size="sm" c="dimmed" mt="xs">
-          Укажите внешний ID. Если он уникален только внутри источника,
-          поставьте ID источника перед двоеточием.
-        </Text>
-        {form.values.external_keys.map((entry, index) => (
-          <div
-            className={`${styles.row} ${styles.entry}`}
-            key={form.key(`external_keys.${index}`)}
-          >
-            <TextInput
-              className={styles.rowField}
-              label={`Внешний ключ ${index + 1}`}
-              placeholder="Например, 84721"
-              withAsterisk
-              {...form.getInputProps(`external_keys.${index}.key`)}
-            />
-            <TextInput
-              className={styles.rowField}
-              label={`URL внешнего ресурса ${index + 1}`}
-              {...form.getInputProps(`external_keys.${index}.url`)}
-              value={entry.url ?? ''}
-              onChange={(event) =>
-                form.setFieldValue(
-                  `external_keys.${index}.url`,
-                  event.currentTarget.value || null,
-                )
-              }
-            />
+      {type !== 'Team' && (
+        <div className={styles.externalKeys}>
+          <Group justify="space-between">
+            <Title order={3}>Внешние ключи</Title>
             <Button
               variant="default"
-              onClick={() => form.removeListItem('external_keys', index)}
-              aria-label={`Удалить внешний ключ ${index + 1}`}
+              size="sm"
+              disabled={form.values.external_keys.length >= 50}
+              onClick={() =>
+                form.insertListItem('external_keys', {
+                  key: '',
+                  url: null,
+                })
+              }
             >
-              Удалить
+              Добавить внешний ключ
             </Button>
-          </div>
-        ))}
-      </div>
+          </Group>
+          <Text size="sm" c="dimmed" mt="xs">
+            Укажите внешний ID. Если он уникален только внутри источника,
+            поставьте ID источника перед двоеточием.
+          </Text>
+          {form.values.external_keys.map((entry, index) => (
+            <div
+              className={`${styles.row} ${styles.entry}`}
+              key={form.key(`external_keys.${index}`)}
+            >
+              <TextInput
+                className={styles.rowField}
+                label={`Внешний ключ ${index + 1}`}
+                placeholder="Например, 84721"
+                withAsterisk
+                {...form.getInputProps(`external_keys.${index}.key`)}
+              />
+              <TextInput
+                className={styles.rowField}
+                label={`URL внешнего ресурса ${index + 1}`}
+                {...form.getInputProps(`external_keys.${index}.url`)}
+                value={entry.url ?? ''}
+                onChange={(event) =>
+                  form.setFieldValue(
+                    `external_keys.${index}.url`,
+                    event.currentTarget.value || null,
+                  )
+                }
+              />
+              <Button
+                variant="default"
+                onClick={() => form.removeListItem('external_keys', index)}
+                aria-label={`Удалить внешний ключ ${index + 1}`}
+              >
+                Удалить
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
     </>
   );
 }

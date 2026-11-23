@@ -25,6 +25,9 @@ textarea {
 a {
   text-underline-offset: 0.2em;
 }
+a[href]:not([aria-disabled="true"], [data-disabled]) {
+  cursor: pointer;
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

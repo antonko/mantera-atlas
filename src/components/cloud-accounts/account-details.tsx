@@ -685,7 +685,7 @@ export function AccountDetails({
               {information}
               {descriptionSection}
               {!productOverview && links}
-              {account.external_keys.length > 0 && (
+              {type !== 'Team' && account.external_keys.length > 0 && (
                 <section className={ui.card}>
                   <Title
                     order={2}
