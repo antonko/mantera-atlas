@@ -38,6 +38,7 @@ import {
 } from '@/server/domain/catalog-schema';
 import styles from './catalog.module.css';
 import {
+  AttentionBadge,
   ListRelations,
   ListResponsibility,
   ListStatus,
@@ -481,11 +482,7 @@ export function EntityList({
                     <Text size="sm" c="dimmed">
                       {highlight(item.slug)}
                     </Text>
-                    {item.needs_attention && (
-                      <Badge color="yellow" mt="xs">
-                        Требует внимания
-                      </Badge>
-                    )}
+                    {item.needs_attention && <AttentionBadge mt="xs" />}
                     {'product_id' in item && item.kind && (
                       <Text size="sm" c="dimmed">
                         {serviceKindLabels[item.kind]}
@@ -494,7 +491,7 @@ export function EntityList({
                     {(type === 'Team' ||
                       type === 'ExternalDependency' ||
                       type === 'Organization') &&
-                      item.description && (
+                      item.description?.trim() && (
                         <Text
                           size="sm"
                           c="dimmed"

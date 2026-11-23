@@ -366,6 +366,11 @@
   overflow-wrap: anywhere;
 }
 
+.attention {
+  border-inline-start: 2px solid var(--mantine-color-yellow-6);
+  padding-inline-start: var(--mantine-spacing-sm);
+}
+
 .attentionNote {
   overflow-wrap: anywhere;
   white-space: pre-wrap;

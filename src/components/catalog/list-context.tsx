@@ -1,6 +1,14 @@
-import { Anchor, Badge, Group, Stack, Text } from '@mantine/core';
+import {
+  Anchor,
+  Badge,
+  type BadgeProps,
+  Group,
+  Stack,
+  Text,
+} from '@mantine/core';
 import { GraphIcon } from '@phosphor-icons/react/dist/ssr/Graph';
 import { UsersIcon } from '@phosphor-icons/react/dist/ssr/Users';
+import { WarningCircleIcon } from '@phosphor-icons/react/dist/ssr/WarningCircle';
 import Link from 'next/link';
 import {
   criticalityLabels,
@@ -82,6 +90,18 @@ export function ListRelations({
   );
 }
 
+export function AttentionBadge({ mt }: { mt?: BadgeProps['mt'] }) {
+  return (
+    <Badge
+      color="yellow"
+      leftSection={<WarningCircleIcon size={14} aria-hidden="true" />}
+      mt={mt}
+    >
+      Требует внимания
+    </Badge>
+  );
+}
+
 export function ListStatus({
   lifecycle,
   criticality,
@@ -94,13 +114,9 @@ export function ListStatus({
   return (
     <Group gap="xs">
       <Badge
-        color={
-          lifecycle === 'planned'
-            ? 'blue'
-            : lifecycle === 'deprecated'
-              ? 'yellow'
-              : 'gray'
-        }
+        color={lifecycle === 'planned' ? 'blue' : 'gray'}
+        variant={lifecycle === 'deprecated' ? 'outline' : 'light'}
+        c={lifecycle === 'deprecated' ? 'var(--atlas-muted)' : undefined}
       >
         {lifecycleLabels[lifecycle]}
       </Badge>

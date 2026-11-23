@@ -23,6 +23,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { type ReactNode, useRef, useState, useTransition } from 'react';
 import {
+  AttentionBadge,
   ListResponsibility,
   ListStatus,
   OrganizationLink,
@@ -241,9 +242,9 @@ export function AccountDetails({
     <>
       {status && <div className={styles.detailStatus}>{status}</div>}
       {account.needs_attention && (
-        <Stack gap="xs" mb="md">
+        <Stack gap={4} mb="md" className={styles.attention}>
           <div>
-            <Badge color="yellow">Требует внимания</Badge>
+            <AttentionBadge />
           </div>
           {account.attention_note && (
             <Text size="sm" className={styles.attentionNote}>
@@ -589,13 +590,13 @@ export function AccountDetails({
       )}
     </section>
   );
-  const descriptionSection = (
+  const descriptionSection = description && (
     <section className={ui.card}>
       <Title order={2} mb="md" className={presentation.sectionTitle}>
         <FileTextIcon size={20} aria-hidden="true" />
         Описание
       </Title>
-      {description || <Text c="dimmed">Описание не указано</Text>}
+      {description}
     </section>
   );
   const metadata = (

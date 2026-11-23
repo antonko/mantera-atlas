@@ -41,9 +41,9 @@ export async function EntityPage({
         type={type}
         relations={relations}
         description={
-          object.description && (
+          object.description?.trim() ? (
             <MarkdownContent>{object.description}</MarkdownContent>
-          )
+          ) : null
         }
         history={
           tab === 'history' && (

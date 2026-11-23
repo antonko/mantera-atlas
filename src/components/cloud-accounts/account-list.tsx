@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { z } from 'zod';
 import {
+  AttentionBadge,
   ListRelations,
   ListResponsibility,
   ListStatus,
@@ -65,9 +66,7 @@ export function AccountList({
                 >
                   {account.provider}
                 </Badge>
-                {account.needs_attention && (
-                  <Badge color="yellow">Требует внимания</Badge>
-                )}
+                {account.needs_attention && <AttentionBadge />}
                 <ListStatus
                   lifecycle={account.lifecycle}
                   criticality={account.criticality}
@@ -89,14 +88,16 @@ export function AccountList({
                   organization={summaries[account.id].organization}
                 />
               </Text>
-              <Text
-                size="sm"
-                c="dimmed"
-                lineClamp={2}
-                title={account.description || undefined}
-              >
-                {account.description || 'Без описания'}
-              </Text>
+              {account.description?.trim() && (
+                <Text
+                  size="sm"
+                  c="dimmed"
+                  lineClamp={2}
+                  title={account.description}
+                >
+                  {account.description}
+                </Text>
+              )}
               <div className={styles.listContext}>
                 <ListResponsibility
                   value={summaries[account.id].responsibility}
