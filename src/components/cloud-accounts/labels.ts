@@ -28,7 +28,11 @@ export const repositoryKindLabels = {
 import type {
   clusterManagementKinds,
   dataResourceKinds,
+  ObjectType,
 } from '@/server/domain/catalog-schema';
+
+export const showsExternalKeys = (type: ObjectType) =>
+  type !== 'Team' && type !== 'Organization';
 
 export const dataResourceKindLabels = {
   postgres: 'PostgreSQL',

@@ -48,6 +48,7 @@ import {
   serviceKindLabels,
   serviceLinkFields,
   serviceWebExposureLabels,
+  showsExternalKeys,
 } from './labels';
 
 const editorSchema = accountFieldsSchema
@@ -90,7 +91,9 @@ export function editorFields(account: Entity | null): EditorFields {
 export function editable(type: ObjectType, values: EditorFields) {
   return Object.fromEntries(
     Object.entries(values).filter(
-      ([key]) => key in entityFieldsSchemas[type].shape,
+      ([key]) =>
+        key in entityFieldsSchemas[type].shape &&
+        (key !== 'external_keys' || showsExternalKeys(type)),
     ),
   );
 }
@@ -443,7 +446,7 @@ export function EntityDetailsFields({
           </div>
         ))}
       </div>
-      {type !== 'Team' && (
+      {showsExternalKeys(type) && (
         <div className={styles.externalKeys}>
           <Group justify="space-between">
             <Title order={3}>Внешние ключи</Title>

@@ -58,6 +58,12 @@ type RestoreVersion = (
   expected: number,
 ) => Promise<string | undefined>;
 
+function visibleEventFields(event: AuditEvent) {
+  return event.object_type === 'Organization'
+    ? event.changed_fields.filter((field) => field !== 'external_keys')
+    : event.changed_fields;
+}
+
 export function EventList({
   items,
   object,
@@ -88,7 +94,7 @@ export function EventList({
             object?.id === event.object_id &&
             object?.type === event.object_type;
           const current = own && object.revision === event.revision;
-          const fields = event.changed_fields;
+          const fields = visibleEventFields(event);
           return (
             <li key={event.event_id}>
               <UnstyledButton
@@ -133,7 +139,7 @@ export function EventList({
                             .slice(0, 3)
                             .map((field) => fieldLabels[field] ?? field)
                             .join(', ')
-                        : 'Без изменений полей'}
+                        : 'Нет изменений для отображения'}
                       {fields.length > 3 && ` +${fields.length - 3}`}
                     </Text>
                     <Text span size="xs" c="dimmed">
@@ -276,7 +282,7 @@ function EventDrawer({
             <SnapshotDiff
               before={event.before}
               after={event.after}
-              fields={event.changed_fields}
+              fields={visibleEventFields(event)}
             />
           </Stack>
           <Divider />
@@ -326,9 +332,10 @@ function EventDrawer({
       >
         <Stack>
           <Text>
-            Будут восстановлены поля, исходящие связи, внешние ключи и статус
-            архива выбранной версии. Откат создаст новую версию объекта и
-            сохранит историю.
+            {event?.object_type === 'Organization'
+              ? 'Будет восстановлено состояние организации из выбранной версии.'
+              : 'Будут восстановлены поля, исходящие связи, внешние ключи и статус архива выбранной версии.'}{' '}
+            Откат создаст новую версию объекта и сохранит историю.
           </Text>
           <Group justify="flex-end">
             <Button

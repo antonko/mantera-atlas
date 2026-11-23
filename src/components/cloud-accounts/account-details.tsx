@@ -49,6 +49,7 @@ import {
   serviceKindLabels,
   serviceLinkFields,
   serviceWebExposureLabels,
+  showsExternalKeys,
 } from './labels';
 
 const EditEntityDetails = dynamic(() =>
@@ -686,7 +687,7 @@ export function AccountDetails({
               {information}
               {descriptionSection}
               {!productOverview && links}
-              {type !== 'Team' && account.external_keys.length > 0 && (
+              {showsExternalKeys(type) && account.external_keys.length > 0 && (
                 <section className={ui.card}>
                   <Title
                     order={2}

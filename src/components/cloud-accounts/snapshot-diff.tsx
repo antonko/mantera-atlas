@@ -67,7 +67,7 @@ export function SnapshotDiff({
     <Stack gap="md">
       {fields.length === 0 && (
         <Text size="sm" c="dimmed">
-          Значения полей не изменились.
+          Нет изменений для отображения.
         </Text>
       )}
       {fields.map((field) => (

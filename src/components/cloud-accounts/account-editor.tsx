@@ -42,6 +42,7 @@ import {
   editorFields,
   useEditorForm,
 } from './entity-editor-fields';
+import { showsExternalKeys } from './labels';
 import { SnapshotDiff } from './snapshot-diff';
 
 type DrawerOptions = {
@@ -523,7 +524,8 @@ function EntityEditorForm({
                         entityFieldsSchemas[type].shape,
                       ).filter(
                         (field) =>
-                          (type !== 'Team' || field !== 'external_keys') &&
+                          (field !== 'external_keys' ||
+                            showsExternalKeys(type)) &&
                           JSON.stringify(
                             (
                               error.current as unknown as Record<

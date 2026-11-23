@@ -228,7 +228,7 @@ export function EntityList({
                   DataResource: 'Название, движок, стек, внешний ключ',
                   KubernetesCluster: 'Название, стек, внешний ключ',
                   ExternalDependency: 'Название, описание или внешний ключ',
-                  Organization: 'Название, описание или внешний ключ',
+                  Organization: 'Название или описание',
                   Product: 'Название, заказчик или внешний ключ',
                   Service: 'Название, продукт, стек или внешний ключ',
                 }[type]
