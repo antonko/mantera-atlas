@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
 import { AccountDetails } from '@/components/cloud-accounts/account-details';
 import { LoadError } from '@/components/cloud-accounts/load-error';
+import { ProductDiagramView } from '@/components/diagrams/product-diagram-view';
 import { ContentState } from '@/components/ui/content-state';
 import { MarkdownContent } from '@/components/ui/markdown';
 import { PageHeader } from '@/components/ui/page-header';
@@ -46,6 +47,11 @@ export async function EntityPage({
         description={
           object.description?.trim() ? (
             <MarkdownContent>{object.description}</MarkdownContent>
+          ) : null
+        }
+        diagram={
+          type === 'Product' && tab === 'diagram' ? (
+            <ProductDiagramView id={object.id} name={object.name} />
           ) : null
         }
         history={

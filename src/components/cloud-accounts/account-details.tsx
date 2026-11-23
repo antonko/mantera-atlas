@@ -94,12 +94,14 @@ export function AccountDetails({
   relations,
   description,
   history,
+  diagram,
 }: {
   account: Entity;
   type: ObjectType;
   relations?: Relations;
   description: ReactNode;
   history: ReactNode;
+  diagram?: ReactNode;
 }) {
   const organization = relations?.outgoing.find(
     (row) => row.target_type === 'Organization',
@@ -133,7 +135,9 @@ export function AccountDetails({
   const searchParams = useSearchParams();
   const requestedTab = searchParams.get('tab');
   const activeTab =
-    requestedTab === 'relations' || requestedTab === 'history'
+    (type === 'Product' && requestedTab === 'diagram') ||
+    requestedTab === 'relations' ||
+    requestedTab === 'history'
       ? requestedTab
       : 'overview';
   const router = useRouter();
@@ -672,6 +676,14 @@ export function AccountDetails({
           >
             Связи · {relationCount}
           </Tabs.Tab>
+          {type === 'Product' && (
+            <Tabs.Tab
+              value="diagram"
+              leftSection={<GraphIcon size={18} aria-hidden="true" />}
+            >
+              Схема
+            </Tabs.Tab>
+          )}
           <Tabs.Tab
             value="history"
             leftSection={
@@ -754,6 +766,9 @@ export function AccountDetails({
             )}
           </div>
         </Tabs.Panel>
+        {type === 'Product' && (
+          <Tabs.Panel value="diagram">{diagram}</Tabs.Panel>
+        )}
         <Tabs.Panel value="history">{historySection}</Tabs.Panel>
       </Tabs>
       {editor === 'details' && (

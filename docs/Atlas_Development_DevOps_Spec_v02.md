@@ -145,7 +145,7 @@
 
 | Центр | Вопрос | Что на схеме |
 |---|---|---|
-| `Product` | Из чего состоит продукт | `Service` этого продукта и `ExternalDependency`, к которым они ходят |
+| `Product` | Из чего состоит продукт | `Service` этого продукта со связями `depends_on` между ними и `ExternalDependency`, к которым они ходят |
 | `Service` | Как сервис устроен и где работает | `Repository`, другие `Service` по `depends_on`, `ExternalDependency`, `Host` и `KubernetesCluster` по `runs_on` (с runtime), `DataResource` по `uses` |
 | `Host`, `KubernetesCluster` | Что здесь запущено | `Service` и `DataResource` с `runs_on` на этот объект; `CloudAccount` по `hosted_in` |
 | `DataResource` | Кто использует эту базу, очередь или бакет | `Service` с `uses` и их `Product`; одно место размещения по `runs_on` или `hosted_in` |

@@ -36,6 +36,13 @@
       "when": 1795370768810,
       "tag": "0004_object_attention",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795456323490,
+      "tag": "0005_product_diagrams",
+      "breakpoints": true
     }
   ]
 }

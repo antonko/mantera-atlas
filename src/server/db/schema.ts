@@ -4,6 +4,7 @@ import {
   boolean,
   check,
   customType,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -279,6 +280,29 @@ export const externalKeys = pgTable(
     index('external_key_owner').on(table.object_type, table.object_id),
   ],
 );
+export const diagrams = pgTable('diagrams', {
+  id: uuid().primaryKey().defaultRandom(),
+  object_id: uuid().notNull().unique(),
+  viewport: jsonb().notNull(),
+  settings: jsonb().notNull().default({}),
+  revision: integer().notNull().default(1),
+  created_at: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  updated_at: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});
+export const diagramNodes = pgTable(
+  'diagram_nodes',
+  {
+    diagram_id: uuid()
+      .notNull()
+      .references(() => diagrams.id),
+    node_key: text().notNull(),
+    object_id: uuid().notNull(),
+    x: doublePrecision().notNull(),
+    y: doublePrecision().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.diagram_id, table.node_key] })],
+);
+
 export const auditEvents = pgTable(
   'audit_events',
   {
