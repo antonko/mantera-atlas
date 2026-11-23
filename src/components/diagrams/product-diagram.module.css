@@ -19,8 +19,11 @@
 .foreign {
   background: var(--atlas-well);
 }
+.service {
+  border-color: var(--atlas-accent);
+}
 .storage {
-  border-radius: 28px;
+  border-color: var(--mantine-color-blue-5);
 }
 .selected {
   outline: 1.5px solid var(--diagram-edge-active);
@@ -94,11 +97,7 @@
   white-space: nowrap;
 }
 .center {
-  border-color: color-mix(
-    in srgb,
-    var(--atlas-accent) 55%,
-    var(--atlas-border)
-  );
+  border-color: var(--atlas-accent);
 }
 .boundary {
   position: absolute;
@@ -133,6 +132,13 @@
 }
 :global([data-mantine-color-scheme="dark"]) .canvas {
   --diagram-edge: var(--atlas-border);
+}
+:global([data-mantine-color-scheme="dark"]) .service,
+:global([data-mantine-color-scheme="dark"]) .center {
+  border-color: var(--mantine-color-teal-4);
+}
+:global([data-mantine-color-scheme="dark"]) .storage {
+  border-color: var(--mantine-color-blue-4);
 }
 .stage:fullscreen,
 .stage.open {

@@ -88,7 +88,7 @@ function serverLabel(placements: ServicePlacement[]) {
 const variants = {
   ExternalDependency: css.external,
   DataResource: css.storage,
-  Service: '',
+  Service: css.service,
 };
 function href(data: DiagramObject) {
   const path = `${entityPaths[data.kind]}/${data.slug}`;
