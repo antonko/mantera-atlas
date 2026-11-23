@@ -30,7 +30,7 @@ import type {
 } from '@/server/domain/product-diagram';
 import { height, width } from './positions';
 import css from './product-diagram.module.css';
-import { route } from './route';
+import { route, svgPath } from './route';
 
 type Card = Node<DiagramObject, 'card'>;
 function CardNode({ data, selected }: NodeProps<Card>) {
@@ -38,7 +38,12 @@ function CardNode({ data, selected }: NodeProps<Card>) {
     <div
       className={`${styles.node} ${selected ? styles.selected : ''} ${css.card}`}
     >
-      <Handle type="target" position={Position.Left} isConnectable={false} />
+      <Handle
+        className={css.handle}
+        type="target"
+        position={Position.Left}
+        isConnectable={false}
+      />
       <div className={styles.nodeType}>
         <ObjectIcon type={data.kind} size={16} />
         {data.kind === 'Service' ? 'Сервис' : 'Внешняя система'}
@@ -50,7 +55,12 @@ function CardNode({ data, selected }: NodeProps<Card>) {
       >
         {data.name}
       </Link>
-      <Handle type="source" position={Position.Right} isConnectable={false} />
+      <Handle
+        className={css.handle}
+        type="source"
+        position={Position.Right}
+        isConnectable={false}
+      />
     </div>
   );
 }
@@ -134,7 +144,41 @@ export function ProductDiagram({
     const locations = Object.fromEntries(nodes.map((n) => [n.id, n.position]));
     const names = Object.fromEntries(nodes.map((n) => [n.id, n.data.name]));
     const boxes = nodes.map((n) => n.position);
-    return relations.map((r, i) => {
+    const ports = (
+      side: 'source' | 'target',
+      opposite: 'source' | 'target',
+    ) => {
+      const groups = Map.groupBy(relations, (relation) => relation[side]);
+      const offsets = new Map<DiagramRelation, number>();
+      for (const group of groups.values()) {
+        group.sort(
+          (a, b) =>
+            locations[a[opposite]].y - locations[b[opposite]].y ||
+            locations[a[opposite]].x - locations[b[opposite]].x,
+        );
+        const spacing = Math.min(18, (height - 24) / group.length);
+        group.forEach((relation, index) => {
+          offsets.set(
+            relation,
+            height / 2 + (index - (group.length - 1) / 2) * spacing,
+          );
+        });
+      }
+      return offsets;
+    };
+    const outgoing = ports('source', 'target');
+    const incoming = ports('target', 'source');
+    const previous: Point[][] = [];
+    return relations.map((r) => {
+      const source = locations[r.source];
+      const target = locations[r.target];
+      const path = route(
+        { x: source.x + width, y: source.y + (outgoing.get(r) ?? height / 2) },
+        { x: target.x, y: target.y + (incoming.get(r) ?? height / 2) },
+        boxes,
+        previous,
+      );
+      previous.push(path);
       const active = r.source === selected || r.target === selected;
       return {
         id: r.source + r.target,
@@ -146,7 +190,7 @@ export function ProductDiagram({
           color: active ? 'var(--atlas-focus)' : 'var(--atlas-muted)',
         },
         data: {
-          path: route(locations[r.source], locations[r.target], boxes, i % 4),
+          path: svgPath(path),
         },
         style: {
           stroke: active ? 'var(--atlas-focus)' : 'var(--atlas-muted)',
