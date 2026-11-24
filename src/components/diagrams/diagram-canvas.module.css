@@ -221,3 +221,10 @@
     padding: 1rem;
   }
 }
+.canvas :global(.react-flow__edge-text) {
+  font: 500 12px var(--mantine-font-family);
+  fill: var(--atlas-text);
+}
+.canvas :global(.react-flow__edge-textbg) {
+  fill: var(--atlas-well);
+}

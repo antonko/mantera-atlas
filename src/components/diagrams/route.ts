@@ -1,134 +1,164 @@
-import type { Point } from '@/server/domain/product-diagram';
+import type { DiagramRelation, Point } from '@/server/domain/diagram-layout';
+import { type Box, gap, route } from './orthogonal-path';
 import { height, width } from './positions';
 
-export function svgPath(points: Point[]) {
+function svgPath(points: Point[]) {
   return points.map((p, i) => `${i ? 'L' : 'M'} ${p.x} ${p.y}`).join(' ');
 }
 
-function intersections(path: Point[], previous: Point[][]) {
-  let cost = 0;
-  for (const other of previous) {
-    for (let i = 1; i < path.length; i++) {
-      const a = path[i - 1],
-        b = path[i];
-      for (let j = 1; j < other.length; j++) {
-        const c = other[j - 1],
-          d = other[j];
-        const overlapX =
-          Math.min(Math.max(a.x, b.x), Math.max(c.x, d.x)) -
-          Math.max(Math.min(a.x, b.x), Math.min(c.x, d.x));
-        const overlapY =
-          Math.min(Math.max(a.y, b.y), Math.max(c.y, d.y)) -
-          Math.max(Math.min(a.y, b.y), Math.min(c.y, d.y));
-        if (overlapX >= 0 && overlapY >= 0)
-          cost += overlapX > 0 || overlapY > 0 ? 4 : 1;
-      }
+type Side = 'left' | 'right' | 'top' | 'bottom';
+
+function horizontal(side: Side) {
+  return side === 'left' || side === 'right';
+}
+function port(node: Point, side: Side, offset: number): Point {
+  if (horizontal(side))
+    return { x: node.x + (side === 'right' ? width : 0), y: offset };
+  return { x: offset, y: node.y + (side === 'bottom' ? height : 0) };
+}
+function stub(p: Point, side: Side): Point {
+  return {
+    x: p.x + (side === 'right' ? gap : side === 'left' ? -gap : 0),
+    y: p.y + (side === 'bottom' ? gap : side === 'top' ? -gap : 0),
+  };
+}
+const opposite: Record<Side, Side> = {
+  left: 'right',
+  right: 'left',
+  top: 'bottom',
+  bottom: 'top',
+};
+type Endpoint = {
+  node: Point;
+  side: Side;
+  offset: number;
+  desired: number;
+  single: boolean;
+};
+
+const relationLabels = {
+  depends_on: 'зависит от',
+  integrates_with: 'интегрируется с',
+  uses: 'использует',
+};
+
+function labelPosition(path: Point[], label: string, occupied: Box[]) {
+  // Резервируем место под подпись по обе стороны от линии.
+  const w = label.length * 7.5 + 10,
+    h = 22;
+  const segments = path
+    .slice(1)
+    .map((b, i) => {
+      const a = path[i];
+      const length = Math.abs(b.x - a.x) + Math.abs(b.y - a.y);
+      return { a, b, room: length - (a.y === b.y ? w : h) };
+    })
+    .sort((a, b) => b.room - a.room);
+  for (const { a, b } of segments) {
+    for (const t of [0.5, 0.3, 0.7]) {
+      const x = a.x + (b.x - a.x) * t,
+        y = a.y + (b.y - a.y) * t;
+      if (
+        occupied.some(
+          (p) =>
+            x + w / 2 > p.x &&
+            x - w / 2 < p.x + p.width &&
+            y + h / 2 > p.y &&
+            y - h / 2 < p.y + p.height,
+        )
+      )
+        continue;
+      occupied.push({ x: x - w / 2, y: y - h / 2, width: w, height: h });
+      return { x, y };
     }
   }
-  return cost;
+  // Когда после ручного перемещения места нет, текст остаётся в подсказке стрелки.
+  return undefined;
 }
 
-// Ищем ломаную по свободным горизонтальным и вертикальным коридорам вокруг карточек.
-export function route(
-  start: Point,
-  end: Point,
-  boxes: Point[],
-  previous: Point[][],
+export function routeRelations(
+  locations: Record<string, Point>,
+  relations: DiagramRelation[],
+  headers: Box[] = [],
 ) {
-  const gap = 12;
-  const from = { x: start.x + gap, y: start.y },
-    to = { x: end.x - gap, y: end.y };
-  const blocked = (a: Point, b: Point) =>
-    boxes.some(
-      (p) =>
-        Math.max(a.x, b.x) > p.x &&
-        Math.min(a.x, b.x) < p.x + width &&
-        Math.max(a.y, b.y) > p.y &&
-        Math.min(a.y, b.y) < p.y + height,
-    );
-  if (to.x >= from.x) {
-    if (start.y === end.y && !blocked(start, end)) return [start, end];
-    let best: Point[] | undefined;
-    let cost = Infinity;
-    for (const fraction of [0.5, 0.33, 0.67, 0.17, 0.83, 0, 1]) {
-      const middle = from.x + (to.x - from.x) * fraction;
-      const bends = [
-        start,
-        { x: middle, y: start.y },
-        { x: middle, y: end.y },
-        end,
-      ];
-      if (bends.slice(1).some((p, i) => blocked(bends[i], p))) continue;
-      const score = intersections(bends, previous);
-      if (score < cost) {
-        best = bends;
-        cost = score;
-      }
-      if (score === 0) break;
-    }
-    if (best) return best;
+  const boxes = [
+    ...Object.values(locations).map((p) => ({ ...p, width, height })),
+    ...headers,
+  ];
+  const groups = new Map<string, Endpoint[]>();
+  function endpoint(id: string, side: Side, neighbor: Point) {
+    const node = locations[id];
+    const desired = horizontal(side)
+      ? neighbor.y + height / 2
+      : neighbor.x + width / 2;
+    const end = { node, side, desired, offset: 0, single: false };
+    const key = `${id}:${side}`;
+    const group = groups.get(key);
+    if (group) group.push(end);
+    else groups.set(key, [end]);
+    return end;
   }
-  const xs = [
-    ...new Set([
-      from.x,
-      to.x,
-      ...boxes.flatMap((p) => [p.x - gap, p.x + width + gap]),
-    ]),
-  ].sort((a, b) => a - b);
-  const ys = [
-    ...new Set([
-      from.y,
-      to.y,
-      ...boxes.flatMap((p) => [p.y - gap, p.y + height + gap]),
-    ]),
-  ].sort((a, b) => a - b);
-  const index = (p: Point) => ys.indexOf(p.y) * xs.length + xs.indexOf(p.x);
-  const point = (i: number) => ({
-    x: xs[i % xs.length],
-    y: ys[Math.floor(i / xs.length)],
+  const pairs = relations.map((relation) => {
+    const a = locations[relation.source],
+      b = locations[relation.target];
+    const dx = b.x - a.x,
+      dy = b.y - a.y;
+    const side: Side =
+      Math.abs(dx) - width >= Math.abs(dy) - height
+        ? dx >= 0
+          ? 'right'
+          : 'left'
+        : dy >= 0
+          ? 'bottom'
+          : 'top';
+    return {
+      relation,
+      a: endpoint(relation.source, side, b),
+      b: endpoint(relation.target, opposite[side], a),
+    };
   });
-  const first = index(from),
-    last = index(to);
-  const queue = [first],
-    parent = new Map([[first, -1]]);
-  for (let i = 0; i < queue.length && !parent.has(last); i++) {
-    const current = queue[i],
-      a = point(current);
-    const neighbors = [
-      current + 1,
-      current - 1,
-      current + xs.length,
-      current - xs.length,
-    ]
-      .filter((n) => n >= 0 && n < xs.length * ys.length && !parent.has(n))
-      .map((n) => ({ n, b: point(n) }))
-      .sort(
-        (u, v) =>
-          Math.abs(u.b.x - to.x) +
-          Math.abs(u.b.y - to.y) -
-          Math.abs(v.b.x - to.x) -
-          Math.abs(v.b.y - to.y),
-      );
-    for (const { n, b } of neighbors) {
-      if (a.x !== b.x && a.y !== b.y) continue;
-      if (blocked(a, b)) continue;
-      parent.set(n, current);
-      queue.push(n);
-    }
+  const origin = (e: Endpoint) => (horizontal(e.side) ? e.node.y : e.node.x);
+  const span = (e: Endpoint) => (horizontal(e.side) ? height : width);
+  for (const group of groups.values()) {
+    group.sort((a, b) => a.desired - b.desired);
+    group.forEach((e, i) => {
+      e.single = group.length === 1;
+      const spacing = Math.min(20, (span(e) - 2 * gap) / group.length);
+      e.offset =
+        origin(e) + span(e) / 2 + (i - (group.length - 1) / 2) * spacing;
+    });
   }
-  const path: Point[] = [];
-  if (parent.has(last))
-    for (let n = last; n !== -1; n = parent.get(n) ?? -1) path.push(point(n));
-  // shortcut: при наложении карточек свободного выхода может не быть, пересмотреть вместе с ограничениями перетаскивания.
-  else path.push(to, { x: from.x, y: to.y }, from);
-  const points = [start, ...path.reverse(), end];
-  return points.filter((p, i) => {
-    const a = points[i - 1],
-      b = points[i + 1];
-    return (
-      !a ||
-      !b ||
-      !((a.x === p.x && p.x === b.x) || (a.y === p.y && p.y === b.y))
+  function align(e: Endpoint, offset: number) {
+    if (e.single)
+      e.offset = Math.max(
+        origin(e) + gap,
+        Math.min(origin(e) + span(e) - gap, offset),
+      );
+  }
+  const previous: Point[][] = [];
+  const occupied = [...boxes];
+  return pairs.map(({ relation, a, b }) => {
+    const common = (a.offset + b.offset) / 2;
+    align(a, b.single ? common : b.offset);
+    align(b, a.offset);
+    const start = port(a.node, a.side, a.offset),
+      end = port(b.node, b.side, b.offset);
+    const path = route(
+      start,
+      end,
+      stub(start, a.side),
+      stub(end, b.side),
+      boxes,
+      previous,
     );
+    previous.push(path);
+    const label = relationLabels[relation.relation];
+    return {
+      relation,
+      path,
+      svg: svgPath(path),
+      label,
+      labelAt: labelPosition(path, label, occupied),
+    };
   });
 }

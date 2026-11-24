@@ -1,11 +1,11 @@
 import ELK from 'elkjs/lib/elk.bundled.js';
-import { hostGroupKey } from '@/server/domain/host-group';
 import type {
   DiagramObject,
   DiagramRelation,
   Point,
-} from '@/server/domain/product-diagram';
-import { height, restorePositions, width } from './positions';
+} from '@/server/domain/diagram-layout';
+import { hostGroupKey } from '@/server/domain/host-group';
+import { framePadding, height, restorePositions, width } from './positions';
 
 async function layered(graph: {
   nodes: DiagramObject[];
@@ -17,7 +17,8 @@ async function layered(graph: {
       'elk.algorithm': 'layered',
       'elk.direction': 'RIGHT',
       'elk.spacing.nodeNode': '40',
-      'elk.layered.spacing.nodeNodeBetweenLayers': '100',
+      'elk.layered.spacing.nodeNodeBetweenLayers': '132',
+      'elk.layered.nodePlacement.favorStraightEdges': 'true',
       'elk.separateConnectedComponents': 'false',
     },
     children: graph.nodes.map((n) => ({ id: n.id, width, height })),
@@ -49,46 +50,49 @@ export async function automaticLayout(graph: {
   return restorePositions(graph.nodes, auto);
 }
 
-function column(node: DiagramObject, centerKey: string | null) {
-  if (node.kind === 'Service') {
-    const key = hostGroupKey(node);
-    return node.center || (key && key === centerKey) ? 0 : 1;
-  }
-  if (node.kind === 'ExternalSystem') return 2;
-  return 3;
-}
-
-export async function arrangeService(graph: {
-  nodes: DiagramObject[];
-  edges: DiagramRelation[];
-}) {
-  const elk = await layered(graph);
-  const center = graph.nodes.find((node) => node.center);
-  const centerKey = center ? hostGroupKey(center) : null;
-  const columns = new Map<number, DiagramObject[]>();
-  for (const node of graph.nodes) {
-    const key = column(node, centerKey);
-    columns.set(key, [...(columns.get(key) ?? []), node]);
-  }
-  const auto: Record<string, Point> = {};
-  for (const [columnIndex, list] of columns) {
-    const ordered = list.toSorted((a, b) => {
-      const group = (hostGroupKey(a) ?? a.id).localeCompare(
-        hostGroupKey(b) ?? b.id,
-      );
-      return (
-        group || elk[a.id].y - elk[b.id].y || a.slug.localeCompare(b.slug, 'ru')
-      );
+// Рецепт сервиса — звезда. Целые группы площадок размещаем вокруг её центра.
+export function arrangeService({ nodes }: { nodes: DiagramObject[] }) {
+  const positions: Record<string, Point> = {};
+  const center = nodes.find((node) => node.center);
+  if (!center) return positions;
+  const groupKey = (node: DiagramObject) => hostGroupKey(node) ?? node.id;
+  const groups = Map.groupBy(nodes, groupKey);
+  const own = groups.get(groupKey(center)) ?? [];
+  groups.delete(groupKey(center));
+  const row = height + 36;
+  const column = width + 132;
+  function place(group: DiagramObject[], x: number, y: number) {
+    group.forEach((node, i) => {
+      positions[node.id] = { x, y: y + i * row };
     });
-    let y = 0;
-    let previous: string | null = null;
-    for (const node of ordered) {
-      const key = hostGroupKey(node);
-      if (previous !== null && key !== previous) y += 88;
-      auto[node.id] = { x: columnIndex * (width + 180), y };
-      y += height + 36;
-      previous = key;
-    }
   }
-  return restorePositions(graph.nodes, auto);
+  place([center, ...own.filter((node) => node !== center)], 0, 0);
+  const neighbors = [...groups.values()].sort(
+    (a, b) =>
+      b.length - a.length ||
+      Number(!!hostGroupKey(b[0])) - Number(!!hostGroupKey(a[0])),
+  );
+  // Высота колонок включает рамки. Один из рядов выравниваем с центром,
+  // чтобы хотя бы ближайшая связь шла прямо к соседу.
+  const sides = [[], []] as { group: DiagramObject[]; top: number }[][];
+  const heights = [0, 0];
+  for (const group of neighbors) {
+    const side = heights[0] <= heights[1] ? 0 : 1;
+    const framed = !!hostGroupKey(group[0]);
+    const top = heights[side] + (framed ? framePadding.top : 0);
+    sides[side].push({ group, top });
+    heights[side] =
+      top + group.length * row + (framed ? framePadding.bottom : 0);
+  }
+  for (const [side, stack] of sides.entries()) {
+    if (!stack.length) continue;
+    if (side === 1 && nodes.length === 3) {
+      place(stack[0].group, 0, row + framePadding.bottom + framePadding.top);
+      continue;
+    }
+    const anchor = stack[Math.floor((stack.length - 1) / 2)].top;
+    for (const { group, top } of stack)
+      place(group, side === 0 ? column : -column, top - anchor);
+  }
+  return positions;
 }

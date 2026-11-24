@@ -45,7 +45,7 @@
 **Независимая проверка** — тест ревизии и числа событий; на полотне нет переключателя влияния.
 
 - [x] T007 [US3] В `tests/service-impact.test.ts` проверить, что чтение не увеличивает `audit_events` и не меняет ревизию схемы сервиса в `src/server/domain/service-diagram.ts`.
-- [x] T008 [US3] Не добавлять переключатель влияния в `src/components/diagrams/diagram-canvas.tsx` и `src/components/diagrams/service-diagram.tsx`. Входящие зависимости в рецепт `src/server/domain/service-diagram.ts` не входят.
+- [x] T008 [US3] Не добавлять переключатель влияния в `src/components/diagrams/diagram-canvas.tsx` и `src/components/diagrams/service-diagram-view.tsx`. Входящие зависимости в рецепт `src/server/domain/service-diagram.ts` не входят.
 
 ## Phase 6. Сверка
 

@@ -1,8 +1,9 @@
+import { arrangeDiagram, saveDiagram } from '@/app/products/diagram-actions';
 import { getDatabasePool } from '@/server/db/client';
 import { getProductDiagram } from '@/server/domain/product-diagram';
 import { automaticLayout } from './automatic-layout';
-import { restorePositions } from './positions';
-import { ProductDiagram } from './product-diagram';
+import { DiagramCanvas } from './diagram-canvas';
+import { initialLayout } from './positions';
 
 export async function ProductDiagramView({
   id,
@@ -13,24 +14,22 @@ export async function ProductDiagramView({
 }) {
   const graph = await getProductDiagram(getDatabasePool(), id);
   if (!graph.nodes.length) return <p>У продукта пока нет сервисов.</p>;
-  const saved = graph.layout?.positions;
-  const automatic = graph.nodes.every((n) => saved?.[n.id])
-    ? undefined
-    : await automaticLayout(graph);
+  const services = graph.nodes.filter((object) => object.member);
+  const storages = graph.nodes.filter(
+    (object) => object.kind === 'DataResource',
+  ).length;
   return (
-    <ProductDiagram
+    <DiagramCanvas
       id={id}
-      name={name}
+      label="Схема продукта"
+      frames={[{ key: id, label: name, members: services.map((n) => n.id) }]}
+      summary={`Сервисы · ${services.length}　 Хранилища · ${storages}　 Внешние · ${graph.nodes.length - services.length - storages}　 Связи · ${graph.edges.length}`}
       objects={graph.nodes}
       relations={graph.edges}
-      initial={restorePositions(
-        graph.nodes,
-        automatic ?? {},
-        graph.layout?.positions,
-      )}
-      automatic={automatic}
-      viewport={graph.layout?.viewport}
+      {...(await initialLayout(graph, automaticLayout))}
       revision={graph.revision}
+      save={saveDiagram}
+      arrange={arrangeDiagram}
     />
   );
 }

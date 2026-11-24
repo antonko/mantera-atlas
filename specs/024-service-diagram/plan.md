@@ -21,8 +21,9 @@ Next.js App Router, React 19, TypeScript, Mantine, React Flow 12, `elkjs` и Pos
 
 - `src/server/domain/diagram-layout.ts` — общая схема координат, проверка версии и запись оформления.
 - `src/server/domain/service-diagram.ts` — рецепт сервиса. `product-diagram.ts` оставляет свой запрос и вызывает общее сохранение.
-- `src/components/diagrams/diagram-canvas.tsx` — полотно, жесты, сохранение и разворот. Обёртки продукта и сервиса задают подпись, сводку и рамку.
-- `src/components/diagrams/automatic-layout.ts` — колонки сервиса поверх ELK. Раскладка продукта не меняется.
+- `src/components/diagrams/diagram-canvas.tsx` — полотно, жесты, сохранение и разворот. Вкладки продукта и сервиса передают сводку, группы узлов для рамок и действия сохранения и размещения.
+- `src/components/diagrams/automatic-layout.ts` — группы площадок вокруг центрального сервиса. Продукт использует слоистую раскладку ELK.
+- `src/components/diagrams/route.ts` — выбор сторон и отдельных точек подключения, положение подписи. Геометрия ортогонального маршрута в `orthogonal-path.ts` принимает точки, прямоугольные препятствия и проложенные линии.
 - `src/app/services/diagram-actions.ts` — тонкие действия вкладки сервиса.
 - Вкладка «Схема» сервиса в `src/components/hostings/entity-details.tsx` и `src/components/catalog/pages.tsx`. Карточка сервиса на обеих схемах ведёт на `?tab=diagram`.
 - [Данные](data-model.md), [контракт](contracts/diagram.md), [проверка](quickstart.md).

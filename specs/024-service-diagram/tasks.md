@@ -35,9 +35,9 @@
 
 **Независимая проверка** — браузер по `quickstart.md`.
 
-- [ ] T008 [US3] Перенести полотно в `src/components/diagrams/diagram-canvas.tsx`. Обёртки `src/components/diagrams/product-diagram.tsx` и `src/components/diagrams/service-diagram.tsx` задают сводку и рамку. Рамка продукта только у продукта. Рамка сервера строится по набору действующих серверов и не сохраняется.
-- [ ] T009 [US3] Разложить соседей сервиса колонками в `src/components/diagrams/automatic-layout.ts`: сервисы тех же площадок, сервисы других площадок, внешние системы, хранилища. Колонки продукта не менять.
-- [ ] T010 [US3] Подписи, рамки площадок и формы в `src/components/diagrams/diagram-canvas.tsx` и `src/components/diagrams/product-diagram.module.css`: иконка типа, открытый сервис, чужой продукт, «без продукта», рамка с именем сервера и runtime или именем кластера и Kubernetes, тип хранения, пунктир внешней системы, радиус хранилища. Клик по сервису ведёт на `?tab=diagram`, остальные типы — на карточку.
+- [ ] T008 [US3] Перенести полотно в `src/components/diagrams/diagram-canvas.tsx`. Вкладки `product-diagram-view.tsx` и `service-diagram-view.tsx` передают сводку и состав рамок. Рамка продукта только у продукта. Рамка сервера строится по набору действующих серверов и не сохраняется.
+- [ ] T009 [US3] Разместить группы площадок, внешние системы и хранилища вокруг центра в `src/components/diagrams/automatic-layout.ts`, учитывая границы рамок.
+- [ ] T010 [US3] Подписи, рамки площадок и формы в `src/components/diagrams/diagram-canvas.tsx` и `src/components/diagrams/diagram-canvas.module.css`: иконка типа, открытый сервис, чужой продукт, «без продукта», рамка с именем сервера и runtime или именем кластера и Kubernetes, тип хранения, пунктир внешней системы, радиус хранилища. Клик по сервису ведёт на `?tab=diagram`, остальные типы — на карточку.
 
 ## Phase 6. Сверка
 

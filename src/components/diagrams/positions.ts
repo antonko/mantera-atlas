@@ -1,8 +1,41 @@
-import type { DiagramObject, Point } from '@/server/domain/product-diagram';
+import type { DiagramLayout, Point } from '@/server/domain/diagram-layout';
 export const width = 240;
 export const height = 108;
+export const framePadding = { top: 56, side: 24, bottom: 24 };
+
+export function frameBounds(points: Point[]) {
+  const x = Math.min(...points.map((p) => p.x)) - framePadding.side;
+  const y = Math.min(...points.map((p) => p.y)) - framePadding.top;
+  return {
+    x,
+    y,
+    width: Math.max(...points.map((p) => p.x)) + width + framePadding.side - x,
+    height:
+      Math.max(...points.map((p) => p.y)) + height + framePadding.bottom - y,
+  };
+}
+
+export async function initialLayout<
+  G extends { nodes: { id: string }[]; layout: DiagramLayout | null },
+>(
+  graph: G,
+  arrange: (graph: G) => Record<string, Point> | Promise<Record<string, Point>>,
+) {
+  const saved = graph.layout?.positions;
+  const automatic = graph.nodes.every((n) => saved?.[n.id])
+    ? undefined
+    : await arrange(graph);
+  return {
+    initial: saved
+      ? restorePositions(graph.nodes, automatic ?? {}, saved)
+      : (automatic ?? {}),
+    automatic,
+    viewport: graph.layout?.viewport,
+  };
+}
+
 export function restorePositions(
-  nodes: DiagramObject[],
+  nodes: { id: string }[],
   automatic: Record<string, Point>,
   saved: Record<string, Point> = {},
 ) {

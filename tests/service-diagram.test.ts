@@ -1,6 +1,11 @@
 import { afterAll, expect, test } from 'vitest';
 import { arrangeService } from '@/components/diagrams/automatic-layout';
-import { height, restorePositions } from '@/components/diagrams/positions';
+import {
+  frameBounds,
+  height,
+  restorePositions,
+  width,
+} from '@/components/diagrams/positions';
 import { createPool } from '@/server/db/client';
 import { applyMigrations } from '@/server/db/migrate';
 import {
@@ -233,6 +238,22 @@ test('service diagram keeps neighbours inside their servers and saves the view',
   expect(Math.abs(placed[clustered.id].y - placed[clusteredMate.id].y)).toBe(
     height + 36,
   );
+
+  const groups = Map.groupBy(graph.nodes, (n) => hostGroupKey(n) ?? n.id);
+  const boxes = [...groups.values()].map((group) =>
+    hostGroupKey(group[0])
+      ? frameBounds(group.map((n) => placed[n.id]))
+      : { ...placed[group[0].id], width, height },
+  );
+  for (const [i, a] of boxes.entries())
+    for (const b of boxes.slice(i + 1)) {
+      expect(
+        a.x + a.width <= b.x ||
+          b.x + b.width <= a.x ||
+          a.y + a.height <= b.y ||
+          b.y + b.height <= a.y,
+      ).toBe(true);
+    }
 
   const productGraph = await getProductDiagram(pool, product.id);
   const productLayout = {
