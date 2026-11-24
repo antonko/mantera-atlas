@@ -34,7 +34,7 @@ import {
   runtimeLabels,
   serviceKindLabels,
   serviceWebExposureLabels,
-} from '@/components/cloud-accounts/labels';
+} from '@/components/hostings/labels';
 import { entityPaths } from '@/server/domain/catalog-schema';
 import type {
   DiagramLayout,

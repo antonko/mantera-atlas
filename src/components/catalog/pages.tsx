@@ -1,10 +1,10 @@
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
 import { ServiceImpactView } from '@/components/catalog/service-impact-view';
-import { AccountDetails } from '@/components/cloud-accounts/account-details';
-import { LoadError } from '@/components/cloud-accounts/load-error';
 import { ProductDiagramView } from '@/components/diagrams/product-diagram-view';
 import { ServiceDiagramView } from '@/components/diagrams/service-diagram-view';
+import { EntityDetails } from '@/components/hostings/entity-details';
+import { LoadError } from '@/components/hostings/load-error';
 import { ContentState } from '@/components/ui/content-state';
 import { MarkdownContent } from '@/components/ui/markdown';
 import { PageHeader } from '@/components/ui/page-header';
@@ -17,11 +17,8 @@ import {
   relationOptions,
 } from '@/server/domain/catalog';
 import type { ObjectType } from '@/server/domain/catalog-schema';
-import {
-  listQuerySchema,
-  slugSchema,
-} from '@/server/domain/cloud-account-schema';
 import { DomainError, reportPublicError } from '@/server/domain/errors';
+import { listQuerySchema, slugSchema } from '@/server/domain/hosting-schema';
 import { CreateEntityButton } from './create-entity-button';
 import { EntityHistory } from './entity-history';
 import { type CatalogListResult, EntityList } from './entity-list';
@@ -42,9 +39,9 @@ export async function EntityPage({
     const object = await getPageEntity(type, slug);
     const relations = await getEntityRelations(pool, type, object);
     return (
-      <AccountDetails
+      <EntityDetails
         key={object.id}
-        account={object}
+        entity={object}
         type={type}
         relations={relations}
         description={
@@ -106,7 +103,7 @@ export function CatalogPage({
   type,
   query: { create: _create, ...query },
 }: {
-  type: Exclude<ObjectType, 'CloudAccount'>;
+  type: Exclude<ObjectType, 'Hosting'>;
   query: Record<string, string | string[] | undefined>;
 }) {
   if (type === 'Team')
@@ -139,7 +136,7 @@ export function CatalogPage({
   );
 }
 
-type CatalogType = Exclude<ObjectType, 'CloudAccount'>;
+type CatalogType = Exclude<ObjectType, 'Hosting'>;
 
 async function getFilterChoices(type: CatalogType) {
   const targets: ObjectType[] =
@@ -151,7 +148,7 @@ async function getFilterChoices(type: CatalogType) {
           ? ['Team', 'Organization']
           : type === 'ExternalDependency'
             ? ['Team']
-            : ['Team', 'CloudAccount'];
+            : ['Team', 'Hosting'];
 
   try {
     return {

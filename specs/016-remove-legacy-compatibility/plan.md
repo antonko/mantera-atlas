@@ -17,8 +17,8 @@ I и II — границы P0, связи и актуальная модель �
 ## Структура проекта
 
 - `src/server/db/schema.ts` и `src/server/db/migrations/` — канонический DDL и метаданные.
-- `src/server/domain/{catalog,catalog-schema,cloud-account-schema}.ts` — снимки и источники.
-- `src/server/mcp/infrastructure.ts` и `src/components/cloud-accounts/` — описание и отображение происхождения событий.
+- `src/server/domain/{catalog,catalog-schema,hosting-schema}.ts` — снимки и источники.
+- `src/server/mcp/infrastructure.ts` и `src/components/hostings/` — описание и отображение происхождения событий.
 - `src/app/` и `src/components/catalog/` — удалить маршруты-переходники и обслуживающее состояние URL.
 - `tests/` — актуальная схема, аудит и фильтрация. `docs/`, README, DESIGN и затронутые спецификации — актуальный контракт.
 

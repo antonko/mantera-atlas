@@ -27,7 +27,7 @@ TypeScript, Next.js 16 (маршрут `/api/mcp` не меняется), `@mode
 
 ## Структура
 
-- `src/server/domain/cloud-account-schema.ts` — `uuidSchema` и тип тела ошибки с планом.
+- `src/server/domain/hosting-schema.ts` — `uuidSchema` и тип тела ошибки с планом.
 - `src/server/domain/catalog.ts` — `writeObject`, цели связей, пакетный поиск ключей, экспорт генерации slug и чтения объекта.
 - `src/server/domain/desired-state.ts` — описание каталога, план и применение.
 - `src/server/mcp/infrastructure.ts` — инструменты `describe_catalog`, `find_objects_by_external_keys`, `plan_changes` и `apply_changes`.

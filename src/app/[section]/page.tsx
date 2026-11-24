@@ -10,7 +10,7 @@ export function generateStaticParams() {
       (item) =>
         item.href !== '/' &&
         ![
-          '/infrastructure',
+          '/hostings',
           '/changes',
           '/hosts',
           '/teams',

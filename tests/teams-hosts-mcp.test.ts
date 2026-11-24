@@ -69,8 +69,9 @@ test('MCP exposes Team and Host lifecycle, filters, relations and shared history
   );
   expect(teamResult.ok).toBe(true);
   const team = teamResult.data as { id: string; revision: number };
-  const accountResult = await call('create_cloud_account', {
+  const accountResult = await call('create_hosting', {
     name: 'MCP Cloud',
+    hosting_kind: 'cloud-rental',
     provider: 'other',
     owner_team_id: team.id,
   });
@@ -83,7 +84,7 @@ test('MCP exposes Team and Host lifecycle, filters, relations and shared history
       kind: 'vm',
       hostname: 'mcp.prod',
       ip_addresses: ['10.1.0.1'],
-      cloud_account_id: account.id,
+      hosting_id: account.id,
     },
     'catalog-agent',
   );
@@ -91,14 +92,14 @@ test('MCP exposes Team and Host lifecycle, filters, relations and shared history
   const host = hostResult.data as { id: string; revision: number };
   expect(await getEntity(pool, 'Host', host.id)).toMatchObject({
     hostname: 'mcp.prod',
-    cloud_account_id: account.id,
+    hosting_id: account.id,
   });
   expect(
     (
       await call('list_hosts', {
         q: '10.1.0.1',
         kind: 'vm',
-        cloud_account_id: account.id,
+        hosting_id: account.id,
       })
     ).data.total,
   ).toBe(1);
@@ -117,7 +118,7 @@ test('MCP exposes Team and Host lifecycle, filters, relations and shared history
   expect(
     (
       await call('get_object_relations', {
-        object_type: 'CloudAccount',
+        object_type: 'Hosting',
         id: account.id,
       })
     ).data.incoming,
@@ -212,7 +213,7 @@ test('web actions use the same validation, revisions, relations and audit as MCP
   if (!host.ok) throw new Error('Host was not created');
   const invalid = await saveEntity('Host', null, {
     name: 'Invalid',
-    cloud_account_id: team.value.id,
+    hosting_id: team.value.id,
   });
   expect(invalid).toMatchObject({
     ok: false,
@@ -278,7 +279,7 @@ test('MCP tool discovery publishes usable schemas for both models and relations'
   ])
     expect(
       tools.find((tool) => tool.name === name)?.inputSchema.properties,
-    ).not.toHaveProperty('cloud_account_id');
+    ).not.toHaveProperty('hosting_id');
   expect(
     tools.find((tool) => tool.name === 'create_team')?.inputSchema.properties,
   ).not.toHaveProperty('lifecycle');
@@ -290,12 +291,14 @@ test('MCP tool discovery publishes usable schemas for both models and relations'
     expect(tool.inputSchema.properties).not.toHaveProperty('tags');
     expect(tool.inputSchema.properties).not.toHaveProperty('tag');
   }
-  for (const name of ['create_team', 'create_host', 'create_cloud_account'])
+  for (const name of ['create_team', 'create_host', 'create_hosting'])
     expect(
       (
         await call(name, {
           name: 'Retired',
-          ...(name === 'create_cloud_account' ? { provider: 'other' } : {}),
+          ...(name === 'create_hosting'
+            ? { hosting_kind: 'cloud-rental', provider: 'other' }
+            : {}),
           tags: [],
         })
       ).ok,
@@ -543,13 +546,13 @@ test('MCP DataResource and ExternalDependency share web validation, revision and
   ).toMatchObject({
     error: { code: 'EXTERNAL_KEY_CONFLICT', existing: { id } },
   });
-  expect(ext.data).not.toHaveProperty('cloud_account_id');
+  expect(ext.data).not.toHaveProperty('hosting_id');
   for (const [tool, input] of [
     [
       'create_external_dependency',
-      { name: 'With account', cloud_account_id: cluster.id },
+      { name: 'With account', hosting_id: cluster.id },
     ],
-    ['list_external_dependencies', { cloud_account_id: cluster.id }],
+    ['list_external_dependencies', { hosting_id: cluster.id }],
     ['create_data_resource', { ...fields, host_id: cluster.id }],
     ['create_data_resource', { ...fields, host_ids: [cluster.id] }],
   ] as const)
@@ -652,8 +655,9 @@ test('organization CRUD and its three source relations share validation and audi
   });
   expect(team.ok).toBe(true);
   if (!team.ok) throw Error(team.error.message);
-  const account = await call('create_cloud_account', {
+  const account = await call('create_hosting', {
     name: 'Cloud',
+    hosting_kind: 'cloud-rental',
     provider: 'Selectel',
     organization_id: id,
     owner_team_id: team.value.id,
@@ -672,7 +676,7 @@ test('organization CRUD and its three source relations share validation and audi
   ).toBe(1);
   const sources = [
     ['Team', team.value.id, 'belongs_to_organization'],
-    ['CloudAccount', account.data.id, 'legally_owned_by'],
+    ['Hosting', account.data.id, 'legally_owned_by'],
     ['ExternalDependency', external.data.id, 'legally_owned_by'],
   ] as const;
   const incoming = await call('get_object_relations', {
@@ -703,7 +707,7 @@ test('organization CRUD and its three source relations share validation and audi
   expect(
     (
       await call('get_object_relations', {
-        object_type: 'CloudAccount',
+        object_type: 'Hosting',
         id: account.data.id,
       })
     ).data.responsibility?.owner?.id,
@@ -766,10 +770,11 @@ test('organization CRUD and its three source relations share validation and audi
       { id: team.value.id, name: team.value.name, expected_revision: 2 },
     ],
     [
-      'update_cloud_account',
+      'update_hosting',
       {
         id: account.data.id,
         name: 'Cloud',
+        hosting_kind: 'cloud-rental',
         provider: 'Selectel',
         expected_revision: 1,
         owner_team_id: team.value.id,

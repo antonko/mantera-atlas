@@ -17,7 +17,7 @@
 ## US3. История и MCP
 
 - [X] T006 [US3] Удалить адаптеры снимков, унифицировать источники в `src/server/domain/`, `src/server/mcp/` и UI (FR-003, FR-004).
-- [X] T007 [US3] Обновить проверки текущего аудита и фильтра в `tests/cloud-accounts.test.ts` и `tests/cloud-accounts-mcp.test.ts` (SC-003).
+- [X] T007 [US3] Обновить проверки текущего аудита и фильтра в `tests/hostings.test.ts` и `tests/hostings-mcp.test.ts` (SC-003).
 
 ## Завершение
 

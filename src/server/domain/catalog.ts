@@ -16,6 +16,7 @@ import {
   serviceRelations,
   updateSchemas,
 } from './catalog-schema';
+import { DomainError, parseStored } from './errors';
 import {
   changesQuerySchema,
   externalKeysQuerySchema,
@@ -25,11 +26,10 @@ import {
   revertSchema,
   slugSchema,
   uuidSchema,
-} from './cloud-account-schema';
-import { DomainError, parseStored } from './errors';
+} from './hosting-schema';
 
 export const tables = {
-  CloudAccount: 'cloud_accounts',
+  Hosting: 'hostings',
   Team: 'teams',
   Organization: 'organizations',
   Product: 'products',
@@ -41,7 +41,7 @@ export const tables = {
   ExternalDependency: 'external_dependencies',
 } as const satisfies Record<ObjectType, string>;
 export const referenceTargets = {
-  cloud_account_id: 'CloudAccount',
+  hosting_id: 'Hosting',
   owner_team_id: 'Team',
   organization_id: 'Organization',
   customer_organization_id: 'Organization',
@@ -50,7 +50,7 @@ export const referenceTargets = {
   kubernetes_cluster_id: 'KubernetesCluster',
 } as const satisfies Record<string, ObjectType>;
 
-function inheritsAccountOwner(type: ObjectType) {
+function inheritsHostingOwner(type: ObjectType) {
   return (
     type === 'Host' || type === 'DataResource' || type === 'KubernetesCluster'
   );
@@ -59,14 +59,10 @@ function inheritsAccountOwner(type: ObjectType) {
 function ownerSource(type: ObjectType, object: Entity) {
   if ('product_id' in object && object.product_id)
     return { object_type: 'Product', id: object.product_id } as const;
-  if (
-    inheritsAccountOwner(type) &&
-    'cloud_account_id' in object &&
-    object.cloud_account_id
-  )
+  if (inheritsHostingOwner(type) && 'hosting_id' in object && object.hosting_id)
     return {
-      object_type: 'CloudAccount',
-      id: object.cloud_account_id,
+      object_type: 'Hosting',
+      id: object.hosting_id,
     } as const;
   return null;
 }
@@ -476,7 +472,7 @@ export async function createEntity(
   input: unknown,
   context: WriteContext,
 ) {
-  return writeAccount(pool, type, null, 'create', input, context);
+  return writeEntity(pool, type, null, 'create', input, context);
 }
 export async function updateEntity(
   pool: Pool,
@@ -485,7 +481,7 @@ export async function updateEntity(
   input: unknown,
   context: WriteContext,
 ) {
-  return writeAccount(
+  return writeEntity(
     pool,
     type,
     uuidSchema.parse(id),
@@ -502,12 +498,12 @@ export async function operateEntity(
   input: unknown,
   context: WriteContext,
 ) {
-  return writeAccount(pool, type, uuidSchema.parse(id), action, input, context);
+  return writeEntity(pool, type, uuidSchema.parse(id), action, input, context);
 }
 
 type WriteAction = 'create' | 'update' | 'archive' | 'restore' | 'revert';
 
-async function writeAccount(
+async function writeEntity(
   pool: Pool,
   type: ObjectType,
   id: string | null,
@@ -583,6 +579,10 @@ export async function writeObject(
       fields = entityFieldsSchemas[type].parse({
         needs_attention: before?.needs_attention,
         attention_note: before?.attention_note,
+        ...(before &&
+          'hosting_kind' in before && {
+            hosting_kind: before.hosting_kind,
+          }),
         ...(before &&
           'product_id' in before && {
             web_exposure: before.web_exposure,
@@ -986,7 +986,7 @@ export async function getEntityRelationOptions(pool: Pool, type: ObjectType) {
   if ('owner_team_id' in fields) targets.push('Team');
   if ('organization_id' in fields || 'customer_organization_id' in fields)
     targets.push('Organization');
-  if ('cloud_account_id' in fields) targets.push('CloudAccount');
+  if ('hosting_id' in fields) targets.push('Hosting');
   if (type === 'DataResource') targets.push('Host', 'KubernetesCluster');
   if (type === 'Service') {
     targets.push(
@@ -1030,7 +1030,7 @@ export async function getListSummaries(
     WHERE c.object_type=$1 AND c.id=ANY($2::uuid[]) GROUP BY c.id`,
     [type, ids],
   );
-  const parentType = type === 'Service' ? 'Product' : 'CloudAccount';
+  const parentType = type === 'Service' ? 'Product' : 'Hosting';
   const parentIds = items.flatMap((item) => ownerSource(type, item)?.id ?? []);
   const parents = parentIds.length
     ? (

@@ -7,13 +7,13 @@ import { useRef, useState } from 'react';
 import { entityPaths, type ObjectType } from '@/server/domain/catalog-schema';
 
 const CreateEntityEditor = dynamic(() =>
-  import('@/components/cloud-accounts/account-editor').then(
+  import('@/components/hostings/entity-editor').then(
     (module) => module.CreateEntityEditor,
   ),
 );
 
 const labels = {
-  CloudAccount: 'Создать аккаунт',
+  Hosting: 'Создать площадку',
   Team: 'Создать команду',
   Organization: 'Создать организацию',
   Product: 'Создать продукт',

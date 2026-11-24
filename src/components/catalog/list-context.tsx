@@ -13,7 +13,7 @@ import Link from 'next/link';
 import {
   criticalityLabels,
   lifecycleLabels,
-} from '@/components/cloud-accounts/labels';
+} from '@/components/hostings/labels';
 import type { ListSummary } from '@/server/domain/catalog';
 import { entityPaths } from '@/server/domain/catalog-schema';
 import styles from './catalog.module.css';

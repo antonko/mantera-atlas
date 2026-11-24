@@ -1,6 +1,6 @@
 # Контракт правой панели создания
 
-Списки `/infrastructure`, `/teams`, `/organizations`, `/hosts`,
+Списки `/hostings`, `/teams`, `/organizations`, `/hosts`,
 `/repositories`, `/kubernetes-clusters`, `/data` и `/external-dependencies`
 открывают панель по кнопке создания. Отмена сохраняет параметры списка
 и возвращает фокус на кнопку.

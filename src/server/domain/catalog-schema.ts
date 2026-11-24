@@ -1,21 +1,21 @@
 import { z } from 'zod';
 import {
-  accountFieldsSchema,
-  accountSchema,
   attentionUpdateFields,
-  createAccountSchema,
+  createHostingSchema,
   criticalities,
   eventSchema,
+  hostingFieldsSchema,
+  hostingSchema,
   listQuerySchema,
   objectTypeSchema,
   revisionSchema,
   safeUrlSchema,
   slugSchema,
-  updateAccountSchema,
+  updateHostingSchema,
   uuidSchema,
-} from './cloud-account-schema';
+} from './hosting-schema';
 
-export { objectTypeSchema, objectTypes } from './cloud-account-schema';
+export { objectTypeSchema, objectTypes } from './hosting-schema';
 export type ObjectType = z.infer<typeof objectTypeSchema>;
 export const hostKinds = ['vm', 'bare-metal'] as const;
 export const serviceKinds = [
@@ -40,15 +40,16 @@ export const dataResourceKinds = [
   'other',
 ] as const;
 export const clusterManagementKinds = ['managed', 'self-managed'] as const;
-const common = accountFieldsSchema.omit({
+const common = hostingFieldsSchema.omit({
   provider: true,
-  account_identifier: true,
+  hosting_kind: true,
+  hosting_identifier: true,
   organization_id: true,
   owner_team_id: true,
 });
-const referenceId = accountFieldsSchema.shape.organization_id;
+const referenceId = hostingFieldsSchema.shape.organization_id;
 export const organizationLabels: Partial<Record<ObjectType, string>> = {
-  CloudAccount: 'Юридический владелец',
+  Hosting: 'Юридический владелец',
   Team: 'Организация',
   ExternalDependency: 'Юридический владелец',
   Product: 'Организация-заказчик',
@@ -183,9 +184,9 @@ export const externalDependencyFieldsSchema = ownedFields.extend({
   organization_id: referenceId,
 });
 const infrastructureFieldsSchema = ownedFields.extend({
-  cloud_account_id: referenceId,
+  hosting_id: referenceId,
   stack: stackSchema.default([]),
-  cloud_scope: z.string().trim().max(2000).nullable().default(null),
+  hosting_scope: z.string().trim().max(2000).nullable().default(null),
 });
 export const hostFieldsSchema = infrastructureFieldsSchema.extend({
   kind: z.enum(hostKinds).nullable().default(null),
@@ -196,7 +197,7 @@ export const kubernetesClusterFieldsSchema = infrastructureFieldsSchema.extend({
   management: z.enum(clusterManagementKinds).nullable().default(null),
 });
 export const placementTargets = {
-  cloud_account_id: 'CloudAccount',
+  hosting_id: 'Hosting',
   host_id: 'Host',
   kubernetes_cluster_id: 'KubernetesCluster',
 } as const;
@@ -215,7 +216,7 @@ const validPlacement = (
   >,
 ) => placementFields.filter((field) => fields[field] !== null).length <= 1;
 const placementIssue = {
-  path: ['cloud_account_id'],
+  path: ['hosting_id'],
   message: 'Выберите только одно место размещения',
 };
 export const dataResourceFieldsSchema = dataResourceFields.refine(
@@ -244,7 +245,7 @@ export const repositoryFieldsSchema = common
     kind: z.enum(repositoryKinds).nullable().default(null),
     default_branch: z.string().trim().max(250).nullable().default(null),
   });
-const metadata = accountSchema.pick({
+const metadata = hostingSchema.pick({
   id: true,
   slug: true,
   revision: true,
@@ -280,7 +281,7 @@ export const dataResourceSchema = dataResourceFieldsSchema.safeExtend(
   metadata.shape,
 );
 export const entitySchema = z.union([
-  accountSchema,
+  hostingSchema,
   teamSchema,
   organizationSchema,
   productSchema,
@@ -299,32 +300,32 @@ export const createTeamSchema = teamFieldsSchema.extend({
   comment: z.string().trim().max(2000).nullable().optional(),
 });
 const createOrganizationSchema = organizationFieldsSchema.extend({
-  comment: createAccountSchema.shape.comment,
+  comment: createHostingSchema.shape.comment,
 });
 const createProductSchema = productFieldsSchema.extend({
-  comment: createAccountSchema.shape.comment,
+  comment: createHostingSchema.shape.comment,
 });
 const createServiceSchema = serviceFieldsSchema.extend({
-  comment: createAccountSchema.shape.comment,
+  comment: createHostingSchema.shape.comment,
 });
 export const createHostSchema = hostFieldsSchema.extend({
   comment: z.string().trim().max(2000).nullable().optional(),
 });
 export const createRepositorySchema = repositoryFieldsSchema.extend({
-  comment: createAccountSchema.shape.comment,
+  comment: createHostingSchema.shape.comment,
 });
 const createExternalDependencySchema = externalDependencyFieldsSchema.extend({
-  comment: createAccountSchema.shape.comment,
+  comment: createHostingSchema.shape.comment,
 });
 const createKubernetesClusterSchema = kubernetesClusterFieldsSchema.extend({
-  comment: createAccountSchema.shape.comment,
+  comment: createHostingSchema.shape.comment,
 });
 const createDataResourceFields = dataResourceFields.extend({
-  comment: createAccountSchema.shape.comment,
+  comment: createHostingSchema.shape.comment,
 });
 const updateMetadata = {
   ...attentionUpdateFields,
-  external_keys: updateAccountSchema.shape.external_keys,
+  external_keys: updateHostingSchema.shape.external_keys,
   expected_revision: revisionSchema,
 };
 export const updateRepositorySchema =
@@ -342,7 +343,7 @@ function objectEvent<T extends ObjectType, S extends z.ZodType<Entity>>(
   });
 }
 export const catalogEventSchema = z.discriminatedUnion('object_type', [
-  objectEvent('CloudAccount', accountSchema),
+  objectEvent('Hosting', hostingSchema),
   objectEvent('Team', teamSchema),
   objectEvent('Organization', organizationSchema),
   objectEvent('Product', productSchema),
@@ -367,7 +368,7 @@ export const teamQuerySchema = filters.extend(organizationFilter);
 const infrastructureQuerySchema = filters.extend({
   lifecycle: hostFieldsSchema.shape.lifecycle.removeDefault().optional(),
   criticality: z.enum(criticalities).optional(),
-  cloud_account_id: uuidSchema.optional(),
+  hosting_id: uuidSchema.optional(),
   owner_team_id: uuidSchema.optional(),
 });
 export const hostQuerySchema = infrastructureQuerySchema.extend({
@@ -382,13 +383,13 @@ export const catalogSearchSchema = filters.extend({
   object_type: objectTypeSchema.optional(),
 });
 export const entityQuerySchemas = {
-  CloudAccount: filters,
+  Hosting: filters,
   Team: teamQuerySchema,
   Organization: filters,
-  Product: infrastructureQuerySchema.omit({ cloud_account_id: true }).extend({
+  Product: infrastructureQuerySchema.omit({ hosting_id: true }).extend({
     customer_organization_id: uuidSchema.optional(),
   }),
-  Service: infrastructureQuerySchema.omit({ cloud_account_id: true }).extend({
+  Service: infrastructureQuerySchema.omit({ hosting_id: true }).extend({
     product_id: uuidSchema.optional(),
     kind: z.enum(serviceKinds).optional(),
   }),
@@ -401,11 +402,11 @@ export const entityQuerySchemas = {
     kind: z.enum(dataResourceKinds).optional(),
   }),
   ExternalDependency: infrastructureQuerySchema
-    .omit({ cloud_account_id: true })
+    .omit({ hosting_id: true })
     .extend(organizationFilter),
 };
 export const entityFieldsSchemas = {
-  CloudAccount: accountFieldsSchema,
+  Hosting: hostingFieldsSchema,
   Team: teamFieldsSchema,
   Organization: organizationFieldsSchema,
   Product: productFieldsSchema,
@@ -417,7 +418,7 @@ export const entityFieldsSchemas = {
   ExternalDependency: externalDependencyFieldsSchema,
 };
 export const entitySchemas = {
-  CloudAccount: accountSchema,
+  Hosting: hostingSchema,
   Team: teamSchema,
   Organization: organizationSchema,
   Product: productSchema,
@@ -429,7 +430,7 @@ export const entitySchemas = {
   ExternalDependency: externalDependencySchema,
 };
 export const createSchemas = {
-  CloudAccount: createAccountSchema,
+  Hosting: createHostingSchema,
   Team: createTeamSchema,
   Organization: createOrganizationSchema,
   Product: createProductSchema,
@@ -441,7 +442,7 @@ export const createSchemas = {
   ExternalDependency: createExternalDependencySchema,
 };
 export const updateSchemas = {
-  CloudAccount: updateAccountSchema,
+  Hosting: updateHostingSchema,
   Team: updateTeamSchema,
   Organization: createOrganizationSchema.extend(updateMetadata),
   Product: createProductSchema.extend(updateMetadata),
@@ -484,7 +485,7 @@ export const updateSchemas = {
   ExternalDependency: createExternalDependencySchema.extend(updateMetadata),
 };
 export const entityPaths = {
-  CloudAccount: '/infrastructure',
+  Hosting: '/hostings',
   Team: '/teams',
   Organization: '/organizations',
   Product: '/products',
@@ -496,7 +497,7 @@ export const entityPaths = {
   ExternalDependency: '/external-dependencies',
 };
 export const entityLabels = {
-  CloudAccount: 'Облачный аккаунт',
+  Hosting: 'Площадка',
   Team: 'Команда',
   Organization: 'Организация',
   Product: 'Продукт',

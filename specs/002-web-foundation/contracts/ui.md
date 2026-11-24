@@ -5,7 +5,7 @@
 | URL | Назначение |
 | --- | --- |
 | `/` | Обзор готовности и вход в демо |
-| `/products`, `/services`, `/deployments`, `/infrastructure`, `/data`, `/teams`, `/architecture`, `/changes` | Именованные состояния «в разработке» |
+| `/products`, `/services`, `/deployments`, `/hostings`, `/data`, `/teams`, `/architecture`, `/changes` | Именованные состояния «в разработке» |
 | `/ui` | Основа интерфейса и образцы состояний |
 | `/ui/diagram` | Демо блоков и связей |
 | `/ui/form` | Демо формы |

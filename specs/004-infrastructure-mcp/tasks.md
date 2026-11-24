@@ -29,32 +29,32 @@
 
 - [X] T002 [P] Поправить `.specify/memory/constitution.md` до 4.0.0: P0 — формы и MCP без каталожного REST и OpenAPI; формы, MCP, импорт и seed вызывают `src/server/domain`; секреты не попадают в ответы MCP. Внизу указать MAJOR и причину: решение владельца 15.11.2026
 - [X] T003 [P] Обновить `docs/Atlas_Development_DevOps_Spec_v02.md` до версии 0.23: каналы P0 — формы и MCP; убрать REST `/api/v1` и OpenAPI из разделов 2, 4, 7.1, 8, 9, 10 и критериев 5, 10, 11. Оставить `GET /api/health` и контракт P1 `POST /ingest`. Источник нового события — `web`/`mcp`/`import`; `api` только у уже записанных событий
-- [X] T004 [P] В `src/server/domain/cloud-account-schema.ts` оставить хранимые `origins` = `web`, `api`, `mcp`, `import` и добавить активные источники новой записи `web`, `mcp`, `import`. В `src/server/domain/cloud-accounts.ts` принимать в контексте записи только активные источники. `actor_label` — строка до 200 символов после trim, либо null
+- [X] T004 [P] В `src/server/domain/hosting-schema.ts` оставить хранимые `origins` = `web`, `api`, `mcp`, `import` и добавить активные источники новой записи `web`, `mcp`, `import`. В `src/server/domain/hostings.ts` принимать в контексте записи только активные источники. `actor_label` — строка до 200 символов после trim, либо null
 
 **Checkpoint**: документы больше не требуют REST каталога, домен не создаёт `origin = api`
 
 ---
 
-## Phase 3: User Story 1 — Человек ведёт аккаунты через формы (Priority: P1) 🎯 MVP
+## Phase 3: User Story 1 — Человек ведёт площадки через формы (Priority: P1) 🎯 MVP
 
-**Goal**: формы CloudAccount работают как раньше, журнал не предлагает источник API
+**Goal**: формы Hosting работают как раньше, журнал не предлагает источник API
 
-**Independent Test**: создать и изменить аккаунт только формой; в фильтре `/changes` нет `api`
+**Independent Test**: создать и изменить площадку только формой; в фильтре `/changes` нет `api`
 
-- [X] T005 [P] [US1] В `src/components/cloud-accounts/changes-list.tsx` показывать в фильтре источника только `web`, `mcp`, `import` из активного перечисления `src/server/domain/cloud-account-schema.ts`. Уже сохранённое событие с `origin = api` по-прежнему показывает это значение в ленте
-- [X] T006 [P] [US1] В `tests/cloud-accounts.test.ts` писать новые события с `origin = mcp`, не с `api`
+- [X] T005 [P] [US1] В `src/components/hostings/changes-list.tsx` показывать в фильтре источника только `web`, `mcp`, `import` из активного перечисления `src/server/domain/hosting-schema.ts`. Уже сохранённое событие с `origin = api` по-прежнему показывает это значение в ленте
+- [X] T006 [P] [US1] В `tests/hostings.test.ts` писать новые события с `origin = mcp`, не с `api`
 
 **Checkpoint**: ручной сценарий формы не зависит от `/api/v1`
 
 ---
 
-## Phase 4: User Story 2 — Агент ведёт те же аккаунты через MCP (Priority: P1)
+## Phase 4: User Story 2 — Агент ведёт те же площадки через MCP (Priority: P1)
 
 **Goal**: `/api/mcp` выполняет контракт `contracts/mcp.md` через доменный слой
 
 **Independent Test**: обработчик без отдельного сервера создаёт, читает, отклоняет конфликт и пишет `actor_kind = agent`
 
-- [X] T007 [US2] Написать `tests/cloud-accounts-mcp.test.ts`: вызов обработчика `src/app/api/mcp/route.ts` на `atlas_test`. Покрыть список, создание, чтение, архив, возврат, откат, историю и журнал; `q`, `provider`, `archived` в списке отклоняются. Заголовок `x-atlas-agent` до 200 символов попадает в `actor_label`; пустой оставляет `actor_label = null` и `actor_kind = agent`; длиннее 200 символов отклоняет запись. Повтор slug и устаревшая `expected_revision` не затирают данные и возвращают ошибку инструмента с `existing` или `current`. Чтение журнала по `origin = api` не падает: значение остаётся допустимым для уже записанных событий
+- [X] T007 [US2] Написать `tests/hostings-mcp.test.ts`: вызов обработчика `src/app/api/mcp/route.ts` на `atlas_test`. Покрыть список, создание, чтение, архив, возврат, откат, историю и журнал; `q`, `provider`, `archived` в списке отклоняются. Заголовок `x-atlas-agent` до 200 символов попадает в `actor_label`; пустой оставляет `actor_label = null` и `actor_kind = agent`; длиннее 200 символов отклоняет запись. Повтор slug и устаревшая `expected_revision` не затирают данные и возвращают ошибку инструмента с `existing` или `current`. Чтение журнала по `origin = api` не падает: значение остаётся допустимым для уже записанных событий
 - [X] T008 [US2] Реализовать `src/server/mcp/infrastructure.ts`: девять инструментов контракта на существующих Zod-схемах, ошибки домена как `isError` с телом `publicError`, без импорта `next/*`
 - [X] T009 [US2] Реализовать `src/app/api/mcp/route.ts`: `createMcpHandler` из `@modelcontextprotocol/server`, методы POST/GET/DELETE, имя из заголовка `x-atlas-agent`, без предметных проверок в обработчике
 
@@ -68,8 +68,8 @@
 
 **Independent Test**: импортов `/api/v1` нет; README и метамодель не учат писать в каталог через REST; health на месте
 
-- [X] T010 [US3] Удалить `src/app/api/v1/` и `tests/cloud-accounts-api.test.ts`. `src/app/api/health/route.ts` не удалять
-- [X] T011 [P] [US3] Обновить `README.md` и `docs/metamodel.md`: канал агента — `/api/mcp` и заголовок `x-atlas-agent`; `origin = api` только для уже записанных событий. В `specs/003-cloud-accounts/spec.md`, `quickstart.md`, `contracts/rest.md` и `verification.md` пометить, что REST снят фичей 004 и не является текущим каналом
+- [X] T010 [US3] Удалить `src/app/api/v1/` и `tests/hostings-api.test.ts`. `src/app/api/health/route.ts` не удалять
+- [X] T011 [P] [US3] Обновить `README.md` и `docs/metamodel.md`: канал агента — `/api/mcp` и заголовок `x-atlas-agent`; `origin = api` только для уже записанных событий. В `specs/003-hostings/spec.md`, `quickstart.md`, `contracts/rest.md` и `verification.md` пометить, что REST снят фичей 004 и не является текущим каналом
 
 **Checkpoint**: прежние адреса каталога отсутствуют в коде и в действующих инструкциях
 

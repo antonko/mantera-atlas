@@ -1,4 +1,4 @@
-# MCP CloudAccount
+# MCP Hosting
 
 Endpoint: `/api/mcp` в том же приложении. Методы `POST`, `GET`, `DELETE`.
 Протокол — Streamable HTTP официального SDK: клиенты ревизий 2025 и 2026-07-28.
@@ -18,26 +18,28 @@ Endpoint: `/api/mcp` в том же приложении. Методы `POST`, `
 { "error": { "code": "REVISION_CONFLICT", "message": "...", "current": {} } }
 ```
 
-Служебные поля аккаунта и неизвестные ключи отклоняются. Секреты в аргументах
+Служебные поля площадки и неизвестные ключи отклоняются. Секреты в аргументах
 не предусмотрены и в ответ не добавляются.
 
 | Инструмент | Вход | Результат |
 |---|---|---|
-| `list_cloud_accounts` | `page`, `page_size`; иное поле отклоняется | список, `total`, страница |
-| `get_cloud_account` | `id` UUID | агрегат |
-| `create_cloud_account` | поля создания и необязательный `comment` | агрегат |
-| `update_cloud_account` | `id`, поля замены, `expected_revision`, необязательный `comment` | агрегат |
-| `archive_cloud_account` | `id`, `expected_revision`, необязательный `comment` | агрегат |
-| `restore_cloud_account` | `id`, `expected_revision`, необязательный `comment` | агрегат |
-| `revert_cloud_account` | `id`, `expected_revision`, `target_revision`, необязательный `comment` | агрегат |
-| `list_cloud_account_history` | `id`, необязательные `cursor`, `limit` | события и `next_cursor` |
+| `list_hostings` | `page`, `page_size`, `q`, `archive`, `attention` | список, `total`, страница |
+| `get_hosting` | `id` UUID | агрегат |
+| `create_hosting` | поля создания и необязательный `comment` | агрегат |
+| `update_hosting` | `id`, поля замены, `expected_revision`, необязательный `comment` | агрегат |
+| `archive_hosting` | `id`, `expected_revision`, необязательный `comment` | агрегат |
+| `restore_hosting` | `id`, `expected_revision`, необязательный `comment` | агрегат |
+| `revert_hosting` | `id`, `expected_revision`, `target_revision`, необязательный `comment` | агрегат |
+| `list_hosting_history` | `id`, необязательные `cursor`, `limit` | события и `next_cursor` |
 | `find_object_by_external_key` | непустая строка `key` | `{ id, object_type, slug, archived_at }` или `null` |
 | `list_changes` | фильтры журнала, `origin` принимает `web`, `mcp`, `import` | события и `next_cursor` |
 
-Список показывает активные и архивные аккаунты. По умолчанию `page=1`,
-`page_size=50`; явный `page_size` — от 1 до 100. `q`, `provider`, `archived`
-отклоняются. Запись без `expected_revision` отклоняется. Устаревшая ревизия не
+Список показывает активные и архивные площадки. По умолчанию `page=1`,
+`page_size=50`; явный `page_size` — от 1 до 100. `q` выполняет поиск, `archive` фильтрует по архиву, `attention` — по отметке внимания. Запись без `expected_revision` отклоняется. Устаревшая ревизия не
 затирает агрегат и возвращает текущий. Повтор slug и занятый внешний ключ возвращают владельца. Повторное создание не добавляет второй объект.
+
+В `create_hosting` обязателен `hosting_kind` со значением `cloud-rental` или `owned`.
+При обновлении пропущенное поле сохраняет текущий тип. Для записей без классификации MCP возвращает `null` до выбора типа.
 
 Юридический владелец задаётся необязательным `organization_id`.
 Поле `billing_entity` удалено. [Контракт организаций](../../013-organizations/contracts/catalog.md).

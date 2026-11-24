@@ -17,12 +17,12 @@
 
 ## Статус реализации вертикальных срезов
 
-Срезы [003-cloud-accounts](../specs/003-cloud-accounts/spec.md),
+Срезы [003-hostings](../specs/003-hostings/spec.md),
 [004-infrastructure-mcp](../specs/004-infrastructure-mcp/spec.md) и
 [005-teams-hosts](../specs/005-teams-hosts/spec.md),
 [006-add-repositories](../specs/006-add-repositories/spec.md) и
 [007-data-external-dependencies](../specs/007-data-external-dependencies/spec.md)
-реализуют CloudAccount, Team, Host, Repository, KubernetesCluster, DataResource
+реализуют Hosting, Team, Host, Repository, KubernetesCluster, DataResource
 и ExternalDependency. [013-organizations](../specs/013-organizations/spec.md) добавляет Organization,
 [015-product-service-catalog](../specs/015-product-service-catalog/spec.md) — Product и Service.
 Срезы покрывают формы, MCP, внешние ключи, аудит и SQL-представления.
@@ -33,7 +33,7 @@
 | Что | Правило |
 |---|---|
 | Идентификатор | `id uuid`, генерируется при создании, неизменяем, сохраняется при переименовании, импорте и экспорте; уникален во всём каталоге, поэтому ссылку «на любой объект» задаёт пара `(object_type, object_id)` |
-| `object_type` | Перечисление из десяти типов: `Product`, `Service`, `Repository`, `Host`, `KubernetesCluster`, `DataResource`, `CloudAccount`, `Team`, `Organization`, `ExternalDependency` |
+| `object_type` | Перечисление из десяти типов: `Product`, `Service`, `Repository`, `Host`, `KubernetesCluster`, `DataResource`, `Hosting`, `Team`, `Organization`, `ExternalDependency` |
 | Slug | `^[a-z0-9]+(-[a-z0-9]+)*$`, до 100 символов; `UNIQUE` в таблице типа, включая архивные; без `/` — участвует в URL. Генерируется из `name` один раз при создании; при смене `name` не пересчитывается, меняется только явно; старый slug не сохраняется. Конфликт со slug архивного объекта сообщает, что объект в архиве |
 | Имена | Таблицы и колонки — `snake_case`, таблицы во множественном числе |
 | Время | `timestamptz`, UTC |
@@ -102,15 +102,16 @@
 | | `hostname` | text | нет | Поиск; до 500 символов |
 | | `ip_addresses` | inet[] | да | По умолчанию `{}`; до 100 IPv4/IPv6 без CIDR и дублей после канонизации; поиск |
 | | `stack` | jsonb | да | ОС и системное ПО: `ubuntu 24.04`, `docker 27` |
-| | `cloud_scope` | text | нет | Папка/проект/VPC/подсеть строкой, если нужно различить ресурсы внутри аккаунта |
+| | `hosting_scope` | text | нет | Папка/проект/VPC/подсеть строкой, если нужно различить ресурсы внутри площадки |
 | `kubernetes_clusters` (`KubernetesCluster`) | `management` | enum | нет | `managed`, `self-managed` |
 | | `stack` | jsonb | да | Версия Kubernetes и ключевых компонентов: `kubernetes 1.31`, `cilium 1.16` |
-| | `cloud_scope` | text | нет | Как у `hosts` |
+| | `hosting_scope` | text | нет | Как у `hosts` |
 | `data_resources` (`DataResource`) | `kind` | enum | да | Движок: `postgres`, `mysql`, `clickhouse`, `mongodb`, `redis`, `kafka`, `rabbitmq`, `s3`, `opensearch`, `other`; вложенных объектов не порождает |
 | | `stack` | jsonb | да | Версия движка и расширения: `postgres 16.4`, `postgis 3.4` |
-| | `cloud_scope` | text | нет | Как у `hosts` |
-| `cloud_accounts` (`CloudAccount`) | `provider` | text | да | Непустая строка до 200 символов, пробелы по краям удаляются; произвольная площадка |
-| | `account_identifier` | text | нет | ID облака / аккаунта или логин; до 500 символов, без уникальности и автоматического создания внешнего ключа |
+| | `hosting_scope` | text | нет | Как у `hosts` |
+| `hostings` (`Hosting`) | `provider` | text | да | Непустая строка до 200 символов, пробелы по краям удаляются; название провайдера или собственной инфраструктуры |
+| | `hosting_kind` | text | при создании | `cloud-rental` (аренда облака) или `owned` (собственная площадка); у ранее созданных записей без классификации допускается NULL |
+| | `hosting_identifier` | text | нет | Внешний идентификатор площадки до 500 символов, без уникальности и автоматического создания внешнего ключа |
 | `organizations` (`Organization`) | — | | | Только общие колонки и внешние ключи |
 | `teams` (`Team`) | `contact` | text | нет | Канал или адрес команды, до 500 символов; состав и роли не моделируются |
 | `external_dependencies` (`ExternalDependency`) | — | | | Только общие колонки и ссылки; внутреннее устройство не моделируется |
@@ -122,11 +123,11 @@
 | `name` | Обязательно; slug-формат (`node`, `next`, `ubuntu`, `postgres`); не повторяется в списке. Словаря нет — любое имя |
 | `version` | Обязательно; свободная строка до 50 символов: `22.11.0`, `24.04 LTS`, `16` |
 
-До 50 компонентов в списке; непустая version. Для Host cloud_scope — до 2000 символов.
+До 50 компонентов в списке; непустая version. Для Host hosting_scope — до 2000 символов.
 
 Порядок элементов сохраняется и показывается на карточке. Поиск находит объект по `name` и по паре `name version`.
 
-`shortcut: инфраструктурный Repository (Terraform, Ansible) связи в графе не имеет и указывается в links Host, KubernetesCluster или CloudAccount, ввести связь при реальной потребности`.
+`shortcut: инфраструктурный Repository (Terraform, Ansible) связи в графе не имеет и указывается в links Host, KubernetesCluster или Hosting, ввести связь при реальной потребности`.
 
 ## 5. Связи
 
@@ -135,10 +136,10 @@
 | Связь | Источник → цель | Хранение | У источника |
 |---|---|---|---|
 | `part_of` | Service → Product | `services.product_id` | 0..1 |
-| `hosted_in` | Host, KubernetesCluster, DataResource → CloudAccount | `cloud_account_id` в `hosts`, `kubernetes_clusters`, `data_resources` | 0..1 |
-| `owned_by` | Product, Service, Host, KubernetesCluster, DataResource, CloudAccount, ExternalDependency → Team | `owner_team_id` в таблицах этих типов | 0..1 |
+| `hosted_in` | Host, KubernetesCluster, DataResource → Hosting | `hosting_id` в `hosts`, `kubernetes_clusters`, `data_resources` | 0..1 |
+| `owned_by` | Product, Service, Host, KubernetesCluster, DataResource, Hosting, ExternalDependency → Team | `owner_team_id` в таблицах этих типов | 0..1 |
 | `belongs_to_organization` | Team → Organization | `teams.organization_id` | 0..1 |
-| `legally_owned_by` | CloudAccount, ExternalDependency → Organization | `organization_id` в `cloud_accounts` и `external_dependencies` | 0..1 |
+| `legally_owned_by` | Hosting, ExternalDependency → Organization | `organization_id` в `hostings` и `external_dependencies` | 0..1 |
 | `commissioned_by` | Product → Organization | `products.customer_organization_id` | 0..1 |
 | `depends_on` | Service → Service | `service_dependencies` | 0..n |
 | `integrates_with` | Service → ExternalDependency | `service_integrations` | 0..n |
@@ -149,7 +150,7 @@
 | `runs_on` | DataResource → Host | `data_resources.host_id` | 0..1 |
 | `runs_on` | DataResource → KubernetesCluster | `data_resources.kubernetes_cluster_id` | 0..1 |
 
-`DataResource` имеет максимум одно место размещения из `cloud_account_id`, `host_id`
+`DataResource` имеет максимум одно место размещения из `hosting_id`, `host_id`
 и `kubernetes_cluster_id`. Ограничение проверяют доменный слой и PostgreSQL.
 У `ExternalDependency` есть команда-владелец, организация-владелец и входящие интеграции Service. Связи с Organization не участвуют в impact.
 `runs_on` у Service — только production-площадки; один Service на нескольких Host или в нескольких кластерах — несколько строк, а не несколько объектов.
@@ -288,17 +289,17 @@
 | Что | Правило |
 |---|---|
 | Ответственные Service | Если нет своего владельца — он берётся у Product |
-| Ответственные Host, KubernetesCluster, DataResource | Если нет своего владельца — он берётся у CloudAccount |
+| Ответственные Host, KubernetesCluster, DataResource | Если нет своего владельца — он берётся у Hosting |
 | Наследование на карточке | Карточка показывает источник наследования |
 | Impact | Обход от отказавшего объекта по направлениям из таблицы ниже, с путями, силой пути, частичным размещением и ответственными. В интерфейсе отказ Service — вкладка «Влияние»; пометка о площадках появляется, когда обход идёт через `runs_on`, поэтому на вкладке сервиса её нет. Остальные источники — следующий срез |
 | Состав схемы | Рецепт типа центрального объекта |
-| Обзор качества | Без своей и унаследованной команды — только типы с `owner_team_id`; без `description`; Service с `lifecycle = active` без `runs_on`; старый `updated_at`; Host/KubernetesCluster без `cloud_account_id`; DataResource без `cloud_account_id` и без `runs_on`. Строится из `catalog_objects` и `graph_edges` |
+| Обзор качества | Без своей и унаследованной команды — только типы с `owner_team_id`; без `description`; Service с `lifecycle = active` без `runs_on`; старый `updated_at`; Host/KubernetesCluster без `hosting_id`; DataResource без `hosting_id` и без `runs_on`. Строится из `catalog_objects` и `graph_edges` |
 
 Направления обхода impact:
 
 | От затронутого | По связи | К |
 |---|---|---|
-| CloudAccount | `hosted_in`, обратно | Host, KubernetesCluster, DataResource |
+| Hosting | `hosted_in`, обратно | Host, KubernetesCluster, DataResource |
 | Host, KubernetesCluster | `runs_on`, обратно | Service, DataResource |
 | DataResource | `uses`, обратно | Service |
 | ExternalDependency | `integrates_with`, обратно | Service |
@@ -313,9 +314,9 @@
 - **Частичное размещение:** Service, затронутый по `runs_on`, у которого есть неархивные `runs_on` на площадки вне затронутых, получает пометку «есть площадки вне отказа» с числом затронутых и всех площадок. Это не меняет силу пути и не исключает объект из результата: Atlas показывает потенциальное влияние и не делает вывода о доступности.
 - Ответственные в результате: эффективный владелец отказавшего объекта и эффективные владельцы затронутых Service и Product.
 
-Экспорт JSON: `{ format_version, exported_at, objects: { products, services, repositories, hosts, kubernetes_clusters, data_resources, cloud_accounts, teams, external_dependencies }, relations: { service_dependencies, service_integrations, service_repositories, service_hosts, service_clusters, service_data_resources }, external_keys, diagrams }`; ссылки с одной целью — колонками внутри объектов, атрибуты связей — полями строк `relations`, у `diagrams` вложены `nodes` и `edges`. Аудит не экспортируется.
+Экспорт JSON: `{ format_version, exported_at, objects: { products, services, repositories, hosts, kubernetes_clusters, data_resources, hostings, teams, external_dependencies }, relations: { service_dependencies, service_integrations, service_repositories, service_hosts, service_clusters, service_data_resources }, external_keys, diagrams }`; ссылки с одной целью — колонками внутри объектов, атрибуты связей — полями строк `relations`, у `diagrams` вложены `nodes` и `edges`. Аудит не экспортируется.
 
-Импорт — только в пустой каталог, иначе ошибка без изменений. Он идёт через доменный сервис с `origin = import`, одной транзакцией, и сохраняет UUID; UUID проверяется на уникальность по всем типам. Ссылки-колонки между типами не образуют циклов, поэтому объекты вставляются сразу со ссылками в порядке Organization → Team → CloudAccount → Product, Repository → ExternalDependency, Host, KubernetesCluster, DataResource → Service, затем строки таблиц связей и binding, затем схемы. После вставки на каждый агрегат пишется одно событие `create` с полным снимком; `revision` начинается с 1.
+Импорт — только в пустой каталог, иначе ошибка без изменений. Он идёт через доменный сервис с `origin = import`, одной транзакцией, и сохраняет UUID; UUID проверяется на уникальность по всем типам. Ссылки-колонки между типами не образуют циклов, поэтому объекты вставляются сразу со ссылками в порядке Organization → Team → Hosting → Product, Repository → ExternalDependency, Host, KubernetesCluster, DataResource → Service, затем строки таблиц связей и binding, затем схемы. После вставки на каждый агрегат пишется одно событие `create` с полным снимком; `revision` начинается с 1.
 
 P1 добавит миграциями `sources`, `observations`, `discovery_runs`, `discovery_issues`; в P0 их и заготовок под них нет. Scope источника (кластеры, namespaces, аккаунты, метки) — конфигурация `sources`; объекты вне production-scope в каталог и наблюдения не попадают.
 

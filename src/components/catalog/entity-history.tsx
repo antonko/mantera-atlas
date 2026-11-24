@@ -1,5 +1,5 @@
-import { AccountHistory } from '@/components/cloud-accounts/history';
-import { LoadError } from '@/components/cloud-accounts/load-error';
+import { CatalogHistory } from '@/components/hostings/history';
+import { LoadError } from '@/components/hostings/load-error';
 import { getDatabasePool } from '@/server/db/client';
 import { listChanges } from '@/server/domain/catalog';
 import type { Entity, ObjectType } from '@/server/domain/catalog-schema';
@@ -18,7 +18,7 @@ export async function EntityHistory({
       scope: 'own',
     });
     return (
-      <AccountHistory
+      <CatalogHistory
         initial={initial}
         id={object.id}
         revision={object.revision}

@@ -10,19 +10,20 @@ import {
   writeObject,
 } from './catalog';
 import {
+  createSchemas,
   type Entity,
   entityFieldsSchemas,
   type ObjectType,
   objectTypeSchema,
   serviceRelations,
 } from './catalog-schema';
-import { slugSchema } from './cloud-account-schema';
 import { DomainError, publicError } from './errors';
+import { slugSchema } from './hosting-schema';
 
 export const creationOrder = [
   'Organization',
   'Team',
-  'CloudAccount',
+  'Hosting',
   'Product',
   'Host',
   'KubernetesCluster',
@@ -63,9 +64,14 @@ const shapeOf = (type: ObjectType) => entityFieldsSchemas[type].shape;
 export function describeCatalog() {
   const types = Object.fromEntries(
     creationOrder.map((type) => {
-      const schema = z.toJSONSchema(entityFieldsSchemas[type], {
-        io: 'input',
-      }) as { properties: Record<string, Fields>; required?: string[] };
+      const fieldsSchema =
+        type === 'Hosting'
+          ? createSchemas.Hosting.omit({ comment: true })
+          : entityFieldsSchemas[type];
+      const schema = z.toJSONSchema(fieldsSchema, { io: 'input' }) as {
+        properties: Record<string, Fields>;
+        required?: string[];
+      };
       const fields: Record<string, unknown> = {};
       const references: Record<string, string> = {};
       for (const [key, value] of Object.entries(schema.properties)) {
@@ -233,7 +239,10 @@ async function resolveReferences(
 function editableFields(type: ObjectType, entity: Entity) {
   const shape = shapeOf(type);
   return Object.fromEntries(
-    Object.entries(entity).filter(([key]) => key in shape),
+    Object.entries(entity).filter(
+      ([key, value]) =>
+        key in shape && !(key === 'hosting_kind' && value === null),
+    ),
   );
 }
 

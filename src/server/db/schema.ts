@@ -31,11 +31,12 @@ import {
 } from '../domain/catalog-schema';
 import {
   actions,
-  type CloudAccount,
   criticalities,
+  type Hosting,
+  hostingKinds,
   lifecycles,
   origins,
-} from '../domain/cloud-account-schema';
+} from '../domain/hosting-schema';
 
 const objectColumns = () => ({
   id: uuid().primaryKey().defaultRandom(),
@@ -46,7 +47,7 @@ const objectColumns = () => ({
   attention_note: text(),
   lifecycle: text({ enum: lifecycles }).notNull().default('active'),
   criticality: text({ enum: criticalities }),
-  links: jsonb().$type<CloudAccount['links']>().notNull().default([]),
+  links: jsonb().$type<Hosting['links']>().notNull().default([]),
   revision: integer().notNull().default(1),
   created_at: timestamp({ withTimezone: true }).notNull().defaultNow(),
   updated_at: timestamp({ withTimezone: true }).notNull().defaultNow(),
@@ -69,34 +70,39 @@ export const teams = pgTable(
 const teamReferences = () => ({
   owner_team_id: uuid().references(() => teams.id, { onDelete: 'restrict' }),
 });
-export const cloudAccounts = pgTable(
-  'cloud_accounts',
+export const hostings = pgTable(
+  'hostings',
   {
     ...objectColumns(),
     ...teamReferences(),
     provider: text().notNull(),
-    account_identifier: text(),
+    hosting_kind: text({ enum: hostingKinds }),
+    hosting_identifier: text(),
     organization_id: organizationReference(),
   },
   (table) => [
-    index('cloud_accounts_organization_idx').on(table.organization_id),
+    check(
+      'hosting_kind_valid',
+      sql`${table.hosting_kind} IN (${sql.raw(hostingKinds.map((kind) => `'${kind}'`).join(', '))})`,
+    ),
+    index('hostings_organization_idx').on(table.organization_id),
   ],
 );
 const inet = customType<{ data: string }>({ dataType: () => 'inet' });
-const accountReferences = () => ({
-  cloud_account_id: uuid().references(() => cloudAccounts.id, {
+const hostingReferences = () => ({
+  hosting_id: uuid().references(() => hostings.id, {
     onDelete: 'restrict',
   }),
 });
 export const hosts = pgTable('hosts', {
   ...objectColumns(),
   ...teamReferences(),
-  ...accountReferences(),
+  ...hostingReferences(),
   kind: text({ enum: hostKinds }),
   hostname: text(),
   ip_addresses: inet().array().notNull().default(sql`'{}'::inet[]`),
   stack: jsonb().$type<Host['stack']>().notNull().default([]),
-  cloud_scope: text(),
+  hosting_scope: text(),
 });
 export const repositories = pgTable('repositories', {
   ...objectColumns(),
@@ -107,29 +113,29 @@ export const repositories = pgTable('repositories', {
 export const kubernetesClusters = pgTable('kubernetes_clusters', {
   ...objectColumns(),
   ...teamReferences(),
-  ...accountReferences(),
+  ...hostingReferences(),
   management: text({ enum: clusterManagementKinds }),
   stack: jsonb().$type<Host['stack']>().notNull().default([]),
-  cloud_scope: text(),
+  hosting_scope: text(),
 });
 export const dataResources = pgTable(
   'data_resources',
   {
     ...objectColumns(),
     ...teamReferences(),
-    ...accountReferences(),
+    ...hostingReferences(),
     host_id: uuid().references(() => hosts.id, { onDelete: 'restrict' }),
     kubernetes_cluster_id: uuid().references(() => kubernetesClusters.id, {
       onDelete: 'restrict',
     }),
     kind: text({ enum: dataResourceKinds }).notNull(),
     stack: jsonb().$type<Host['stack']>().notNull().default([]),
-    cloud_scope: text(),
+    hosting_scope: text(),
   },
   (table) => [
     check(
       'data_resource_single_placement',
-      sql`num_nonnulls(${table.cloud_account_id}, ${table.host_id}, ${table.kubernetes_cluster_id}) <= 1`,
+      sql`num_nonnulls(${table.hosting_id}, ${table.host_id}, ${table.kubernetes_cluster_id}) <= 1`,
     ),
     index('data_resources_host_idx').on(table.host_id),
     index('data_resources_cluster_idx').on(table.kubernetes_cluster_id),
@@ -355,9 +361,9 @@ function catalogRows(type: string, table: string, fields: string[] = []) {
 const organizationSearch =
   '(SELECT name FROM organizations WHERE id=c.organization_id)';
 const catalogViewSql = [
-  catalogRows('CloudAccount', 'cloud_accounts', [
+  catalogRows('Hosting', 'hostings', [
     'c.provider',
-    'c.account_identifier',
+    'c.hosting_identifier',
     organizationSearch,
   ]),
   catalogRows('Team', 'teams', ['c.contact', organizationSearch]),
@@ -374,17 +380,17 @@ const catalogViewSql = [
     'c.hostname',
     "array_to_string(c.ip_addresses,' ')",
     stackSearch,
-    'c.cloud_scope',
+    'c.hosting_scope',
   ]),
   catalogRows('Repository', 'repositories', ['c.url']),
   catalogRows('KubernetesCluster', 'kubernetes_clusters', [
     stackSearch,
-    'c.cloud_scope',
+    'c.hosting_scope',
   ]),
   catalogRows('DataResource', 'data_resources', [
     'c.kind',
     stackSearch,
-    'c.cloud_scope',
+    'c.hosting_scope',
   ]),
   catalogRows('ExternalDependency', 'external_dependencies', [
     organizationSearch,
@@ -448,9 +454,9 @@ const graphViewSql = [
   ),
   edgeRows(
     'legally_owned_by',
-    'CloudAccount',
+    'Hosting',
     'Organization',
-    'cloud_accounts',
+    'hostings',
     'id',
     'organization_id',
   ),
@@ -462,24 +468,10 @@ const graphViewSql = [
     'id',
     'organization_id',
   ),
-  edgeRows(
-    'owned_by',
-    'CloudAccount',
-    'Team',
-    'cloud_accounts',
-    'id',
-    'owner_team_id',
-  ),
+  edgeRows('owned_by', 'Hosting', 'Team', 'hostings', 'id', 'owner_team_id'),
   ...placedObjects.flatMap(([type, table]) => [
     edgeRows('owned_by', type, 'Team', table, 'id', 'owner_team_id'),
-    edgeRows(
-      'hosted_in',
-      type,
-      'CloudAccount',
-      table,
-      'id',
-      'cloud_account_id',
-    ),
+    edgeRows('hosted_in', type, 'Hosting', table, 'id', 'hosting_id'),
   ]),
   edgeRows(
     'owned_by',

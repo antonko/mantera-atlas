@@ -32,7 +32,7 @@ export async function seed(pool: Pool) {
     name: 'Гранд Отель',
     slug: 'grand-hotel',
     description:
-      'Юридическое лицо отеля. Владеет облачным аккаунтом и системой бронирования.',
+      'Юридическое лицо отеля. Владеет площадкой и системой бронирования.',
   });
   const organization = await getEntityBySlug(
     pool,
@@ -54,12 +54,13 @@ export async function seed(pool: Pool) {
   ])
     await add('Team', input);
   const team = await getEntityBySlug(pool, 'Team', 'platform');
-  const accounts = [
+  const hostings = [
     {
       name: 'YC SHOP',
       slug: 'yc-shop',
+      hosting_kind: 'cloud-rental',
       provider: 'yandex-cloud',
-      description: 'Production-аккаунт продукта SHOP',
+      description: 'Production-площадка продукта SHOP',
       organization_id: organization.id,
       external_keys: [
         {
@@ -71,12 +72,14 @@ export async function seed(pool: Pool) {
     {
       name: 'YC Platform',
       slug: 'yc-platform',
+      hosting_kind: 'cloud-rental',
       provider: 'yandex-cloud',
       description: 'Общая production-платформа',
     },
     {
       name: 'Selectel Production',
       slug: 'selectel-prod',
+      hosting_kind: 'cloud-rental',
       provider: 'selectel',
       description: 'Серверы основной площадки',
       links: [{ title: 'Консоль', url: 'https://my.selectel.ru/' }],
@@ -84,14 +87,15 @@ export async function seed(pool: Pool) {
     {
       name: 'Собственная серверная',
       slug: 'own-datacenter',
-      provider: 'other',
+      hosting_kind: 'owned',
+      provider: 'Собственный ЦОД',
     },
   ];
-  for (const account of accounts)
-    await add('CloudAccount', { ...account, owner_team_id: team.id });
-  const account = await getEntityBySlug(pool, 'CloudAccount', 'yc-platform');
-  const hostAccounts = await Promise.all(
-    accounts.map(({ slug }) => getEntityBySlug(pool, 'CloudAccount', slug)),
+  for (const hosting of hostings)
+    await add('Hosting', { ...hosting, owner_team_id: team.id });
+  const hosting = await getEntityBySlug(pool, 'Hosting', 'yc-platform');
+  const demoHostings = await Promise.all(
+    hostings.map(({ slug }) => getEntityBySlug(pool, 'Hosting', slug)),
   );
   for (const input of [
     {
@@ -104,7 +108,7 @@ export async function seed(pool: Pool) {
         { name: 'ubuntu', version: '24.04 LTS' },
         { name: 'docker', version: '27' },
       ],
-      cloud_account_id: account.id,
+      hosting_id: hosting.id,
     },
     {
       name: 'Сервер аналитики и общих production-ресурсов',
@@ -131,7 +135,7 @@ export async function seed(pool: Pool) {
         lifecycle: ['active', 'planned', 'deprecated'][index % 3],
         criticality: ['low', 'medium', 'high', 'critical'][index % 4],
         stack: [{ name: 'ubuntu', version: '24.04 LTS' }],
-        cloud_account_id: hostAccounts[index % hostAccounts.length].id,
+        hosting_id: demoHostings[index % demoHostings.length].id,
         owner_team_id: index % 2 === 0 ? team.id : null,
       };
     }),
@@ -156,15 +160,15 @@ export async function seed(pool: Pool) {
     },
   ])
     await add('Repository', input);
-  const shop = hostAccounts[0];
+  const shop = demoHostings[0];
   const host = await getEntityBySlug(pool, 'Host', 'analytics-01');
   const cluster = {
     name: 'SHOP Production Kubernetes',
     slug: 'k8s-prod',
     description: 'Рабочий кластер витрины и общих компонентов SHOP.',
     management: 'managed',
-    cloud_account_id: shop.id,
-    cloud_scope: 'Продукт SHOP / production',
+    hosting_id: shop.id,
+    hosting_scope: 'Продукт SHOP / production',
     stack: [{ name: 'kubernetes', version: '1.31' }],
   };
   await add('KubernetesCluster', cluster);
@@ -179,8 +183,8 @@ export async function seed(pool: Pool) {
       slug: 'shop-postgres',
       kind: 'postgres',
       description: 'Управляемый кластер данных заказов и отчётности.',
-      cloud_account_id: shop.id,
-      cloud_scope: 'Продукт SHOP / production',
+      hosting_id: shop.id,
+      hosting_scope: 'Продукт SHOP / production',
       criticality: 'high',
       stack: [{ name: 'postgres', version: '16.4' }],
       external_keys: [{ key: 'yc-shop:managed-postgres/shop-postgres-demo' }],

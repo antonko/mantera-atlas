@@ -18,7 +18,7 @@
 
 - [ ] T003 [US1] Прочитать рецепт в `src/server/domain/service-diagram.ts`: исходящие `depends_on`, `integrates_with` и `uses`; репозиторий, сервер и кластер не узлы; у сервиса список действующих серверов и кластеров, runtime сервера может быть пустым, у кластера `kubernetes`; архивные цели исключены; входящий `depends_on` не входит; неизвестный id даёт 404 «Сервис не найден».
 - [ ] T004 [US1] Покрыть состав графа в `tests/service-diagram.test.ts`: центр, в том числе если открыт архивный сервис, чужой сервис, сервис без продукта, сервис на том же наборе площадок, сервис только на кластере, внешняя система, действующее хранилище. Репозитория, карточек серверов и карточек кластеров нет. Архивный сервер и архивный кластер не входят в рамку. Архивные соседи и входящая зависимость отсутствуют. Сервис без связей содержит только центр.
-- [ ] T005 [US1] Показать вкладку «Схема» сервиса в `src/components/catalog/pages.tsx` и `src/components/cloud-accounts/account-details.tsx`. Представление — `src/components/diagrams/service-diagram-view.tsx`.
+- [ ] T005 [US1] Показать вкладку «Схема» сервиса в `src/components/catalog/pages.tsx` и `src/components/hostings/entity-details.tsx`. Представление — `src/components/diagrams/service-diagram-view.tsx`.
 
 ## Phase 4. US2 — Сохранить вид (P1)
 

@@ -1,0 +1,70 @@
+import { Suspense } from 'react';
+import { CreateEntityButton } from '@/components/catalog/create-entity-button';
+import { catalogTitles } from '@/components/catalog/page-metadata';
+import { HostingList } from '@/components/hostings/hosting-list';
+import { LoadError } from '@/components/hostings/load-error';
+import { ContentState } from '@/components/ui/content-state';
+import { PageHeader } from '@/components/ui/page-header';
+import { getDatabasePool } from '@/server/db/client';
+import { getListSummaries } from '@/server/domain/catalog';
+import { reportPublicError } from '@/server/domain/errors';
+import { listQuerySchema } from '@/server/domain/hosting-schema';
+import { listHostings } from '@/server/domain/hostings';
+
+const title = catalogTitles.Hosting;
+export const metadata = { title };
+
+export const dynamic = 'force-dynamic';
+export default function HostingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  return (
+    <>
+      <PageHeader title={title}>
+        <CreateEntityButton type="Hosting" />
+      </PageHeader>
+      <section>
+        <Suspense
+          fallback={
+            <ContentState
+              kind="loading"
+              title="Загружаем площадки"
+              description="Читаем данные каталога"
+            />
+          }
+        >
+          <HostingResults searchParams={searchParams} />
+        </Suspense>
+      </section>
+    </>
+  );
+}
+
+async function HostingResults({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  try {
+    const { create: _create, ...params } = await searchParams;
+    const query = listQuerySchema.parse(params);
+    const pool = getDatabasePool();
+    const data = await listHostings(pool, query);
+    return (
+      <HostingList
+        data={data}
+        summaries={await getListSummaries(pool, 'Hosting', data.items)}
+      />
+    );
+  } catch (error) {
+    return (
+      <LoadError
+        message={
+          reportPublicError(error, 'PAGE_LOAD_FAILED', 'hostings').error.message
+        }
+      />
+    );
+  }
+}

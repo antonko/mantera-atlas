@@ -1,7 +1,6 @@
 import { BuildingsIcon } from '@phosphor-icons/react/dist/ssr/Buildings';
 import { ChartPieSliceIcon } from '@phosphor-icons/react/dist/ssr/ChartPieSlice';
 import { ClockCounterClockwiseIcon } from '@phosphor-icons/react/dist/ssr/ClockCounterClockwise';
-import { CloudIcon } from '@phosphor-icons/react/dist/ssr/Cloud';
 import { CubeIcon } from '@phosphor-icons/react/dist/ssr/Cube';
 import { DatabaseIcon } from '@phosphor-icons/react/dist/ssr/Database';
 import { DiamondsFourIcon } from '@phosphor-icons/react/dist/ssr/DiamondsFour';
@@ -10,6 +9,7 @@ import { GitForkIcon } from '@phosphor-icons/react/dist/ssr/GitFork';
 import { GraphIcon } from '@phosphor-icons/react/dist/ssr/Graph';
 import { HardDrivesIcon } from '@phosphor-icons/react/dist/ssr/HardDrives';
 import { LinkIcon } from '@phosphor-icons/react/dist/ssr/Link';
+import { MapPinIcon } from '@phosphor-icons/react/dist/ssr/MapPin';
 import { UsersThreeIcon } from '@phosphor-icons/react/dist/ssr/UsersThree';
 
 export const navigation = [
@@ -46,10 +46,10 @@ export const navigation = [
     label: 'Инфраструктура',
     children: [
       {
-        href: '/infrastructure',
-        label: 'Облачные аккаунты',
-        icon: CloudIcon,
-        description: 'Аккаунты на облачных площадках',
+        href: '/hostings',
+        label: 'Площадки',
+        icon: MapPinIcon,
+        description: 'Облачные и собственные площадки',
       },
       {
         href: '/hosts',

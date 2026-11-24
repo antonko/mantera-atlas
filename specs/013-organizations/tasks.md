@@ -9,7 +9,7 @@
 ## Вертикальный срез
 
 - [X] T004 Подключить общий доменный CRUD, связи и архивную валидацию в `src/server/domain/catalog.ts`, инструменты в `src/server/mcp/infrastructure.ts` и пример в `src/server/seed/index.ts`. (US1–US3)
-- [X] T005 Подключить список, создание, карточку, панели, историю и навигацию в `src/app/organizations/`, `src/components/catalog/` и `src/components/cloud-accounts/`. Показать владельца или организацию у каждого из трёх источников. (US1, US2)
+- [X] T005 Подключить список, создание, карточку, панели, историю и навигацию в `src/app/organizations/`, `src/components/catalog/` и `src/components/hostings/`. Показать владельца или организацию у каждого из трёх источников. (US1, US2)
 
 ## Приёмка
 

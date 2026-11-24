@@ -1,5 +1,5 @@
 import { loadChanges } from '@/app/catalog/actions';
-import { ChangesList } from '@/components/cloud-accounts/changes-list';
+import { ChangesList } from '@/components/hostings/changes-list';
 import { PageHeader } from '@/components/ui/page-header';
 import styles from '@/components/ui/ui.module.css';
 

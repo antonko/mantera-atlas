@@ -22,13 +22,13 @@ Next.js 16, React 19, Mantine 9, TypeScript, PostgreSQL. Восемь катал
 ## Реализация
 
 1. Точка входа `src/components/catalog/create-entity-button.tsx` общая для
-   `src/app/infrastructure/page.tsx` и `src/components/catalog/pages.tsx`.
+   `src/app/hostings/page.tsx` и `src/components/catalog/pages.tsx`.
    Обычное открытие локальное. `entity-create-page.tsx` переводит прежние
    адреса на параметр `create=1`, отделённый от параметров выборки.
-2. `src/components/cloud-accounts/account-editor.tsx` использует один Drawer,
+2. `src/components/hostings/entity-editor.tsx` использует один Drawer,
    форму, защиту черновика, загрузку вариантов и фиксацию ошибок.
    Варианты связей загружаются при монтировании нужной панели.
-3. `src/components/cloud-accounts/accounts.module.css` резервирует одну строку
+3. `src/components/hostings/hostings.module.css` резервирует одну строку
    ошибки под полями. Широкие сетки выравнивают части полей через subgrid,
    узкие используют вертикальный порядок. В `entity-editor-fields.tsx` стек,
    ссылки и внешние ключи используют одну сетку. Mantine связывает ошибки с полями.

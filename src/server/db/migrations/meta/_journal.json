@@ -43,6 +43,13 @@
       "when": 1795456323490,
       "tag": "0005_product_diagrams",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795456323491,
+      "tag": "0006_hostings",
+      "breakpoints": true
     }
   ]
 }

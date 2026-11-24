@@ -6,7 +6,7 @@
 
 ## US1. Модель каталога
 
-- [X] T002 [US1] Убрать `pattern` у `uuidSchema` в `src/server/domain/cloud-account-schema.ts` (FR-001).
+- [X] T002 [US1] Убрать `pattern` у `uuidSchema` в `src/server/domain/hosting-schema.ts` (FR-001).
 - [X] T003 [US1] Добавить `describeCatalog` в `src/server/domain/desired-state.ts` и инструмент `describe_catalog` в `src/server/mcp/infrastructure.ts` (FR-002).
 - [X] T004 [US1] Проверить длину схемы `create_service`, отсутствие `pattern`, отклонение неверного UUID и полноту описания в `tests/desired-state-mcp.test.ts` (SC-001, SC-002).
 

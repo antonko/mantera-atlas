@@ -35,8 +35,8 @@ import {
   options,
   repositoryKindLabels,
   serviceKindLabels,
-} from '@/components/cloud-accounts/labels';
-import { LoadError } from '@/components/cloud-accounts/load-error';
+} from '@/components/hostings/labels';
+import { LoadError } from '@/components/hostings/load-error';
 import { ContentState } from '@/components/ui/content-state';
 import type { ListSummary, RelationOptions } from '@/server/domain/catalog';
 import {
@@ -72,7 +72,7 @@ export function EntityList({
   pageSize,
   query,
 }: {
-  type: Exclude<ObjectType, 'CloudAccount'>;
+  type: Exclude<ObjectType, 'Hosting'>;
   results: Promise<CatalogListResult>;
   choices: FilterChoices;
   pageSize: number;
@@ -123,7 +123,7 @@ export function EntityList({
     'attention',
     ...(type === 'Host' ? ['kind'] : []),
     ...(type === 'DataResource' || type === 'KubernetesCluster'
-      ? ['cloud_account_id']
+      ? ['hosting_id']
       : []),
     'lifecycle',
     'criticality',
@@ -145,15 +145,15 @@ export function EntityList({
     requestedQuery.current = queryString;
     setFilters(Object.fromEntries(new URLSearchParams(queryString)));
   }, [queryString, search]);
-  const accountFilter = (
+  const hostingFilter = (
     <RelationFilter
       choices={choices}
-      target="CloudAccount"
-      label="Облачный аккаунт"
-      placeholder="Все аккаунты"
-      clearButtonProps={{ 'aria-label': 'Очистить облачный аккаунт' }}
-      value={filters.cloud_account_id || null}
-      onChange={(value) => change('cloud_account_id', value)}
+      target="Hosting"
+      label="Площадка"
+      placeholder="Все площадки"
+      clearButtonProps={{ 'aria-label': 'Очистить площадку' }}
+      value={filters.hosting_id || null}
+      onChange={(value) => change('hosting_id', value)}
     />
   );
   const mainFilter = {
@@ -260,7 +260,7 @@ export function EntityList({
                 onChange={(value) => change(mainFilter.field, value)}
               />
             ) : type === 'Host' ? (
-              accountFilter
+              hostingFilter
             ) : null}
             <Group className={styles.filterActions} gap="xs">
               <Button
@@ -312,7 +312,7 @@ export function EntityList({
                 allowDeselect={false}
               />
               {(type === 'DataResource' || type === 'KubernetesCluster') &&
-                accountFilter}
+                hostingFilter}
               {parentFilter && (
                 <RelationFilter
                   choices={choices}
@@ -448,7 +448,7 @@ function EntityResults({
   paginationDisabled,
   onPageChange,
 }: {
-  type: Exclude<ObjectType, 'CloudAccount'>;
+  type: Exclude<ObjectType, 'Hosting'>;
   results: Promise<CatalogListResult>;
   queryText?: string;
   filtered: boolean;
@@ -491,9 +491,9 @@ function EntityResults({
   const renderPlacement = (item: Entity) => {
     const id =
       'host_id' in item
-        ? (item.host_id ?? item.kubernetes_cluster_id ?? item.cloud_account_id)
-        : 'cloud_account_id' in item
-          ? item.cloud_account_id
+        ? (item.host_id ?? item.kubernetes_cluster_id ?? item.hosting_id)
+        : 'hosting_id' in item
+          ? item.hosting_id
           : null;
     const placement = id ? placements.get(id) : undefined;
     return placement ? (
@@ -699,26 +699,26 @@ function EntityResults({
                         </Table.Td>
                       )}
                       <Table.Td>
-                        {'cloud_account_id' in item && renderPlacement(item)}
+                        {'hosting_id' in item && renderPlacement(item)}
                         {(type === 'Product' || type === 'Service') && (
                           <ListResponsibility
                             value={summaries[item.id].responsibility}
                           />
                         )}
-                        {'cloud_scope' in item && item.cloud_scope && (
+                        {'hosting_scope' in item && item.hosting_scope && (
                           <Text
                             size="sm"
                             c="dimmed"
                             lineClamp={2}
-                            title={item.cloud_scope}
+                            title={item.hosting_scope}
                             mt={4}
                           >
-                            {item.cloud_scope}
+                            {item.hosting_scope}
                           </Text>
                         )}
                         <div
                           className={
-                            'cloud_account_id' in item
+                            'hosting_id' in item
                               ? styles.rowRelations
                               : undefined
                           }

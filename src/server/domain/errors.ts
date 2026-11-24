@@ -1,6 +1,6 @@
 import { ZodError, type ZodType } from 'zod';
 import { logError } from '@/server/log-error';
-import type { DomainErrorBody } from './cloud-account-schema';
+import type { DomainErrorBody } from './hosting-schema';
 
 export class DomainError extends Error {
   constructor(

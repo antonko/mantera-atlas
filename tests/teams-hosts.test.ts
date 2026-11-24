@@ -171,7 +171,7 @@ test('strict fields, IP normalization, ordered unique stack and input validation
           { name: 'ubuntu', version: '24.04 LTS' },
           { name: 'docker', version: '27' },
         ],
-        cloud_scope: 'Production',
+        hosting_scope: 'Production',
       },
       context,
     ),
@@ -189,8 +189,8 @@ test('combined filters are applied before pagination; literals, contact, hostnam
   );
   const account = await createEntity(
     pool,
-    'CloudAccount',
-    { name: 'Account', provider: 'other' },
+    'Hosting',
+    { name: 'Account', hosting_kind: 'cloud-rental', provider: 'other' },
     context,
   );
   const hostIds: string[] = [];
@@ -205,7 +205,7 @@ test('combined filters are applied before pagination; literals, contact, hostnam
         hostname: `node-${index}`,
         criticality: 'high',
         owner_team_id: owner.id,
-        cloud_account_id: account.id,
+        hosting_id: account.id,
         ip_addresses: [`10.0.0.${index + 1}`],
         stack: [{ name: 'ubuntu', version: '24.04' }],
         external_keys:
@@ -226,7 +226,7 @@ test('combined filters are applied before pagination; literals, contact, hostnam
     criticality: 'high',
     lifecycle: 'active',
     owner_team_id: owner.id,
-    cloud_account_id: account.id,
+    hosting_id: account.id,
     page_size: 1,
   };
   const first = await listEntities(pool, 'Host', filter);
@@ -287,9 +287,10 @@ test('relations, inherited responsibility, related audit, archive restrictions, 
   );
   const account = await createEntity(
     pool,
-    'CloudAccount',
+    'Hosting',
     {
       name: 'Cloud',
+      hosting_kind: 'cloud-rental',
       provider: 'other',
       owner_team_id: team.id,
     },
@@ -298,7 +299,7 @@ test('relations, inherited responsibility, related audit, archive restrictions, 
   let host = await createEntity(
     pool,
     'Host',
-    { name: 'Node', cloud_account_id: account.id },
+    { name: 'Node', hosting_id: account.id },
     context,
   );
   expect(
@@ -358,7 +359,7 @@ test('relations, inherited responsibility, related audit, archive restrictions, 
     ),
   ).toBe(true);
   expect(
-    (await getRelations(pool, 'CloudAccount', account.id)).incoming,
+    (await getRelations(pool, 'Hosting', account.id)).incoming,
   ).toHaveLength(1);
   expect((await getRelations(pool, 'Team', team.id)).incoming).toHaveLength(2);
   team = await operateEntity(
@@ -410,8 +411,8 @@ test('relations, inherited responsibility, related audit, archive restrictions, 
     'SELECT object_type FROM catalog_objects ORDER BY object_type',
   );
   expect(rows.rows.map((row) => row.object_type)).toEqual([
-    'CloudAccount',
     'Host',
+    'Hosting',
     'Team',
     'Team',
   ]);
@@ -421,8 +422,13 @@ test('external keys are unique across types and failed audit rolls back the enti
   const externalKey = { key: 'new-cloud:vm/global-id' };
   const account = await createEntity(
     pool,
-    'CloudAccount',
-    { name: 'Account', provider: 'other', external_keys: [externalKey] },
+    'Hosting',
+    {
+      name: 'Account',
+      hosting_kind: 'cloud-rental',
+      provider: 'other',
+      external_keys: [externalKey],
+    },
     context,
   );
   await expect(
@@ -435,7 +441,7 @@ test('external keys are unique across types and failed audit rolls back the enti
   ).rejects.toMatchObject({
     body: {
       code: 'EXTERNAL_KEY_CONFLICT',
-      existing: { id: account.id, object_type: 'CloudAccount' },
+      existing: { id: account.id, object_type: 'Hosting' },
     },
   });
   expect((await listEntities(pool, 'Host')).total).toBe(0);
@@ -449,9 +455,9 @@ test('external keys are unique across types and failed audit rolls back the enti
     await expect(
       updateEntity(
         pool,
-        'CloudAccount',
+        'Hosting',
         account.id,
-        { ...editable('CloudAccount', account), name: 'Must rollback' },
+        { ...editable('Hosting', account), name: 'Must rollback' },
         context,
       ),
     ).rejects.toThrow();
@@ -459,9 +465,9 @@ test('external keys are unique across types and failed audit rolls back the enti
     await pool.query('DROP TRIGGER reject_catalog_audit ON audit_events');
     await pool.query('DROP FUNCTION reject_catalog_audit()');
   }
-  expect(await getEntity(pool, 'CloudAccount', account.id)).toEqual(account);
+  expect(await getEntity(pool, 'Hosting', account.id)).toEqual(account);
   expect(
-    (await getEntityHistory(pool, 'CloudAccount', account.id)).items,
+    (await getEntityHistory(pool, 'Hosting', account.id)).items,
   ).toHaveLength(1);
 });
 
@@ -583,7 +589,7 @@ test('catalog defaults to 50 rows and paginates seeded hosts without loss', asyn
     ids.push(...result.items.map((host) => host.id));
   }
   expect(new Set(ids).size).toBe(180);
-  for (const type of ['Team', 'CloudAccount'] as const)
+  for (const type of ['Team', 'Hosting'] as const)
     expect((await listEntities(pool, type)).page_size).toBe(50);
   expect(
     (await listEntities(pool, 'Host', { page_size: 20 })).items,
@@ -603,10 +609,12 @@ test('catalog defaults to 50 rows and paginates seeded hosts without loss', asyn
 });
 
 test('all models reject retired tags and tag filters', async () => {
-  for (const type of ['CloudAccount', 'Team', 'Host'] as const) {
+  for (const type of ['Hosting', 'Team', 'Host'] as const) {
     const input = {
       name: 'Without labels',
-      ...(type === 'CloudAccount' ? { provider: 'other' } : {}),
+      ...(type === 'Hosting'
+        ? { hosting_kind: 'cloud-rental', provider: 'other' }
+        : {}),
     };
     await expect(
       createEntity(pool, type, { ...input, tags: [] }, context),
@@ -651,9 +659,10 @@ test('list summaries match detail relations, inheritance, archives and page boun
   );
   const account = await createEntity(
     pool,
-    'CloudAccount',
+    'Hosting',
     {
       name: 'Облако',
+      hosting_kind: 'cloud-rental',
       provider: 'yandex-cloud',
       owner_team_id: owner.id,
     },
@@ -664,7 +673,7 @@ test('list summaries match detail relations, inheritance, archives and page boun
     {},
     { owner_team_id: owner.id },
     { owner_team_id: secondOwner.id },
-    { cloud_account_id: null },
+    { hosting_id: null },
   ].entries()) {
     hosts.push(
       await createEntity(
@@ -672,7 +681,7 @@ test('list summaries match detail relations, inheritance, archives and page boun
         'Host',
         {
           name: `Сервер ${index}`,
-          cloud_account_id: account.id,
+          hosting_id: account.id,
           ...fields,
         },
         context,
@@ -703,7 +712,7 @@ test('list summaries match detail relations, inheritance, archives and page boun
   );
   for (const [type, items] of [
     ['Host', [...hosts, unassigned]],
-    ['CloudAccount', [account]],
+    ['Hosting', [account]],
     ['Team', [owner, secondOwner, empty]],
   ] as const) {
     const summaries = await getListSummaries(pool, type, [...items]);
@@ -715,7 +724,7 @@ test('list summaries match detail relations, inheritance, archives and page boun
       );
       expect(summaries[item.id].responsibility).toEqual(detail.responsibility);
     }
-    if (type === 'CloudAccount') expect(summaries[account.id].hosts).toBe(3);
+    if (type === 'Hosting') expect(summaries[account.id].hosts).toBe(3);
     if (type === 'Team') expect(summaries[empty.id].relations).toBe(0);
   }
   const page = await getListSummaries(pool, 'Host', [hosts[0]]);
@@ -861,9 +870,10 @@ test('managed DataResource and cluster inherit owners, external dependencies kee
   const owner = await createEntity(pool, 'Team', { name: 'Support' }, context);
   const account = await createEntity(
     pool,
-    'CloudAccount',
+    'Hosting',
     {
       name: 'Cloud',
+      hosting_kind: 'cloud-rental',
       provider: 'other',
       owner_team_id: team.id,
     },
@@ -872,9 +882,9 @@ test('managed DataResource and cluster inherit owners, external dependencies kee
   const fields = {
     name: 'Orders',
     kind: 'postgres',
-    cloud_account_id: account.id,
+    hosting_id: account.id,
     stack: [{ name: 'postgres', version: '16.4' }],
-    cloud_scope: 'Orders production',
+    hosting_scope: 'Orders production',
   };
   const resource = await createEntity(pool, 'DataResource', fields, context);
   const external = await createEntity(
@@ -891,7 +901,7 @@ test('managed DataResource and cluster inherit owners, external dependencies kee
     {
       name: 'Production',
       management: 'managed',
-      cloud_account_id: account.id,
+      hosting_id: account.id,
     },
     context,
   );
@@ -926,7 +936,7 @@ test('managed DataResource and cluster inherit owners, external dependencies kee
     inherited_from: null,
   });
   expect(
-    (await getRelations(pool, 'CloudAccount', account.id)).incoming
+    (await getRelations(pool, 'Hosting', account.id)).incoming
       .map((row) => row.source_type)
       .sort(),
   ).toEqual(['DataResource', 'KubernetesCluster']);
@@ -934,7 +944,7 @@ test('managed DataResource and cluster inherit owners, external dependencies kee
     await listEntities(pool, 'DataResource', {
       q: 'postgres 16.4',
       kind: 'postgres',
-      cloud_account_id: account.id,
+      hosting_id: account.id,
     }),
   ).toMatchObject({
     total: 1,
@@ -971,7 +981,7 @@ test('managed DataResource and cluster inherit owners, external dependencies kee
       name: 'Mixed',
       kind: 'redis',
       host_id: host.id,
-      cloud_account_id: account.id,
+      hosting_id: account.id,
     },
   ]) {
     await expect(

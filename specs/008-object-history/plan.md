@@ -14,10 +14,10 @@ I — только доступные карточки и журнал P0. II �
 
 ## Структура
 
-- `src/components/cloud-accounts/history.tsx` — список, правая панель, детали и вызов отката.
-- `src/components/cloud-accounts/account-details.tsx` — связь с общей карточкой.
-- `src/components/cloud-accounts/changes-list.tsx` — использует общий компонент с текущими фильтрами.
-- `src/components/cloud-accounts/accounts.module.css` — визуальные состояния строк и сравнения.
+- `src/components/hostings/history.tsx` — список, правая панель, детали и вызов отката.
+- `src/components/hostings/entity-details.tsx` — связь с общей карточкой.
+- `src/components/hostings/changes-list.tsx` — использует общий компонент с текущими фильтрами.
+- `src/components/hostings/hostings.module.css` — визуальные состояния строк и сравнения.
 - [Модель](data-model.md), [контракт UI](contracts/ui.md), [решения](research.md), [проверки](quickstart.md).
 
 ## Сложность

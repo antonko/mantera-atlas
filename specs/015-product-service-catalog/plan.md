@@ -16,7 +16,7 @@ Atlas на Next.js 16.4.6, React 19.3, Mantine 9.8, Zod 4, Drizzle/PostgreSQL 18
   сохранение в транзакции, проверка целей и ревизии, наследование и история.
 - `src/server/mcp/infrastructure.ts` — регистрация типов в существующем наборе инструментов.
 - `src/app/products/`, `src/app/services/`, `src/components/catalog/`,
-  `src/components/cloud-accounts/` — общие списки, карточки, панели и редактор связей.
+  `src/components/hostings/` — общие списки, карточки, панели и редактор связей.
 - `src/server/seed/index.ts`, `tests/` — демонстрационный сценарий и проверки PostgreSQL/MCP.
 
 ## Проверка конституции

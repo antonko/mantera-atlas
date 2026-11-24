@@ -1,6 +1,6 @@
 import type { Pool } from 'pg';
-import { uuidSchema } from './cloud-account-schema';
 import { DomainError } from './errors';
+import { uuidSchema } from './hosting-schema';
 
 const strengthLabels = [
   'обязательная',

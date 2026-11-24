@@ -9,7 +9,7 @@
 Независимая проверка — при задержке чтения заголовок, форма и индикатор видны до строк.
 
 - [X] T002 [US1] Перенести ожидание данных под форму в `src/components/catalog/pages.tsx` и `src/components/catalog/entity-list.tsx`. Снять замену всей страницы в `src/app/*/loading.tsx`.
-- [X] T003 [P] [US1] Вывести заголовок до данных в `src/app/infrastructure/page.tsx` и `src/app/changes/page.tsx`, всегда показывать форму в `src/components/cloud-accounts/changes-list.tsx`.
+- [X] T003 [P] [US1] Вывести заголовок до данных в `src/app/hostings/page.tsx` и `src/app/changes/page.tsx`, всегда показывать форму в `src/components/hostings/changes-list.tsx`.
 - [X] T004 [P] [US1] Стабилизировать ширину области прокрутки в `src/app/globals.css`.
 
 ## US2 — Уточнить выборку (P2)

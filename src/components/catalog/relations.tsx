@@ -4,7 +4,7 @@ import { ArrowUpRightIcon } from '@phosphor-icons/react/dist/ssr/ArrowUpRight';
 import { UsersIcon } from '@phosphor-icons/react/dist/ssr/Users';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { runtimeLabels } from '@/components/cloud-accounts/labels';
+import { runtimeLabels } from '@/components/hostings/labels';
 import ui from '@/components/ui/ui.module.css';
 import type { Relations } from '@/server/domain/catalog';
 import { entityLabels, entityPaths } from '@/server/domain/catalog-schema';
@@ -16,7 +16,7 @@ type Relation = Relations['incoming'][number];
 
 const outgoingLabels: Record<string, string> = {
   belongs_to_organization: 'Организация команды',
-  hosted_in: 'Аккаунт размещения',
+  hosted_in: 'Площадку размещения',
   legally_owned_by: 'Юридический владелец',
   owned_by: 'Ответственная команда',
   runs_on: 'Площадки размещения',
@@ -29,7 +29,7 @@ const outgoingLabels: Record<string, string> = {
 };
 const incomingLabels: Record<string, string> = {
   belongs_to_organization: 'Команды организации',
-  hosted_in: 'Объекты в этом аккаунте',
+  hosted_in: 'Объекты на этой площадке',
   legally_owned_by: 'Объекты в собственности организации',
   owned_by: 'Объекты в ведении команды',
   runs_on: 'Объекты на этой площадке',
@@ -54,10 +54,10 @@ function relationGroupLabel(row: Relation, incoming: boolean) {
     }
   }
   if (incoming && row.relation_type === 'hosted_in') {
-    if (row.source_type === 'Host') return 'Серверы в аккаунте';
+    if (row.source_type === 'Host') return 'Серверы на площадке';
     if (row.source_type === 'KubernetesCluster')
-      return 'Кластеры Kubernetes в аккаунте';
-    if (row.source_type === 'DataResource') return 'Ресурсы данных в аккаунте';
+      return 'Кластеры Kubernetes на площадке';
+    if (row.source_type === 'DataResource') return 'Ресурсы данных на площадке';
   }
   return (
     (incoming ? incomingLabels : outgoingLabels)[row.relation_type] ??

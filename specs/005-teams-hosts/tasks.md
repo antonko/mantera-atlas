@@ -2,27 +2,27 @@
 
 ## Phase 1: Setup
 
-- [x] T001 Зафиксировать схемы и ограничения в src/server/domain/catalog-schema.ts: контакт/hostname до 500, cloud_scope до 2000, до 100 IP без дублей, до 50 компонентов стека с version 1–50 и уникальным slug name; общие лимиты по data-model.md (FR-001/002/005)
+- [x] T001 Зафиксировать схемы и ограничения в src/server/domain/catalog-schema.ts: контакт/hostname до 500, hosting_scope до 2000, до 100 IP без дублей, до 50 компонентов стека с version 1–50 и уникальным slug name; общие лимиты по data-model.md (FR-001/002/005)
 
 ## Phase 2: Foundation
 
 - [x] T002 Добавить teams, hosts и nullable FK RESTRICT в src/server/db/schema.ts, миграцию и UNION views в src/server/db/migrations/ (FR-002/004/008)
-- [x] T003 Переиспользовать транзакционный CRUD, строгие схемы, binding, snapshot, revision и аудит в src/server/domain/catalog.ts и cloud-accounts.ts; архивные цели, related_object_ids и старые snapshots (FR-001/002/004/005)
+- [x] T003 Переиспользовать транзакционный CRUD, строгие схемы, binding, snapshot, revision и аудит в src/server/domain/catalog.ts и hostings.ts; архивные цели, related_object_ids и старые snapshots (FR-001/002/004/005)
 
 ## Phase 3: US1 — команды
 
 Цель: полный цикл команды, независимо проверяемый на `/teams`.
 
 - [x] T004 [US1] Добавить таблицу с q/tag/archive и URL-пагинацией в src/components/catalog/entity-list.tsx и src/app/teams/page.tsx (FR-003, SC-002)
-- [x] T005 [US1] Адаптировать общий просмотр/редактор/историю в src/components/cloud-accounts/ и маршруты src/app/teams/; скрыть lifecycle/criticality, сохранить защиту черновика и конфликт (FR-001/007, SC-001/004)
+- [x] T005 [US1] Адаптировать общий просмотр/редактор/историю в src/components/hostings/ и маршруты src/app/teams/; скрыть lifecycle/criticality, сохранить защиту черновика и конфликт (FR-001/007, SC-001/004)
 
 ## Phase 4: US2 — серверы и связи
 
 Цель: цикл Host, серверные фильтры, редактируемые и обратные связи; проверка на `/hosts` и карточках целей.
 
 - [x] T006 [US2] Добавить Host-таблицу и фильтры в src/components/catalog/entity-list.tsx, маршруты src/app/hosts/, навигацию в src/components/shell/ (FR-002/003, SC-002)
-- [x] T007 [US2] Добавить поля Host и селекторы FK в общий редактор src/components/cloud-accounts/account-editor.tsx, списки связей и вычисляемое наследование в src/components/catalog/relations.tsx и доменный слой (FR-002/004/007)
-- [x] T008 [US2] Расширить общий журнал и связанные события в src/components/cloud-accounts/history.tsx, changes-list.tsx и src/app/changes/page.tsx; откат только собственного агрегата (FR-005/007, SC-003)
+- [x] T007 [US2] Добавить поля Host и селекторы FK в общий редактор src/components/hostings/entity-editor.tsx, списки связей и вычисляемое наследование в src/components/catalog/relations.tsx и доменный слой (FR-002/004/007)
+- [x] T008 [US2] Расширить общий журнал и связанные события в src/components/hostings/history.tsx, changes-list.tsx и src/app/changes/page.tsx; откат только собственного агрегата (FR-005/007, SC-003)
 
 ## Phase 5: US3 — MCP
 

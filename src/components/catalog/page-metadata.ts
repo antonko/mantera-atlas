@@ -3,11 +3,11 @@ import { cache } from 'react';
 import { getDatabasePool } from '@/server/db/client';
 import { getEntityBySlug } from '@/server/domain/catalog';
 import type { ObjectType } from '@/server/domain/catalog-schema';
-import { slugSchema } from '@/server/domain/cloud-account-schema';
 import { DomainError } from '@/server/domain/errors';
+import { slugSchema } from '@/server/domain/hosting-schema';
 
 export const catalogTitles = {
-  CloudAccount: 'Облачные аккаунты',
+  Hosting: 'Площадки',
   Team: 'Команды',
   Organization: 'Организации',
   Product: 'Продукты',

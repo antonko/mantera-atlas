@@ -21,7 +21,7 @@ Next.js 16.4.6, React 19.3.1, TypeScript 7, Mantine 9.8.1 и CSS Modules. Postgr
 ## Структура
 
 - `src/components/catalog/relations.tsx` и `object.module.css` рядом с ним — общие группы и сетка.
-- `src/components/cloud-accounts/account-details.tsx` и `accounts.module.css` рядом с ним — компоновка продукта и обзор площадок.
-- `src/components/cloud-accounts/entity-editor-fields.tsx` — строка ссылки.
+- `src/components/hostings/entity-details.tsx` и `hostings.module.css` рядом с ним — компоновка продукта и обзор площадок.
+- `src/components/hostings/entity-editor-fields.tsx` — строка ссылки.
 - `DESIGN.md` — правила вида и адаптивности.
 - [Обоснование](research.md), [представление данных](data-model.md), [контракт карточки](contracts/card.md) и [проверка](quickstart.md).

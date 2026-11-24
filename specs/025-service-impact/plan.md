@@ -10,7 +10,7 @@ Next.js App Router, React 19, TypeScript, Mantine и PostgreSQL. Вкладка 
 
 ## Проверка конституции
 
-- I. Срез — отказ сервиса из §6 ТЗ. Отказ сервера, кластера, хранилища, аккаунта и внешней системы остаётся в ТЗ следующим срезом и в код не входит. Discovery и каталожный REST не появляются.
+- I. Срез — отказ сервиса из §6 ТЗ. Отказ сервера, кластера, хранилища, площадки и внешней системы остаётся в ТЗ следующим срезом и в код не входит. Discovery и каталожный REST не появляются.
 - II. Влияние не хранится и не становится второй копией связей. Схема сервиса по-прежнему только исходящие соседи. Раскладка не пишется.
 - III. Правило обхода живёт в `src/server/domain` без `next/*`. Вкладка и MCP вызывают одну функцию и одну Zod-схему ответа.
 - IV. Чтение не открывает транзакцию записи и не добавляет audit event.
@@ -22,7 +22,7 @@ Next.js App Router, React 19, TypeScript, Mantine и PostgreSQL. Вкладка 
 - `src/server/domain/service-impact.ts` — обход, сила пути, группы, команда.
 - `src/server/mcp/infrastructure.ts` — инструмент `get_service_impact`.
 - `src/components/catalog/service-impact-view.tsx` — серверное чтение и список.
-- Вкладка в `src/components/cloud-accounts/account-details.tsx` и `src/components/catalog/pages.tsx`. Адрес — `?tab=impact`.
+- Вкладка в `src/components/hostings/entity-details.tsx` и `src/components/catalog/pages.tsx`. Адрес — `?tab=impact`.
 - `tests/service-impact.test.ts` — PostgreSQL и тот же вызов MCP.
 - ТЗ §6 и критерий 9, `DESIGN.md` §6, короткое пояснение в `docs/metamodel.md`. В допущении схемы сервиса убрать «режим impact».
 - [Данные](data-model.md), [контракт](contracts/impact.md), [проверка](quickstart.md).

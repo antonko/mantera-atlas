@@ -5,16 +5,16 @@
 ## US1. Связи по смыслу
 
 - [X] T001 [US1] Сгруппировать оба направления и сохранить атрибуты строк в `src/components/catalog/relations.tsx` (FR-004, FR-005).
-- [X] T002 [US1] Применить группы в обзорах сервиса, сервера и кластера в `src/components/cloud-accounts/account-details.tsx` после T001 (FR-005, SC-001).
+- [X] T002 [US1] Применить группы в обзорах сервиса, сервера и кластера в `src/components/hostings/entity-details.tsx` после T001 (FR-005, SC-001).
 
 ## US2. Обзор продукта
 
-- [X] T003 [US2] Переместить ссылки в основные сведения в `src/components/cloud-accounts/account-details.tsx` и `src/components/cloud-accounts/accounts.module.css` (FR-002, SC-002).
+- [X] T003 [US2] Переместить ссылки в основные сведения в `src/components/hostings/entity-details.tsx` и `src/components/hostings/hostings.module.css` (FR-002, SC-002).
 - [X] T004 [US2] Уравнять границы строк сетки в `src/components/catalog/object.module.css` (FR-003, SC-002).
 
 ## US3. Редактор ссылки
 
-- [X] T005 [US3] Удалить переход из строки редактирования в `src/components/cloud-accounts/entity-editor-fields.tsx` (FR-001, SC-003).
+- [X] T005 [US3] Удалить переход из строки редактирования в `src/components/hostings/entity-editor-fields.tsx` (FR-001, SC-003).
 
 ## Общая проверка
 

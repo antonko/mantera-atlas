@@ -16,7 +16,7 @@ Next.js App Router 16.4.6, React 19.3.1, TypeScript 7, Mantine 9.8.1 и PostgreS
 ## Структура
 
 - `src/components/catalog/pages.tsx` запускает чтение строк и вариантов выбора независимо. `entity-list.tsx` держит форму и переходы, читает данные ниже внутренних границ.
-- `src/app/*/loading.tsx` для списков заменяются локальным индикатором. `src/app/infrastructure/page.tsx` и `src/app/changes/page.tsx` выводят заголовки до чтения.
-- `src/components/cloud-accounts/changes-list.tsx` сохраняет автофильтрацию журнала до и после первой загрузки.
+- `src/app/*/loading.tsx` для списков заменяются локальным индикатором. `src/app/hostings/page.tsx` и `src/app/changes/page.tsx` выводят заголовки до чтения.
+- `src/components/hostings/changes-list.tsx` сохраняет автофильтрацию журнала до и после первой загрузки.
 - `src/app/globals.css` резервирует место под полосу прокрутки. `DESIGN.md` и ТЗ описывают общее правило.
 - [Данные](data-model.md), [контракт интерфейса](contracts/list.md) и [проверка](quickstart.md).

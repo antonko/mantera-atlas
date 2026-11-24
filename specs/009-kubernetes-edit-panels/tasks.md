@@ -6,20 +6,20 @@
 
 ## Основа для US1 и US2
 
-- [X] T002 Добавить вариант редактора в правой панели со стационарной шапкой и действиями в `src/components/cloud-accounts/account-editor.tsx` и `accounts.module.css` (FR-001, FR-005).
+- [X] T002 Добавить вариант редактора в правой панели со стационарной шапкой и действиями в `src/components/hostings/entity-editor.tsx` и `hostings.module.css` (FR-001, FR-005).
 
 ## US1. Сведения о кластере
 
-- [X] T003 [US1] Добавить кнопку блока обзора, состав полей, архив и совместимость старого маршрута в `src/components/cloud-accounts/account-details.tsx`, `account-editor.tsx` и `src/app/kubernetes-clusters/[slug]/edit/page.tsx` (FR-001, FR-002, FR-006, SC-001).
+- [X] T003 [US1] Добавить кнопку блока обзора, состав полей, архив и совместимость старого маршрута в `src/components/hostings/entity-details.tsx`, `entity-editor.tsx` и `src/app/kubernetes-clusters/[slug]/edit/page.tsx` (FR-001, FR-002, FR-006, SC-001).
 
 ## US2. Связи кластера
 
-- [X] T004 [US2] Подключить кнопку блока исходящих связей и два селектора в `src/components/catalog/relations.tsx`, `src/components/catalog/pages.tsx`, `src/components/cloud-accounts/account-details.tsx` и `account-editor.tsx` (FR-001, FR-003, SC-001).
-- [X] T005 [US2] Обновлять карточку и сохранять вкладку после записи, передавая полную ревизию и комментарий по прежнему механизму в `src/components/cloud-accounts/account-editor.tsx` и `account-details.tsx` (FR-004, SC-002).
+- [X] T004 [US2] Подключить кнопку блока исходящих связей и два селектора в `src/components/catalog/relations.tsx`, `src/components/catalog/pages.tsx`, `src/components/hostings/entity-details.tsx` и `entity-editor.tsx` (FR-001, FR-003, SC-001).
+- [X] T005 [US2] Обновлять карточку и сохранять вкладку после записи, передавая полную ревизию и комментарий по прежнему механизму в `src/components/hostings/entity-editor.tsx` и `entity-details.tsx` (FR-004, SC-002).
 
 ## US3. Защита черновика
 
-- [X] T006 [US3] Согласовать закрытие, фокус, загрузку и обработку конфликтов с подтверждением в `src/components/cloud-accounts/account-editor.tsx` (FR-005, SC-003).
+- [X] T006 [US3] Согласовать закрытие, фокус, загрузку и обработку конфликтов с подтверждением в `src/components/hostings/entity-editor.tsx` (FR-005, SC-003).
 
 ## Проверка
 

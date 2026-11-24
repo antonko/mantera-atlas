@@ -145,7 +145,7 @@ test('tool schemas publish uuid format without regex and describe the catalog', 
   expect(catalog.types.DataResource.references).toMatchObject({
     host: 'Host',
     kubernetes_cluster: 'KubernetesCluster',
-    cloud_account: 'CloudAccount',
+    hosting: 'Hosting',
   });
 });
 
@@ -167,13 +167,14 @@ test('MCP covers every catalog type and every single-target reference', async ()
   }
 });
 
-test('search finds link domains, cloud accounts by q and objects across types', async () => {
+test('search finds link domains, hostings by q and objects across types', async () => {
   const objects = [
     {
-      object_type: 'CloudAccount',
+      object_type: 'Hosting',
       slug: 'travel-cloud',
       fields: {
         name: 'Travel cloud',
+        hosting_kind: 'cloud-rental',
         provider: 'Selectel',
         links: [{ title: 'Панель', url: 'https://my.selectel.ru/travel' }],
       },
@@ -183,7 +184,7 @@ test('search finds link domains, cloud accounts by q and objects across types', 
       slug: 'travel-web',
       fields: {
         name: 'Travel web',
-        cloud_account: 'travel-cloud',
+        hosting: 'travel-cloud',
         links: [{ title: 'Сайт', url: 'https://travel.example.com/' }],
       },
     },
@@ -204,7 +205,7 @@ test('search finds link domains, cloud accounts by q and objects across types', 
     (await call('list_hosts', { q: 'travel.example.com' })).data.total,
   ).toBe(1);
   expect(
-    (await call('list_cloud_accounts', { q: 'selectel.ru' })).data,
+    (await call('list_hostings', { q: 'selectel.ru' })).data,
   ).toMatchObject({ total: 1, items: [{ slug: 'travel-cloud' }] });
   const found = await call('search_catalog', { q: 'TRAVEL.example.com' });
   expect(found.data.items?.map((item) => item.object_type)).toEqual([
@@ -235,7 +236,7 @@ test('search finds link domains, cloud accounts by q and objects across types', 
 test('web search ranks matches across all object types before limiting the page', async () => {
   const repositoryUrl = `https://git.example.com/${'very-long-path/'.repeat(40)}catalog`;
   const fieldsByType: Partial<Record<(typeof objectTypes)[number], object>> = {
-    CloudAccount: { provider: 'Selectel' },
+    Hosting: { hosting_kind: 'cloud-rental', provider: 'Selectel' },
     DataResource: { kind: 'postgres' },
     Host: {
       hostname: 'host-production.example.com',
@@ -298,7 +299,7 @@ test('web search ranks matches across all object types before limiting the page'
   });
   for (const [query, slug, archived_at] of [
     [host.id.toUpperCase(), 'host', null],
-    ['CLOUDACCOUNT КАТАЛОГ', 'cloudaccount', null],
+    ['HOSTING КАТАЛОГ', 'hosting', null],
     ['HOST-PRODUCTION.example.com', 'host', null],
     ['192.0.2.10', 'host', null],
     ['2001:db8::1', 'host', null],

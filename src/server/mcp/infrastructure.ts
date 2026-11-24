@@ -20,25 +20,6 @@ import {
   updateSchemas,
 } from '@/server/domain/catalog-schema';
 import {
-  changesQuerySchema,
-  createAccountSchema,
-  externalKeysQuerySchema,
-  historyQuerySchema,
-  operationSchema,
-  revertSchema,
-  updateAccountSchema,
-  uuidSchema,
-} from '@/server/domain/cloud-account-schema';
-import {
-  createCloudAccount,
-  getCloudAccount,
-  getCloudAccountHistory,
-  listChanges,
-  listCloudAccounts,
-  operateCloudAccount,
-  updateCloudAccount,
-} from '@/server/domain/cloud-accounts';
-import {
   applyChanges,
   applyChangesSchema,
   describeCatalog,
@@ -46,6 +27,25 @@ import {
   planChanges,
 } from '@/server/domain/desired-state';
 import { DomainError, reportPublicError } from '@/server/domain/errors';
+import {
+  changesQuerySchema,
+  createHostingSchema,
+  externalKeysQuerySchema,
+  historyQuerySchema,
+  operationSchema,
+  revertSchema,
+  updateHostingSchema,
+  uuidSchema,
+} from '@/server/domain/hosting-schema';
+import {
+  createHosting,
+  getHosting,
+  getHostingHistory,
+  listChanges,
+  listHostings,
+  operateHosting,
+  updateHosting,
+} from '@/server/domain/hostings';
 import { getServiceImpact } from '@/server/domain/service-impact';
 
 const idField = { id: uuidSchema };
@@ -95,91 +95,85 @@ export function createInfrastructureServer(
   });
 
   server.registerTool(
-    'list_cloud_accounts',
+    'list_hostings',
     {
       description:
-        'Список облачных аккаунтов с поиском q (название, площадка, ID, домены ссылок, внешние ключи), фильтрами archive и attention и пагинацией.',
-      inputSchema: entityQuerySchemas.CloudAccount,
+        'Список площадок с поиском q (название, провайдер, ID, домены ссылок, внешние ключи), фильтрами archive и attention и пагинацией.',
+      inputSchema: entityQuerySchemas.Hosting,
     },
-    async (query) =>
-      run('list_cloud_accounts', () => listCloudAccounts(pool, query)),
+    async (query) => run('list_hostings', () => listHostings(pool, query)),
   );
   server.registerTool(
-    'get_cloud_account',
+    'get_hosting',
     {
-      description: 'Карточка облачного аккаунта по UUID.',
+      description: 'Карточка площадки по UUID.',
       inputSchema: z.strictObject(idField),
     },
-    async ({ id }) => run('get_cloud_account', () => getCloudAccount(pool, id)),
+    async ({ id }) => run('get_hosting', () => getHosting(pool, id)),
   );
   server.registerTool(
-    'create_cloud_account',
+    'create_hosting',
     {
       description:
-        'Создать облачный аккаунт. Повтор занятого slug не создаёт второй объект.',
-      inputSchema: createAccountSchema,
+        'Создать площадку. Повтор занятого slug не создаёт второй объект.',
+      inputSchema: createHostingSchema,
     },
     async (input) =>
-      run('create_cloud_account', () =>
-        createCloudAccount(pool, input, writeContext()),
-      ),
+      run('create_hosting', () => createHosting(pool, input, writeContext())),
   );
   server.registerTool(
-    'update_cloud_account',
+    'update_hosting',
     {
       description:
-        'Заменить поля облачного аккаунта. Нужна актуальная expected_revision.',
-      inputSchema: updateAccountSchema.extend(idField),
+        'Заменить поля площадки. Нужна актуальная expected_revision.',
+      inputSchema: updateHostingSchema.extend(idField),
     },
     async ({ id, ...input }) =>
-      run('update_cloud_account', () =>
-        updateCloudAccount(pool, id, input, writeContext()),
+      run('update_hosting', () =>
+        updateHosting(pool, id, input, writeContext()),
       ),
   );
   server.registerTool(
-    'archive_cloud_account',
+    'archive_hosting',
     {
-      description: 'Архивировать облачный аккаунт, не удаляя его.',
+      description: 'Архивировать площадку.',
       inputSchema: operationSchema.extend(idField),
     },
     async ({ id, ...input }) =>
-      run('archive_cloud_account', () =>
-        operateCloudAccount(pool, id, 'archive', input, writeContext()),
+      run('archive_hosting', () =>
+        operateHosting(pool, id, 'archive', input, writeContext()),
       ),
   );
   server.registerTool(
-    'restore_cloud_account',
+    'restore_hosting',
     {
-      description: 'Вернуть облачный аккаунт из архива.',
+      description: 'Вернуть площадку из архива.',
       inputSchema: operationSchema.extend(idField),
     },
     async ({ id, ...input }) =>
-      run('restore_cloud_account', () =>
-        operateCloudAccount(pool, id, 'restore', input, writeContext()),
+      run('restore_hosting', () =>
+        operateHosting(pool, id, 'restore', input, writeContext()),
       ),
   );
   server.registerTool(
-    'revert_cloud_account',
+    'revert_hosting',
     {
-      description:
-        'Откатить облачный аккаунт к прежней ревизии новым событием.',
+      description: 'Откатить площадку к прежней ревизии новым событием.',
       inputSchema: revertSchema.extend(idField),
     },
     async ({ id, ...input }) =>
-      run('revert_cloud_account', () =>
-        operateCloudAccount(pool, id, 'revert', input, writeContext()),
+      run('revert_hosting', () =>
+        operateHosting(pool, id, 'revert', input, writeContext()),
       ),
   );
   server.registerTool(
-    'list_cloud_account_history',
+    'list_hosting_history',
     {
-      description: 'История одного облачного аккаунта.',
+      description: 'История площадки.',
       inputSchema: historyQuerySchema.extend(idField),
     },
     async ({ id, ...query }) =>
-      run('list_cloud_account_history', () =>
-        getCloudAccountHistory(pool, id, query),
-      ),
+      run('list_hosting_history', () => getHostingHistory(pool, id, query)),
   );
   server.registerTool(
     'list_changes',
