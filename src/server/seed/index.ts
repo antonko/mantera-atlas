@@ -229,7 +229,7 @@ export async function seed(pool: Pool) {
       external_keys: [{ key: 'opera:booking-api' }],
     },
   ])
-    await add('ExternalDependency', input);
+    await add('ExternalSystem', input);
   const [shopTeam, apiHost, repository, postgres, redis, postbox] =
     await Promise.all([
       getEntityBySlug(pool, 'Team', 'shop-team'),
@@ -237,7 +237,7 @@ export async function seed(pool: Pool) {
       getEntityBySlug(pool, 'Repository', 'shop-platform'),
       getEntityBySlug(pool, 'DataResource', 'shop-postgres'),
       getEntityBySlug(pool, 'DataResource', 'shared-redis'),
-      getEntityBySlug(pool, 'ExternalDependency', 'postbox'),
+      getEntityBySlug(pool, 'ExternalSystem', 'postbox'),
     ]);
   await add('Product', {
     name: 'SHOP',
@@ -267,7 +267,7 @@ export async function seed(pool: Pool) {
     ],
     integrations: [
       {
-        external_dependency_id: postbox.id,
+        external_system_id: postbox.id,
         required: false,
         protocol: 'http',
         purpose: 'Отправка уведомлений',

@@ -315,7 +315,7 @@ test('web search ranks matches across all object types before limiting the page'
 });
 
 test('batch lookup resolves 40 exact keys including archived and missing ones', async () => {
-  const types = ['Team', 'Organization', 'Host', 'ExternalDependency'];
+  const types = ['Team', 'Organization', 'Host', 'ExternalSystem'];
   const objects = Array.from({ length: 38 }, (_, index) => ({
     object_type: types[index % types.length],
     slug: `object-${index}`,

@@ -34,7 +34,7 @@ export function ServiceDiagram({
     <DiagramCanvas
       id={id}
       label="Схема сервиса"
-      summary={`Зависимости · ${objects.filter((object) => object.kind === 'Service' && !object.center).length}　 Хранилища · ${count('DataResource')}　 Внешние · ${count('ExternalDependency')}`}
+      summary={`Зависимости · ${objects.filter((object) => object.kind === 'Service' && !object.center).length}　 Хранилища · ${count('DataResource')}　 Внешние · ${count('ExternalSystem')}`}
       objects={objects}
       relations={relations}
       initial={initial}

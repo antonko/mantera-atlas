@@ -28,13 +28,13 @@ async function readDiagram(db: Pool | PoolClient, id: string) {
     edges AS (SELECT g.source_id AS source,g.target_id AS target,g.relation_type AS relation FROM graph_edges g
       JOIN members m ON m.id=g.source_id WHERE
       (g.relation_type='depends_on' AND EXISTS (SELECT 1 FROM services s WHERE s.id=g.target_id AND s.archived_at IS NULL))
-      OR (g.relation_type='integrates_with' AND EXISTS (SELECT 1 FROM external_dependencies e WHERE e.id=g.target_id AND e.archived_at IS NULL))
+      OR (g.relation_type='integrates_with' AND EXISTS (SELECT 1 FROM external_systems e WHERE e.id=g.target_id AND e.archived_at IS NULL))
       OR (g.relation_type='uses' AND EXISTS (SELECT 1 FROM data_resources r WHERE r.id=g.target_id AND r.archived_at IS NULL))),
     nodes AS (SELECT id, name, slug, 'Service' AS kind, true AS member, NULL AS product_name, service_kind, web_exposure, NULL AS data_kind, links FROM members UNION ALL
       SELECT s.id, s.name, s.slug, 'Service', false, p.name, s.kind, s.web_exposure, NULL, s.links FROM services s LEFT JOIN products p ON p.id=s.product_id
         WHERE s.id IN (SELECT target FROM edges WHERE relation='depends_on') AND s.id NOT IN (SELECT id FROM members) UNION ALL
       SELECT id, name, slug, 'DataResource', false, NULL, NULL, NULL, kind, links FROM data_resources WHERE id IN (SELECT target FROM edges WHERE relation='uses') UNION ALL
-      SELECT id, name, slug, 'ExternalDependency', false, NULL, NULL, NULL, NULL, links FROM external_dependencies WHERE id IN (SELECT target FROM edges))
+      SELECT id, name, slug, 'ExternalSystem', false, NULL, NULL, NULL, NULL, links FROM external_systems WHERE id IN (SELECT target FROM edges))
     SELECT COALESCE((SELECT jsonb_agg(nodes ORDER BY slug,id) FROM nodes),'[]') AS nodes,
       COALESCE((SELECT jsonb_agg(edges ORDER BY source,target) FROM edges),'[]') AS edges,
       COALESCE(d.revision,0) AS revision,

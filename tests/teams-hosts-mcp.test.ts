@@ -256,7 +256,7 @@ test('MCP tool discovery publishes usable schemas for both models and relations'
       'update_host',
       'create_data_resource',
       'update_data_resource',
-      'list_external_dependencies',
+      'list_external_systems',
       'create_kubernetes_cluster',
       'get_object_relations',
       'find_objects_by_external_keys',
@@ -273,9 +273,9 @@ test('MCP tool discovery publishes usable schemas for both models and relations'
       .properties,
   ).toHaveProperty('kubernetes_cluster_id');
   for (const name of [
-    'create_external_dependency',
-    'update_external_dependency',
-    'list_external_dependencies',
+    'create_external_system',
+    'update_external_system',
+    'list_external_systems',
   ])
     expect(
       tools.find((tool) => tool.name === name)?.inputSchema.properties,
@@ -483,7 +483,7 @@ test('Repository shares URL uniqueness, revisions, search and history between we
   ).toEqual(history);
 });
 
-test('MCP DataResource and ExternalDependency share web validation, revision and audit', async () => {
+test('MCP DataResource and ExternalSystem share web validation, revision and audit', async () => {
   const cluster = (
     await call('create_kubernetes_cluster', {
       name: 'Kubernetes production',
@@ -522,14 +522,14 @@ test('MCP DataResource and ExternalDependency share web validation, revision and
       expect.objectContaining({ source_id: id, relation_type: 'runs_on' }),
     ],
   });
-  const ext = await call('create_external_dependency', {
+  const ext = await call('create_external_system', {
     name: 'OPERA',
     external_keys: [{ key: 'opera:42' }],
   });
   expect(ext).toMatchObject({ ok: true, data: { revision: 1 } });
   for (const [key, objectType, objectId] of [
     ['cache:42', 'DataResource', id],
-    ['opera:42', 'ExternalDependency', ext.data.id],
+    ['opera:42', 'ExternalSystem', ext.data.id],
   ]) {
     expect((await findKey({ key: String(key) })).data).toMatchObject({
       id: objectId,
@@ -538,7 +538,7 @@ test('MCP DataResource and ExternalDependency share web validation, revision and
   }
   expect(
     (
-      await call('create_external_dependency', {
+      await call('create_external_system', {
         name: 'Duplicate',
         external_keys: fields.external_keys,
       })
@@ -549,10 +549,10 @@ test('MCP DataResource and ExternalDependency share web validation, revision and
   expect(ext.data).not.toHaveProperty('hosting_id');
   for (const [tool, input] of [
     [
-      'create_external_dependency',
+      'create_external_system',
       { name: 'With account', hosting_id: cluster.id },
     ],
-    ['list_external_dependencies', { hosting_id: cluster.id }],
+    ['list_external_systems', { hosting_id: cluster.id }],
     ['create_data_resource', { ...fields, host_id: cluster.id }],
     ['create_data_resource', { ...fields, host_ids: [cluster.id] }],
   ] as const)
@@ -592,7 +592,7 @@ test('MCP DataResource and ExternalDependency share web validation, revision and
   });
   for (const [tool, objectId, revision] of [
     ['data_resource', id, 2] as const,
-    ['external_dependency', ext.data.id, 1] as const,
+    ['external_system', ext.data.id, 1] as const,
   ]) {
     expect(
       await call(`archive_${tool}`, {
@@ -662,7 +662,7 @@ test('organization CRUD and its three source relations share validation and audi
     organization_id: id,
     owner_team_id: team.value.id,
   });
-  const external = await call('create_external_dependency', {
+  const external = await call('create_external_system', {
     name: 'OPERA API',
     organization_id: id,
   });
@@ -671,13 +671,12 @@ test('organization CRUD and its three source relations share validation and audi
     1,
   );
   expect(
-    (await call('list_external_dependencies', { organization_id: id })).data
-      .total,
+    (await call('list_external_systems', { organization_id: id })).data.total,
   ).toBe(1);
   const sources = [
     ['Team', team.value.id, 'belongs_to_organization'],
     ['Hosting', account.data.id, 'legally_owned_by'],
-    ['ExternalDependency', external.data.id, 'legally_owned_by'],
+    ['ExternalSystem', external.data.id, 'legally_owned_by'],
   ] as const;
   const incoming = await call('get_object_relations', {
     object_type: 'Organization',
@@ -747,7 +746,7 @@ test('organization CRUD and its three source relations share validation and audi
   });
   expect(
     (
-      await call('create_external_dependency', {
+      await call('create_external_system', {
         name: 'Другая система',
         organization_id: id,
       })
@@ -781,7 +780,7 @@ test('organization CRUD and its three source relations share validation and audi
       },
     ],
     [
-      'update_external_dependency',
+      'update_external_system',
       { id: external.data.id, name: 'OPERA API', expected_revision: 1 },
     ],
   ] as const;
@@ -864,7 +863,7 @@ test('MCP repeats SHOP → shop-api with two placements and two data resources w
     name: 'SHOP source',
     url: 'https://git.example.com/shop',
   });
-  const system = await make('create_external_dependency', {
+  const system = await make('create_external_system', {
     name: 'External system',
   });
   const productInput = { name: 'SHOP', owner_team_id: team };
@@ -881,7 +880,7 @@ test('MCP repeats SHOP → shop-api with two placements and two data resources w
     ],
     integrations: [
       {
-        external_dependency_id: system,
+        external_system_id: system,
         required: null,
         purpose: 'Статус заказов',
         protocol: 'http',
@@ -930,7 +929,7 @@ test('MCP repeats SHOP → shop-api with two placements and two data resources w
     ['DataResource', redis, { relation_type: 'uses', required: false }],
     ['Repository', repository, { relation_type: 'source_in' }],
     [
-      'ExternalDependency',
+      'ExternalSystem',
       system,
       { relation_type: 'integrates_with', protocol: 'http', required: null },
     ],

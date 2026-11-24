@@ -79,7 +79,7 @@ const editLabels = {
   Repository: 'Редактировать репозиторий',
   KubernetesCluster: 'Редактировать кластер',
   DataResource: 'Редактировать ресурс данных',
-  ExternalDependency: 'Редактировать внешнюю зависимость',
+  ExternalSystem: 'Редактировать внешнюю систему',
 } satisfies Record<ObjectType, string>;
 const serviceOverviewRoles = [
   'part_of',
@@ -538,7 +538,7 @@ export function EntityDetails({
                 )
               )}
             </Stack>
-          ) : type === 'ExternalDependency' ? (
+          ) : type === 'ExternalSystem' ? (
             <ListResponsibility value={relations.responsibility} />
           ) : (
             <div className={presentation.contextGrid}>

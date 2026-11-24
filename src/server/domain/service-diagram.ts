@@ -25,7 +25,7 @@ async function readDiagram(db: Pool | PoolClient, id: string) {
       FROM graph_edges g JOIN center c ON c.id=g.source_id
       WHERE g.target_id<>c.id AND (
         (g.relation_type='depends_on' AND g.target_type='Service' AND EXISTS (SELECT 1 FROM services s WHERE s.id=g.target_id AND s.archived_at IS NULL))
-        OR (g.relation_type='integrates_with' AND g.target_type='ExternalDependency' AND EXISTS (SELECT 1 FROM external_dependencies e WHERE e.id=g.target_id AND e.archived_at IS NULL))
+        OR (g.relation_type='integrates_with' AND g.target_type='ExternalSystem' AND EXISTS (SELECT 1 FROM external_systems e WHERE e.id=g.target_id AND e.archived_at IS NULL))
         OR (g.relation_type='uses' AND g.target_type='DataResource' AND EXISTS (SELECT 1 FROM data_resources r WHERE r.id=g.target_id AND r.archived_at IS NULL)))),
     placed AS (
       SELECT sh.service_id, jsonb_build_object('id', h.id, 'name', h.name, 'kind', 'host', 'runtime', sh.runtime) AS item
@@ -52,8 +52,8 @@ async function readDiagram(db: Pool | PoolClient, id: string) {
         LEFT JOIN placements pl ON pl.service_id=s.id
       WHERE s.id IN (SELECT target FROM edges WHERE relation='depends_on')
       UNION ALL
-      SELECT id, name, slug, 'ExternalDependency', false, false, NULL, NULL, NULL, NULL, NULL, '[]'::jsonb, links
-      FROM external_dependencies WHERE id IN (SELECT target FROM edges WHERE relation='integrates_with')
+      SELECT id, name, slug, 'ExternalSystem', false, false, NULL, NULL, NULL, NULL, NULL, '[]'::jsonb, links
+      FROM external_systems WHERE id IN (SELECT target FROM edges WHERE relation='integrates_with')
       UNION ALL
       SELECT id, name, slug, 'DataResource', false, false, NULL, NULL, NULL, kind, NULL, '[]'::jsonb, links
       FROM data_resources WHERE id IN (SELECT target FROM edges WHERE relation='uses'))

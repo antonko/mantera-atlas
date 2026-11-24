@@ -27,7 +27,7 @@ export function ObjectIcon({
     Repository: GitForkIcon,
     KubernetesCluster: GraphIcon,
     DataResource: DatabaseIcon,
-    ExternalDependency: LinkIcon,
+    ExternalSystem: LinkIcon,
   }[type];
   return <Icon size={size} aria-hidden="true" />;
 }

@@ -1,7 +1,7 @@
 import { entityMetadata } from '@/components/catalog/page-metadata';
 import { EntityPage } from '@/components/catalog/pages';
 
-export const generateMetadata = entityMetadata('ExternalDependency');
+export const generateMetadata = entityMetadata('ExternalSystem');
 
 export const dynamic = 'force-dynamic';
 export default async function Page({
@@ -12,5 +12,5 @@ export default async function Page({
   searchParams: Promise<{ tab?: string | string[] }>;
 }) {
   const [{ slug }, { tab }] = await Promise.all([params, searchParams]);
-  return <EntityPage type="ExternalDependency" slug={slug} tab={tab} />;
+  return <EntityPage type="ExternalSystem" slug={slug} tab={tab} />;
 }

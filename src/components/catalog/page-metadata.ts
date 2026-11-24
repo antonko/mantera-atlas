@@ -16,7 +16,7 @@ export const catalogTitles = {
   Repository: 'Репозитории',
   KubernetesCluster: 'Kubernetes-кластеры',
   DataResource: 'Ресурсы данных',
-  ExternalDependency: 'Внешние зависимости',
+  ExternalSystem: 'Внешние системы',
 } satisfies Record<ObjectType, string>;
 
 export const getPageEntity = cache((type: ObjectType, slug: string) =>

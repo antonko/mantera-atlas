@@ -565,7 +565,7 @@ test('seed preserves manually edited catalog objects on repeat', async () => {
   expect(await listChanges(pool, { limit: 100 })).toEqual(before);
   expect((await listEntities(pool, 'Host')).total).toBe(180);
   expect((await listEntities(pool, 'Team')).total).toBe(2);
-  expect((await listEntities(pool, 'ExternalDependency')).total).toBe(2);
+  expect((await listEntities(pool, 'ExternalSystem')).total).toBe(2);
   expect((await listEntities(pool, 'Product')).total).toBe(1);
   expect((await listEntities(pool, 'Service')).total).toBe(3);
   const api = await getEntityBySlug(pool, 'Service', 'shop-api');
@@ -865,7 +865,7 @@ test('DataResource replaces its one placement, tracks reverse links and checks a
   });
 });
 
-test('managed DataResource and cluster inherit owners, external dependencies keep only explicit responsibility', async () => {
+test('managed DataResource and cluster inherit owners, external systems keep only explicit responsibility', async () => {
   const team = await createEntity(pool, 'Team', { name: 'Platform' }, context);
   const owner = await createEntity(pool, 'Team', { name: 'Support' }, context);
   const account = await createEntity(
@@ -889,7 +889,7 @@ test('managed DataResource and cluster inherit owners, external dependencies kee
   const resource = await createEntity(pool, 'DataResource', fields, context);
   const external = await createEntity(
     pool,
-    'ExternalDependency',
+    'ExternalSystem',
     {
       name: 'Postbox',
     },
@@ -921,16 +921,14 @@ test('managed DataResource and cluster inherit owners, external dependencies kee
     ).toEqual(responsibility);
   }
   expect(
-    (await getRelations(pool, 'ExternalDependency', external.id))
-      .responsibility,
+    (await getRelations(pool, 'ExternalSystem', external.id)).responsibility,
   ).toEqual({
     owner: null,
     inherited_from: null,
   });
   expect(
-    (await getListSummaries(pool, 'ExternalDependency', [external]))[
-      external.id
-    ].responsibility,
+    (await getListSummaries(pool, 'ExternalSystem', [external]))[external.id]
+      .responsibility,
   ).toEqual({
     owner: null,
     inherited_from: null,
@@ -995,7 +993,7 @@ test('DataResource rolls back placement together with failed external key claim'
   const externalKeys = [{ key: 'provider:42' }];
   await createEntity(
     pool,
-    'ExternalDependency',
+    'ExternalSystem',
     { name: 'OPERA', external_keys: externalKeys },
     context,
   );

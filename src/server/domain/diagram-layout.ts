@@ -26,7 +26,7 @@ export type DiagramObject = {
   id: string;
   name: string;
   slug: string;
-  kind: 'Service' | 'ExternalDependency' | 'DataResource';
+  kind: 'Service' | 'ExternalSystem' | 'DataResource';
   member: boolean;
   center?: boolean;
   product_name: string | null;

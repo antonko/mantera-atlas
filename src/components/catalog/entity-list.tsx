@@ -162,7 +162,7 @@ export function EntityList({
     Product: null,
     Service: { label: 'Вид сервиса', field: 'kind', labels: serviceKindLabels },
     Host: null,
-    ExternalDependency: null,
+    ExternalSystem: null,
     Repository: {
       label: 'Вид репозитория',
       field: 'kind',
@@ -227,7 +227,7 @@ export function EntityList({
                   Repository: 'Название, URL или внешний ключ',
                   DataResource: 'Название, движок, стек, внешний ключ',
                   KubernetesCluster: 'Название, стек, внешний ключ',
-                  ExternalDependency: 'Название, описание или внешний ключ',
+                  ExternalSystem: 'Название, описание или внешний ключ',
                   Organization: 'Название или описание',
                   Product: 'Название, заказчик или внешний ключ',
                   Service: 'Название, продукт, стек или внешний ключ',
@@ -528,7 +528,7 @@ function EntityResults({
               Repository: 'Таблица репозиториев',
               DataResource: 'Таблица ресурсов данных',
               KubernetesCluster: 'Таблица Kubernetes-кластеров',
-              ExternalDependency: 'Таблица внешних зависимостей',
+              ExternalSystem: 'Таблица внешних систем',
             }[type]
           }
         >
@@ -562,7 +562,7 @@ function EntityResults({
                       <Table.Th>Управление</Table.Th>
                     )}
                     <Table.Th>
-                      {type === 'ExternalDependency' ||
+                      {type === 'ExternalSystem' ||
                       type === 'Product' ||
                       type === 'Service'
                         ? 'Связи'
@@ -590,7 +590,7 @@ function EntityResults({
                       </Text>
                     )}
                     {(type === 'Team' ||
-                      type === 'ExternalDependency' ||
+                      type === 'ExternalSystem' ||
                       type === 'Organization') &&
                       item.description?.trim() && (
                         <Text
@@ -780,7 +780,7 @@ function EntityResults({
                   Repository: 'Репозиториев пока нет',
                   DataResource: 'Ресурсов данных пока нет',
                   KubernetesCluster: 'Kubernetes-кластеров пока нет',
-                  ExternalDependency: 'Внешних зависимостей пока нет',
+                  ExternalSystem: 'Внешних систем пока нет',
                 }[type]
           }
           description={

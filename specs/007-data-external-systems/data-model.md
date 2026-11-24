@@ -4,7 +4,7 @@
 
 | Объект | Дополнительные поля |
 |---|---|
-| ExternalDependency | `owner_team_id` — необязательный UUID |
+| ExternalSystem | `owner_team_id` — необязательный UUID |
 | DataResource | `kind` обязателен: `postgres`, `mysql`, `clickhouse`, `mongodb`, `redis`, `kafka`, `rabbitmq`, `s3`, `opensearch`, `other`. `stack` — до 50 уникальных имён slug с непустой версией до 50 символов. `hosting_scope` — необязательная строка до 2000 символов |
 | KubernetesCluster | `management` — необязательно, `managed` или `self-managed`. `stack` и `hosting_scope` как у DataResource |
 

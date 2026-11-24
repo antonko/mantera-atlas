@@ -75,8 +75,8 @@ export const navigation = [
         description: 'Ресурсы данных',
       },
       {
-        href: '/external-dependencies',
-        label: 'Внешние зависимости',
+        href: '/external-systems',
+        label: 'Внешние системы',
         icon: LinkIcon,
         description: 'Внешние системы и API, используемые сервисами',
       },

@@ -38,7 +38,7 @@ export const tables = {
   Repository: 'repositories',
   KubernetesCluster: 'kubernetes_clusters',
   DataResource: 'data_resources',
-  ExternalDependency: 'external_dependencies',
+  ExternalSystem: 'external_systems',
 } as const satisfies Record<ObjectType, string>;
 export const referenceTargets = {
   hosting_id: 'Hosting',

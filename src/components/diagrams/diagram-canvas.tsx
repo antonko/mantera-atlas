@@ -54,7 +54,7 @@ type SaveResult =
   | { ok: false; message: string; conflict: boolean };
 
 function caption(data: DiagramObject) {
-  if (data.kind === 'ExternalDependency') return 'Внешняя система';
+  if (data.kind === 'ExternalSystem') return 'Внешняя система';
   if (data.kind === 'DataResource')
     return data.data_kind
       ? dataResourceKindLabels[data.data_kind]
@@ -85,7 +85,7 @@ function serverLabel(placements: ServicePlacement[]) {
     .join(', ');
 }
 const variants = {
-  ExternalDependency: css.external,
+  ExternalSystem: css.external,
   DataResource: css.storage,
   Service: css.service,
 };

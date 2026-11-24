@@ -29,7 +29,7 @@ export const creationOrder = [
   'KubernetesCluster',
   'Repository',
   'DataResource',
-  'ExternalDependency',
+  'ExternalSystem',
   'Service',
 ] as const satisfies readonly ObjectType[];
 

@@ -192,7 +192,7 @@ export function createInfrastructureServer(
     ['Repository', 'repository', 'repositories'],
     ['KubernetesCluster', 'kubernetes_cluster', 'kubernetes_clusters'],
     ['DataResource', 'data_resource', 'data_resources'],
-    ['ExternalDependency', 'external_dependency', 'external_dependencies'],
+    ['ExternalSystem', 'external_system', 'external_systems'],
   ] as const) {
     server.registerTool(
       `list_${plural}`,

@@ -6,7 +6,7 @@
 
 ```json
 {
-  "creation_order": ["Organization", "Team", "Hosting", "Product", "Host", "KubernetesCluster", "Repository", "DataResource", "ExternalDependency", "Service"],
+  "creation_order": ["Organization", "Team", "Hosting", "Product", "Host", "KubernetesCluster", "Repository", "DataResource", "ExternalSystem", "Service"],
   "desired_state": { "rules": ["…"] },
   "types": {
     "Service": {

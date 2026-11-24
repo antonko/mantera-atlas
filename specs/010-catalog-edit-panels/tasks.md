@@ -7,7 +7,7 @@
 ## US1. Сведения с карточки
 
 - [X] T002 [US1] Подключить карандаш обзора на всех карточках в `src/components/hostings/entity-details.tsx`, сохранив видимый статус и передавая тип объекта (FR-001, SC-001).
-- [X] T003 [US1] Перенаправить шесть маршрутов `src/app/{infrastructure,teams,hosts,repositories,data,external-dependencies}/[slug]/edit/page.tsx` к карточке, оставить полные формы по `src/app/{infrastructure,teams,hosts,repositories,kubernetes-clusters,data,external-dependencies}/new/page.tsx` и убрать режим отдельного редактирования из `src/components/catalog/pages.tsx` (FR-006, SC-004).
+- [X] T003 [US1] Перенаправить шесть маршрутов `src/app/{infrastructure,teams,hosts,repositories,data,external-systems}/[slug]/edit/page.tsx` к карточке, оставить полные формы по `src/app/{infrastructure,teams,hosts,repositories,kubernetes-clusters,data,external-systems}/new/page.tsx` и убрать режим отдельного редактирования из `src/components/catalog/pages.tsx` (FR-006, SC-004).
 
 ## US2. Исходящие связи с карточки
 

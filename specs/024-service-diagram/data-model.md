@@ -4,7 +4,7 @@
 
 ## Узел
 
-`id`, `name`, `slug`, `kind` (`Service`, `ExternalDependency`, `DataResource`), `member`, `center`, `product_name`, `service_kind`, `web_exposure`, `data_kind`, `runtime`, `placements`, `links`.
+`id`, `name`, `slug`, `kind` (`Service`, `ExternalSystem`, `DataResource`), `member`, `center`, `product_name`, `service_kind`, `web_exposure`, `data_kind`, `runtime`, `placements`, `links`.
 
 - Центр — сам сервис, в том числе архивный. `center` истинен, `member` истинен.
 - Соседний сервис того же продукта: `member` истинен, `center` ложен, `product_name` пуст.

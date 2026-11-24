@@ -19,7 +19,7 @@ export function generateStaticParams() {
           '/services',
           '/repositories',
           '/data',
-          '/external-dependencies',
+          '/external-systems',
           '/kubernetes-clusters',
         ].includes(item.href),
     )

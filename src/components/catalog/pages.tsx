@@ -146,7 +146,7 @@ async function getFilterChoices(type: CatalogType) {
         ? ['Team', 'Product']
         : type === 'Product'
           ? ['Team', 'Organization']
-          : type === 'ExternalDependency'
+          : type === 'ExternalSystem'
             ? ['Team']
             : ['Team', 'Hosting'];
 

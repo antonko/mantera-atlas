@@ -46,7 +46,7 @@ test('service diagram keeps neighbours inside their servers and saves the view',
     name: 'Код',
     url: 'https://example.test/shop.git',
   });
-  const external = await create('ExternalDependency', { name: 'Шлюз' });
+  const external = await create('ExternalSystem', { name: 'Шлюз' });
   const database = await create('DataResource', {
     name: 'Заказы',
     kind: 'postgres',
@@ -70,7 +70,7 @@ test('service diagram keeps neighbours inside their servers and saves the view',
       { data_resource_id: database.id },
       { data_resource_id: retiredData.id },
     ],
-    integrations: [{ external_dependency_id: external.id }],
+    integrations: [{ external_system_id: external.id }],
   });
   const partner = await create('Service', {
     name: 'Воркер',

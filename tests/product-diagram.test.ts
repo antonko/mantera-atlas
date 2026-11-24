@@ -19,7 +19,7 @@ test('product graph scopes dependencies and integrations, restores only current 
     fields: Record<string, unknown>,
   ) => createEntity(pool, type, fields, { origin: 'web' });
   const product = await create('Product', { name: 'Product' });
-  const ext = await create('ExternalDependency', { name: 'External' });
+  const ext = await create('ExternalSystem', { name: 'External' });
   const sibling = await create('Service', { name: 'Outside' });
   const api = await create('Service', {
     name: 'API',
@@ -44,7 +44,7 @@ test('product graph scopes dependencies and integrations, restores only current 
     dependencies: [api, sibling, foreign].map((s) => ({
       depends_on_service_id: s.id,
     })),
-    integrations: [{ external_dependency_id: ext.id }],
+    integrations: [{ external_system_id: ext.id }],
     data_resources: [db, old].map((r) => ({ data_resource_id: r.id })),
   });
   await operateEntity(

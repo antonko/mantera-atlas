@@ -21,9 +21,9 @@
 [004-infrastructure-mcp](../specs/004-infrastructure-mcp/spec.md) и
 [005-teams-hosts](../specs/005-teams-hosts/spec.md),
 [006-add-repositories](../specs/006-add-repositories/spec.md) и
-[007-data-external-dependencies](../specs/007-data-external-dependencies/spec.md)
+[007-data-external-systems](../specs/007-data-external-systems/spec.md)
 реализуют Hosting, Team, Host, Repository, KubernetesCluster, DataResource
-и ExternalDependency. [013-organizations](../specs/013-organizations/spec.md) добавляет Organization,
+и ExternalSystem. [013-organizations](../specs/013-organizations/spec.md) добавляет Organization,
 [015-product-service-catalog](../specs/015-product-service-catalog/spec.md) — Product и Service.
 Срезы покрывают формы, MCP, внешние ключи, аудит и SQL-представления.
 Связи читаются с обеих сторон. Унаследованная команда вычисляется при чтении.
@@ -33,7 +33,7 @@
 | Что | Правило |
 |---|---|
 | Идентификатор | `id uuid`, генерируется при создании, неизменяем, сохраняется при переименовании, импорте и экспорте; уникален во всём каталоге, поэтому ссылку «на любой объект» задаёт пара `(object_type, object_id)` |
-| `object_type` | Перечисление из десяти типов: `Product`, `Service`, `Repository`, `Host`, `KubernetesCluster`, `DataResource`, `Hosting`, `Team`, `Organization`, `ExternalDependency` |
+| `object_type` | Перечисление из десяти типов: `Product`, `Service`, `Repository`, `Host`, `KubernetesCluster`, `DataResource`, `Hosting`, `Team`, `Organization`, `ExternalSystem` |
 | Slug | `^[a-z0-9]+(-[a-z0-9]+)*$`, до 100 символов; `UNIQUE` в таблице типа, включая архивные; без `/` — участвует в URL. Генерируется из `name` один раз при создании; при смене `name` не пересчитывается, меняется только явно; старый slug не сохраняется. Конфликт со slug архивного объекта сообщает, что объект в архиве |
 | Имена | Таблицы и колонки — `snake_case`, таблицы во множественном числе |
 | Время | `timestamptz`, UTC |
@@ -114,7 +114,7 @@
 | | `hosting_identifier` | text | нет | Внешний идентификатор площадки до 500 символов, без уникальности и автоматического создания внешнего ключа |
 | `organizations` (`Organization`) | — | | | Только общие колонки и внешние ключи |
 | `teams` (`Team`) | `contact` | text | нет | Канал или адрес команды, до 500 символов; состав и роли не моделируются |
-| `external_dependencies` (`ExternalDependency`) | — | | | Только общие колонки и ссылки; внутреннее устройство не моделируется |
+| `external_systems` (`ExternalSystem`) | — | | | Только общие колонки и ссылки; внутреннее устройство не моделируется |
 
 `stack` — то, на чём построен объект, списком `[{ name, version }]`, по умолчанию `[]`:
 
@@ -137,12 +137,12 @@
 |---|---|---|---|
 | `part_of` | Service → Product | `services.product_id` | 0..1 |
 | `hosted_in` | Host, KubernetesCluster, DataResource → Hosting | `hosting_id` в `hosts`, `kubernetes_clusters`, `data_resources` | 0..1 |
-| `owned_by` | Product, Service, Host, KubernetesCluster, DataResource, Hosting, ExternalDependency → Team | `owner_team_id` в таблицах этих типов | 0..1 |
+| `owned_by` | Product, Service, Host, KubernetesCluster, DataResource, Hosting, ExternalSystem → Team | `owner_team_id` в таблицах этих типов | 0..1 |
 | `belongs_to_organization` | Team → Organization | `teams.organization_id` | 0..1 |
-| `legally_owned_by` | Hosting, ExternalDependency → Organization | `organization_id` в `hostings` и `external_dependencies` | 0..1 |
+| `legally_owned_by` | Hosting, ExternalSystem → Organization | `organization_id` в `hostings` и `external_systems` | 0..1 |
 | `commissioned_by` | Product → Organization | `products.customer_organization_id` | 0..1 |
 | `depends_on` | Service → Service | `service_dependencies` | 0..n |
-| `integrates_with` | Service → ExternalDependency | `service_integrations` | 0..n |
+| `integrates_with` | Service → ExternalSystem | `service_integrations` | 0..n |
 | `source_in` | Service → Repository | `service_repositories` | 0..n |
 | `runs_on` | Service → Host | `service_hosts` | 0..n |
 | `runs_on` | Service → KubernetesCluster | `service_clusters` | 0..n |
@@ -152,7 +152,7 @@
 
 `DataResource` имеет максимум одно место размещения из `hosting_id`, `host_id`
 и `kubernetes_cluster_id`. Ограничение проверяют доменный слой и PostgreSQL.
-У `ExternalDependency` есть команда-владелец, организация-владелец и входящие интеграции Service. Связи с Organization не участвуют в impact.
+У `ExternalSystem` есть команда-владелец, организация-владелец и входящие интеграции Service. Связи с Organization не участвуют в impact.
 `runs_on` у Service — только production-площадки; один Service на нескольких Host или в нескольких кластерах — несколько строк, а не несколько объектов.
 
 Таблицы связей: составной PK исключает дубли, обе колонки — внешние ключи `ON DELETE RESTRICT` (раздел 1). Строки принадлежат агрегату источника: добавляются и удаляются только его записью; архивация цели строку не трогает (раздел 2).
@@ -160,7 +160,7 @@
 | Таблица | Колонки | Ограничения |
 |---|---|---|
 | `service_dependencies` | `service_id`, `depends_on_service_id`, `required`, `purpose`, `protocol` | PK `(service_id, depends_on_service_id)`; `CHECK (service_id <> depends_on_service_id)`; циклы допустимы |
-| `service_integrations` | `service_id`, `external_dependency_id`, `required`, `purpose`, `protocol` | PK по паре |
+| `service_integrations` | `service_id`, `external_system_id`, `required`, `purpose`, `protocol` | PK по паре |
 | `service_repositories` | `service_id`, `repository_id` | PK по паре; один Repository может быть у нескольких Service |
 | `service_hosts` | `service_id`, `host_id`, `runtime` | PK по паре; FK на `services` и `hosts` |
 | `service_clusters` | `service_id`, `kubernetes_cluster_id` | PK по паре; FK на `services` и `kubernetes_clusters`; runtime всегда `kubernetes`, колонки нет |
@@ -302,7 +302,7 @@
 | Hosting | `hosted_in`, обратно | Host, KubernetesCluster, DataResource |
 | Host, KubernetesCluster | `runs_on`, обратно | Service, DataResource |
 | DataResource | `uses`, обратно | Service |
-| ExternalDependency | `integrates_with`, обратно | Service |
+| ExternalSystem | `integrates_with`, обратно | Service |
 | Service | `depends_on`, обратно | Service, которые от него зависят |
 | Service | `part_of`, вперёд | Product |
 
@@ -314,9 +314,9 @@
 - **Частичное размещение:** Service, затронутый по `runs_on`, у которого есть неархивные `runs_on` на площадки вне затронутых, получает пометку «есть площадки вне отказа» с числом затронутых и всех площадок. Это не меняет силу пути и не исключает объект из результата: Atlas показывает потенциальное влияние и не делает вывода о доступности.
 - Ответственные в результате: эффективный владелец отказавшего объекта и эффективные владельцы затронутых Service и Product.
 
-Экспорт JSON: `{ format_version, exported_at, objects: { products, services, repositories, hosts, kubernetes_clusters, data_resources, hostings, teams, external_dependencies }, relations: { service_dependencies, service_integrations, service_repositories, service_hosts, service_clusters, service_data_resources }, external_keys, diagrams }`; ссылки с одной целью — колонками внутри объектов, атрибуты связей — полями строк `relations`, у `diagrams` вложены `nodes` и `edges`. Аудит не экспортируется.
+Экспорт JSON: `{ format_version, exported_at, objects: { products, services, repositories, hosts, kubernetes_clusters, data_resources, hostings, teams, external_systems }, relations: { service_dependencies, service_integrations, service_repositories, service_hosts, service_clusters, service_data_resources }, external_keys, diagrams }`; ссылки с одной целью — колонками внутри объектов, атрибуты связей — полями строк `relations`, у `diagrams` вложены `nodes` и `edges`. Аудит не экспортируется.
 
-Импорт — только в пустой каталог, иначе ошибка без изменений. Он идёт через доменный сервис с `origin = import`, одной транзакцией, и сохраняет UUID; UUID проверяется на уникальность по всем типам. Ссылки-колонки между типами не образуют циклов, поэтому объекты вставляются сразу со ссылками в порядке Organization → Team → Hosting → Product, Repository → ExternalDependency, Host, KubernetesCluster, DataResource → Service, затем строки таблиц связей и binding, затем схемы. После вставки на каждый агрегат пишется одно событие `create` с полным снимком; `revision` начинается с 1.
+Импорт — только в пустой каталог, иначе ошибка без изменений. Он идёт через доменный сервис с `origin = import`, одной транзакцией, и сохраняет UUID; UUID проверяется на уникальность по всем типам. Ссылки-колонки между типами не образуют циклов, поэтому объекты вставляются сразу со ссылками в порядке Organization → Team → Hosting → Product, Repository → ExternalSystem, Host, KubernetesCluster, DataResource → Service, затем строки таблиц связей и binding, затем схемы. После вставки на каждый агрегат пишется одно событие `create` с полным снимком; `revision` начинается с 1.
 
 P1 добавит миграциями `sources`, `observations`, `discovery_runs`, `discovery_issues`; в P0 их и заготовок под них нет. Scope источника (кластеры, namespaces, аккаунты, метки) — конфигурация `sources`; объекты вне production-scope в каталог и наблюдения не попадают.
 

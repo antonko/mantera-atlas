@@ -141,15 +141,15 @@ export const dataResources = pgTable(
     index('data_resources_cluster_idx').on(table.kubernetes_cluster_id),
   ],
 );
-export const externalDependencies = pgTable(
-  'external_dependencies',
+export const externalSystems = pgTable(
+  'external_systems',
   {
     ...objectColumns(),
     ...teamReferences(),
     organization_id: organizationReference(),
   },
   (table) => [
-    index('external_dependencies_organization_idx').on(table.organization_id),
+    index('external_systems_organization_idx').on(table.organization_id),
   ],
 );
 export const products = pgTable(
@@ -246,15 +246,15 @@ export const serviceIntegrations = pgTable(
   'service_integrations',
   {
     service_id: serviceId(),
-    external_dependency_id: uuid()
+    external_system_id: uuid()
       .notNull()
-      .references(() => externalDependencies.id, { onDelete: 'restrict' }),
+      .references(() => externalSystems.id, { onDelete: 'restrict' }),
     ...usage(),
     protocol: text(),
   },
   (table) => [
-    primaryKey({ columns: [table.service_id, table.external_dependency_id] }),
-    index('service_integrations_target_idx').on(table.external_dependency_id),
+    primaryKey({ columns: [table.service_id, table.external_system_id] }),
+    index('service_integrations_target_idx').on(table.external_system_id),
   ],
 );
 export const serviceDependencies = pgTable(
@@ -392,9 +392,7 @@ const catalogViewSql = [
     stackSearch,
     'c.hosting_scope',
   ]),
-  catalogRows('ExternalDependency', 'external_dependencies', [
-    organizationSearch,
-  ]),
+  catalogRows('ExternalSystem', 'external_systems', [organizationSearch]),
 ].join(' UNION ALL ');
 
 function edgeRows(
@@ -462,9 +460,9 @@ const graphViewSql = [
   ),
   edgeRows(
     'legally_owned_by',
-    'ExternalDependency',
+    'ExternalSystem',
     'Organization',
-    'external_dependencies',
+    'external_systems',
     'id',
     'organization_id',
   ),
@@ -475,9 +473,9 @@ const graphViewSql = [
   ]),
   edgeRows(
     'owned_by',
-    'ExternalDependency',
+    'ExternalSystem',
     'Team',
-    'external_dependencies',
+    'external_systems',
     'id',
     'owner_team_id',
   ),

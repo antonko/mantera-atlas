@@ -22,7 +22,7 @@ const labels = {
   Repository: 'Создать репозиторий',
   KubernetesCluster: 'Создать Kubernetes-кластер',
   DataResource: 'Создать ресурс данных',
-  ExternalDependency: 'Создать внешнюю зависимость',
+  ExternalSystem: 'Создать внешнюю систему',
 } satisfies Record<ObjectType, string>;
 
 export function CreateEntityButton({ type }: { type: ObjectType }) {

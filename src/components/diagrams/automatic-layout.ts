@@ -54,7 +54,7 @@ function column(node: DiagramObject, centerKey: string | null) {
     const key = hostGroupKey(node);
     return node.center || (key && key === centerKey) ? 0 : 1;
   }
-  if (node.kind === 'ExternalDependency') return 2;
+  if (node.kind === 'ExternalSystem') return 2;
   return 3;
 }
 

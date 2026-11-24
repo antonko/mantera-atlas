@@ -51,7 +51,7 @@ const referenceId = hostingFieldsSchema.shape.organization_id;
 export const organizationLabels: Partial<Record<ObjectType, string>> = {
   Hosting: 'Юридический владелец',
   Team: 'Организация',
-  ExternalDependency: 'Юридический владелец',
+  ExternalSystem: 'Юридический владелец',
   Product: 'Организация-заказчик',
 };
 export const stackSchema = z
@@ -120,8 +120,8 @@ export const serviceRelations = {
     attributes: ['required', 'purpose'],
   },
   integrations: {
-    target: 'ExternalDependency',
-    key: 'external_dependency_id',
+    target: 'ExternalSystem',
+    key: 'external_system_id',
     role: 'integrates_with',
     attributes: ['required', 'purpose', 'protocol'],
   },
@@ -172,7 +172,7 @@ export const serviceFieldsSchema = ownedFields.extend({
     .array()
     .default([]),
   integrations: z
-    .strictObject({ external_dependency_id: targetId, ...dependencyFields })
+    .strictObject({ external_system_id: targetId, ...dependencyFields })
     .array()
     .default([]),
   dependencies: z
@@ -180,7 +180,7 @@ export const serviceFieldsSchema = ownedFields.extend({
     .array()
     .default([]),
 });
-export const externalDependencyFieldsSchema = ownedFields.extend({
+export const externalSystemFieldsSchema = ownedFields.extend({
   organization_id: referenceId,
 });
 const infrastructureFieldsSchema = ownedFields.extend({
@@ -271,7 +271,7 @@ export const repositorySchema = repositoryFieldsSchema
   .extend({
     criticality: z.null().default(null),
   });
-export const externalDependencySchema = externalDependencyFieldsSchema.extend(
+export const externalSystemSchema = externalSystemFieldsSchema.extend(
   metadata.shape,
 );
 export const kubernetesClusterSchema = kubernetesClusterFieldsSchema.extend(
@@ -286,7 +286,7 @@ export const entitySchema = z.union([
   organizationSchema,
   productSchema,
   serviceSchema,
-  externalDependencySchema,
+  externalSystemSchema,
   hostSchema,
   repositorySchema,
   kubernetesClusterSchema,
@@ -314,7 +314,7 @@ export const createHostSchema = hostFieldsSchema.extend({
 export const createRepositorySchema = repositoryFieldsSchema.extend({
   comment: createHostingSchema.shape.comment,
 });
-const createExternalDependencySchema = externalDependencyFieldsSchema.extend({
+const createExternalSystemSchema = externalSystemFieldsSchema.extend({
   comment: createHostingSchema.shape.comment,
 });
 const createKubernetesClusterSchema = kubernetesClusterFieldsSchema.extend({
@@ -352,7 +352,7 @@ export const catalogEventSchema = z.discriminatedUnion('object_type', [
   objectEvent('Repository', repositorySchema),
   objectEvent('KubernetesCluster', kubernetesClusterSchema),
   objectEvent('DataResource', dataResourceSchema),
-  objectEvent('ExternalDependency', externalDependencySchema),
+  objectEvent('ExternalSystem', externalSystemSchema),
 ]);
 export type CatalogEvent = z.infer<typeof catalogEventSchema>;
 export const attentionFilterSchema = z.enum(['required', 'clear']).optional();
@@ -401,7 +401,7 @@ export const entityQuerySchemas = {
   DataResource: infrastructureQuerySchema.extend({
     kind: z.enum(dataResourceKinds).optional(),
   }),
-  ExternalDependency: infrastructureQuerySchema
+  ExternalSystem: infrastructureQuerySchema
     .omit({ hosting_id: true })
     .extend(organizationFilter),
 };
@@ -415,7 +415,7 @@ export const entityFieldsSchemas = {
   Repository: repositoryFieldsSchema,
   KubernetesCluster: kubernetesClusterFieldsSchema,
   DataResource: dataResourceFieldsSchema,
-  ExternalDependency: externalDependencyFieldsSchema,
+  ExternalSystem: externalSystemFieldsSchema,
 };
 export const entitySchemas = {
   Hosting: hostingSchema,
@@ -427,7 +427,7 @@ export const entitySchemas = {
   Repository: repositorySchema,
   KubernetesCluster: kubernetesClusterSchema,
   DataResource: dataResourceSchema,
-  ExternalDependency: externalDependencySchema,
+  ExternalSystem: externalSystemSchema,
 };
 export const createSchemas = {
   Hosting: createHostingSchema,
@@ -439,7 +439,7 @@ export const createSchemas = {
   Repository: createRepositorySchema,
   KubernetesCluster: createKubernetesClusterSchema,
   DataResource: createDataResourceFields.refine(validPlacement, placementIssue),
-  ExternalDependency: createExternalDependencySchema,
+  ExternalSystem: createExternalSystemSchema,
 };
 export const updateSchemas = {
   Hosting: updateHostingSchema,
@@ -482,7 +482,7 @@ export const updateSchemas = {
   DataResource: createDataResourceFields
     .extend(updateMetadata)
     .refine(validPlacement, placementIssue),
-  ExternalDependency: createExternalDependencySchema.extend(updateMetadata),
+  ExternalSystem: createExternalSystemSchema.extend(updateMetadata),
 };
 export const entityPaths = {
   Hosting: '/hostings',
@@ -494,7 +494,7 @@ export const entityPaths = {
   Repository: '/repositories',
   KubernetesCluster: '/kubernetes-clusters',
   DataResource: '/data',
-  ExternalDependency: '/external-dependencies',
+  ExternalSystem: '/external-systems',
 };
 export const entityLabels = {
   Hosting: 'Площадка',
@@ -506,5 +506,5 @@ export const entityLabels = {
   Repository: 'Репозиторий',
   KubernetesCluster: 'Kubernetes-кластер',
   DataResource: 'Ресурс данных',
-  ExternalDependency: 'Внешняя зависимость',
+  ExternalSystem: 'Внешняя система',
 };

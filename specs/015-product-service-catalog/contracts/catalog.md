@@ -18,7 +18,7 @@ MCP использует стандартные инструменты `list_pro
 | `hosts` | `host_id` | `runtime` |
 | `clusters` | `kubernetes_cluster_id` | — |
 | `data_resources` | `data_resource_id` | `required`, `purpose` |
-| `integrations` | `external_dependency_id` | `required`, `purpose`, `protocol` |
+| `integrations` | `external_system_id` | `required`, `purpose`, `protocol` |
 | `dependencies` | `depends_on_service_id` | `required`, `purpose`, `protocol` |
 
 Массивы заменяются целиком. При создании пропущенный массив пуст, при
