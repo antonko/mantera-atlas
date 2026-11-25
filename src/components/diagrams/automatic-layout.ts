@@ -57,7 +57,13 @@ export async function automaticLayout(graph: {
 }
 
 // Рецепт сервиса — звезда. Целые группы площадок размещаем вокруг её центра.
-export function arrangeService({ nodes }: { nodes: DiagramObject[] }) {
+export function arrangeService({
+  nodes,
+  edges,
+}: {
+  nodes: DiagramObject[];
+  edges: DiagramRelation[];
+}) {
   const positions: Record<string, Point> = {};
   const center = nodes.find((node) => node.center);
   if (!center) return positions;
@@ -65,6 +71,18 @@ export function arrangeService({ nodes }: { nodes: DiagramObject[] }) {
   const groups = Map.groupBy(nodes, groupKey);
   const own = groups.get(groupKey(center)) ?? [];
   groups.delete(groupKey(center));
+  const incoming = new Set(
+    edges
+      .filter((edge) => edge.target === center.id)
+      .map((edge) => edge.source),
+  );
+  const outgoing = new Set(
+    edges
+      .filter((edge) => edge.source === center.id)
+      .map((edge) => edge.target),
+  );
+  const direction = (node: DiagramObject) =>
+    Number(outgoing.has(node.id)) - Number(incoming.has(node.id));
   const row = height + 36;
   const column = width + 132;
   function place(group: DiagramObject[], x: number, y: number) {
@@ -72,7 +90,13 @@ export function arrangeService({ nodes }: { nodes: DiagramObject[] }) {
       positions[node.id] = snapDiagramPoint({ x, y: y + i * row });
     });
   }
-  place([center, ...own.filter((node) => node !== center)], 0, 0);
+  place([center], 0, 0);
+  const ownNeighbors = Map.groupBy(
+    own.filter((node) => node !== center),
+    (node) => (direction(node) < 0 ? -1 : 1),
+  );
+  for (const [side, group] of ownNeighbors)
+    place(group, side * column, -Math.floor((group.length - 1) / 2) * row);
   const neighbors = [...groups.values()].sort(
     (a, b) =>
       b.length - a.length ||
@@ -83,7 +107,9 @@ export function arrangeService({ nodes }: { nodes: DiagramObject[] }) {
   const sides = [[], []] as { group: DiagramObject[]; top: number }[][];
   const heights = [0, 0];
   for (const group of neighbors) {
-    const side = heights[0] <= heights[1] ? 0 : 1;
+    const balance = group.reduce((sum, node) => sum + direction(node), 0);
+    const side =
+      balance === 0 ? Number(heights[0] > heights[1]) : Number(balance < 0);
     const framed = !!hostGroupKey(group[0]);
     const top = heights[side] + (framed ? framePadding.top : 0);
     sides[side].push({ group, top });
@@ -92,13 +118,10 @@ export function arrangeService({ nodes }: { nodes: DiagramObject[] }) {
   }
   for (const [side, stack] of sides.entries()) {
     if (!stack.length) continue;
-    if (side === 1 && nodes.length === 3) {
-      place(stack[0].group, 0, row + framePadding.bottom + framePadding.top);
-      continue;
-    }
+    const sign = side === 0 ? 1 : -1;
+    const x = sign * column * (ownNeighbors.has(sign) ? 2 : 1);
     const anchor = stack[Math.floor((stack.length - 1) / 2)].top;
-    for (const { group, top } of stack)
-      place(group, side === 0 ? column : -column, top - anchor);
+    for (const { group, top } of stack) place(group, x, top - anchor);
   }
   return positions;
 }
