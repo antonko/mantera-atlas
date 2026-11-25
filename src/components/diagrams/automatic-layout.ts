@@ -5,7 +5,13 @@ import type {
   Point,
 } from '@/server/domain/diagram-layout';
 import { hostGroupKey } from '@/server/domain/host-group';
-import { framePadding, height, restorePositions, width } from './positions';
+import {
+  framePadding,
+  height,
+  restorePositions,
+  snapDiagramPoint,
+  width,
+} from './positions';
 
 async function layered(graph: {
   nodes: DiagramObject[];
@@ -63,7 +69,7 @@ export function arrangeService({ nodes }: { nodes: DiagramObject[] }) {
   const column = width + 132;
   function place(group: DiagramObject[], x: number, y: number) {
     group.forEach((node, i) => {
-      positions[node.id] = { x, y: y + i * row };
+      positions[node.id] = snapDiagramPoint({ x, y: y + i * row });
     });
   }
   place([center, ...own.filter((node) => node !== center)], 0, 0);

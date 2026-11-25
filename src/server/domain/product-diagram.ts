@@ -25,7 +25,7 @@ async function readDiagram(db: Pool | PoolClient, id: string) {
     layout: DiagramLayout | null;
   }>(
     `WITH members AS (SELECT id, name, slug, kind AS service_kind, web_exposure, links FROM services WHERE product_id=$1 AND archived_at IS NULL),
-    edges AS (SELECT g.source_id AS source,g.target_id AS target,g.relation_type AS relation FROM graph_edges g
+    edges AS (SELECT g.source_id AS source,g.target_id AS target,g.relation_type AS relation, g.purpose FROM graph_edges g
       JOIN members m ON m.id=g.source_id WHERE
       (g.relation_type='depends_on' AND EXISTS (SELECT 1 FROM services s WHERE s.id=g.target_id AND s.archived_at IS NULL))
       OR (g.relation_type='integrates_with' AND EXISTS (SELECT 1 FROM external_systems e WHERE e.id=g.target_id AND e.archived_at IS NULL))

@@ -45,7 +45,10 @@ test('product graph scopes dependencies and integrations, restores only current 
       depends_on_service_id: s.id,
     })),
     integrations: [{ external_system_id: ext.id }],
-    data_resources: [db, old].map((r) => ({ data_resource_id: r.id })),
+    data_resources: [db, old].map((r) => ({
+      data_resource_id: r.id,
+      purpose: 'Хранение заказов',
+    })),
   });
   await operateEntity(
     pool,
@@ -63,7 +66,10 @@ test('product graph scopes dependencies and integrations, restores only current 
   expect(graph.edges.map((e) => e.target).sort()).toEqual(
     [api.id, ext.id, sibling.id, foreign.id, db.id].sort(),
   );
-  expect(graph.edges.find((e) => e.target === db.id)?.relation).toBe('uses');
+  expect(graph.edges.find((e) => e.target === db.id)).toMatchObject({
+    relation: 'uses',
+    purpose: 'Хранение заказов',
+  });
   const node = (id: string) => graph.nodes.find((n) => n.id === id);
   expect(node(db.id)).toMatchObject({
     kind: 'DataResource',

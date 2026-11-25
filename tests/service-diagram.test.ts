@@ -123,6 +123,7 @@ test('service diagram keeps neighbours inside their servers and saves the view',
         clusteredMate,
       ].map((service) => ({
         depends_on_service_id: service.id,
+        purpose: service.id === partner.id ? 'Обмен заказами' : null,
       })),
     },
     context,
@@ -226,6 +227,9 @@ test('service diagram keeps neighbours inside their servers and saves the view',
     centerNode && hostGroupKey(centerNode),
   );
   expect(graph.edges).toHaveLength(7);
+  expect(graph.edges.find((edge) => edge.target === partner.id)?.purpose).toBe(
+    'Обмен заказами',
+  );
   expect(graph.edges.every((edge) => edge.source === center.id)).toBe(true);
   const placed = await arrangeService(graph);
   expect(placed[center.id].x).toBe(placed[partner.id].x);

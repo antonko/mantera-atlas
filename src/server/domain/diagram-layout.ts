@@ -53,6 +53,7 @@ export type DiagramRelation = {
   source: string;
   target: string;
   relation: 'depends_on' | 'integrates_with' | 'uses';
+  purpose?: string | null;
 };
 export type DiagramSnapshot = {
   nodes: { id: string }[];

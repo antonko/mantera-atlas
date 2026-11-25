@@ -27,7 +27,7 @@ import css from './diagram-canvas.module.css';
 import { DiagramCard } from './diagram-card';
 import { DiagramPanel } from './diagram-panel';
 import { type DiagramFrame, placementLabel } from './frames';
-import { frameBounds, height, width } from './positions';
+import { diagramGrid, frameBounds, height, width } from './positions';
 import { routeRelations } from './route';
 
 import { type SaveResult, useDiagramSave } from './use-diagram-save';
@@ -152,7 +152,7 @@ export function DiagramCanvas({
         ...relation,
         id: `${relation.relation}:${relation.source}:${relation.target}`,
         type: 'routed',
-        ariaLabel: `${names.get(relation.source)} → ${names.get(relation.target)} (${label})`,
+        ariaLabel: `${names.get(relation.source)} → ${names.get(relation.target)}${label ? ` · ${label}` : ''}`,
         markerEnd: {
           type: MarkerType.ArrowClosed,
           width: 14,
@@ -230,6 +230,8 @@ export function DiagramCanvas({
         deleteKeyCode={null}
         multiSelectionKeyCode={null}
         nodesDraggable={!conflict && !arranging}
+        snapToGrid
+        snapGrid={diagramGrid}
         colorMode={mounted ? scheme : 'light'}
         defaultViewport={viewport}
         minZoom={0.05}

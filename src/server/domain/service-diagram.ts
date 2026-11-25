@@ -21,7 +21,7 @@ async function readDiagram(db: Pool | PoolClient, id: string) {
       SELECT id, name, slug, product_id, kind AS service_kind, web_exposure, links
       FROM services WHERE id=$1),
     edges AS (
-      SELECT g.target_id AS target, g.target_type, g.relation_type AS relation, g.runtime
+      SELECT g.target_id AS target, g.target_type, g.relation_type AS relation, g.purpose
       FROM graph_edges g JOIN center c ON c.id=g.source_id
       WHERE g.target_id<>c.id AND (
         (g.relation_type='depends_on' AND g.target_type='Service' AND EXISTS (SELECT 1 FROM services s WHERE s.id=g.target_id AND s.archived_at IS NULL))
@@ -58,7 +58,7 @@ async function readDiagram(db: Pool | PoolClient, id: string) {
       SELECT id, name, slug, 'DataResource', false, false, NULL, NULL, NULL, kind, NULL, '[]'::jsonb, links
       FROM data_resources WHERE id IN (SELECT target FROM edges WHERE relation='uses'))
     SELECT COALESCE((SELECT jsonb_agg(nodes ORDER BY slug, id) FROM nodes),'[]') AS nodes,
-      COALESCE((SELECT jsonb_agg(jsonb_build_object('source', c.id, 'target', e.target, 'relation', e.relation) ORDER BY e.relation, e.target) FROM edges e),'[]') AS edges,
+      COALESCE((SELECT jsonb_agg(jsonb_build_object('source', c.id, 'target', e.target, 'relation', e.relation, 'purpose', e.purpose) ORDER BY e.relation, e.target) FROM edges e),'[]') AS edges,
       COALESCE(d.revision,0) AS revision,
       CASE WHEN d.id IS NOT NULL THEN jsonb_build_object('viewport', d.viewport, 'positions',
         COALESCE((SELECT jsonb_object_agg(n.object_id, jsonb_build_object('x', n.x, 'y', n.y)) FROM diagram_nodes n WHERE n.diagram_id=d.id),'{}')) END AS layout

@@ -31,12 +31,6 @@ type Endpoint = {
   single: boolean;
 };
 
-const relationLabels = {
-  depends_on: 'зависит от',
-  integrates_with: 'интегрируется с',
-  uses: 'использует',
-};
-
 function labelPosition(path: Point[], label: string, occupied: Box[]) {
   // Резервируем место под подпись по обе стороны от линии.
   const w = label.length * 7.5 + 10,
@@ -153,13 +147,13 @@ export function routeRelations(
       previous,
     );
     previous.push(path);
-    const label = relationLabels[relation.relation];
+    const label = relation.purpose?.trim() ?? '';
     return {
       relation,
       path,
       svg: svgPath(path),
       label,
-      labelAt: labelPosition(path, label, occupied),
+      labelAt: label ? labelPosition(path, label, occupied) : undefined,
     };
   });
 }

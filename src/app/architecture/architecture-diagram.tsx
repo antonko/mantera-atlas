@@ -20,6 +20,7 @@ import { ObjectIcon } from '@/components/catalog/object-icon';
 import { DiagramCard } from '@/components/diagrams/diagram-card';
 import { DiagramPanel } from '@/components/diagrams/diagram-panel';
 import type { Box } from '@/components/diagrams/orthogonal-path';
+import { diagramGrid, snapDiagramPoint } from '@/components/diagrams/positions';
 import { routeRelations } from '@/components/diagrams/route';
 import { useDiagramSave } from '@/components/diagrams/use-diagram-save';
 import type { ArchitectureNode } from '@/server/domain/architecture';
@@ -99,12 +100,18 @@ export function ArchitectureDiagram({
   revision: number;
 }) {
   const automatic = useMemo(
-    () => Object.fromEntries(layout.nodes.map((n) => [n.id, n.position])),
+    () =>
+      Object.fromEntries(
+        layout.nodes.map((n) => [n.id, snapDiagramPoint(n.position)]),
+      ),
     [layout],
   );
   const [initial] = useState(() =>
     Object.fromEntries(
-      layout.nodes.map((n) => [n.id, saved?.positions[n.id] ?? n.position]),
+      layout.nodes.map((n) => [
+        n.id,
+        saved?.positions[n.id] ?? automatic[n.id],
+      ]),
     ),
   );
   const positions = useRef<Record<string, Point>>(initial);
@@ -148,7 +155,7 @@ export function ArchitectureDiagram({
     return routeRelations(leaves, layout.lines, obstacles).map(
       ({ relation, svg, label }): Arrow => {
         const { source, target } = relation;
-        const caption = `${names.get(source)} ${label} ${names.get(target)}`;
+        const caption = `${names.get(source)} → ${names.get(target)}${label ? ` · ${label}` : ''}`;
         return {
           id: `${relation.relation}:${source}>${target}`,
           source,
@@ -213,6 +220,8 @@ export function ArchitectureDiagram({
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         nodesDraggable={!conflict}
+        snapToGrid
+        snapGrid={diagramGrid}
         nodesConnectable={false}
         edgesReconnectable={false}
         deleteKeyCode={null}

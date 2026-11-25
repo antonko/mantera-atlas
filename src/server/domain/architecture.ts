@@ -52,13 +52,14 @@ export function projectArchitecture({ nodes, edges }: ArchitectureSnapshot) {
     .filter((n) => n.kind !== 'Hosting')
     .map((n) => branch(n, 'unplaced'));
   if (loose.length) sites.push({ id: 'unplaced', children: loose });
-  const relations = links.flatMap(({ source, target, relation }) => {
+  const relations = links.flatMap(({ source, target, relation, purpose }) => {
     if (relation !== 'uses' && relation !== 'depends_on') return [];
     return (instances.get(source) ?? []).flatMap((from) =>
       (instances.get(target) ?? []).map((to) => ({
         source: from,
         target: to,
         relation,
+        purpose,
       })),
     );
   });

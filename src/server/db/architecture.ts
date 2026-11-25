@@ -18,7 +18,7 @@ export async function getArchitecture(pool: Pool | PoolClient) {
       LEFT JOIN data_resources d ON c.object_type='DataResource' AND d.id=c.id
       WHERE c.archived_at IS NULL AND c.object_type IN ('Hosting','Host','KubernetesCluster','DataResource','Service')
     ), edges AS (
-      SELECT g.source_id AS source, g.target_id AS target, g.relation_type AS relation, s.name AS source_name
+      SELECT g.source_id AS source, g.target_id AS target, g.relation_type AS relation, g.purpose, s.name AS source_name
       FROM graph_edges g JOIN nodes s ON s.id=g.source_id JOIN nodes t ON t.id=g.target_id
       WHERE g.relation_type IN ('hosted_in','runs_on','uses','depends_on')
     )

@@ -1,4 +1,15 @@
+import type { SnapGrid } from '@xyflow/react';
 import type { DiagramLayout, Point } from '@/server/domain/diagram-layout';
+export const diagramGrid: SnapGrid = [4, 4];
+
+export function snapDiagramPoint({ x, y }: Point): Point {
+  const [stepX, stepY] = diagramGrid;
+  return {
+    x: Math.round(x / stepX) * stepX,
+    y: Math.round(y / stepY) * stepY,
+  };
+}
+
 export const width = 240;
 export const height = 108;
 export const framePadding = { top: 56, side: 24, bottom: 24 };
@@ -43,7 +54,7 @@ export function restorePositions(
   for (const { id } of nodes) if (saved[id]) positions[id] = saved[id];
   for (const { id } of nodes) {
     if (positions[id]) continue;
-    const candidate = { ...automatic[id] };
+    const candidate = snapDiagramPoint(automatic[id]);
     while (
       Object.values(positions).some(
         (p) =>

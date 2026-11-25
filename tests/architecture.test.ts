@@ -44,7 +44,12 @@ it('сохраняет размещения и ведёт стрелки от к
       { source: 's', target: 'k', relation: 'runs_on' },
       { source: 's', target: 'h', relation: 'runs_on' },
       { source: 'r', target: 'site', relation: 'hosted_in' },
-      { source: 's', target: 'r', relation: 'uses' },
+      {
+        source: 's',
+        target: 'r',
+        relation: 'uses',
+        purpose: 'Хранение заказов',
+      },
     ],
   });
   expect(graph.sites[0].children.map((n) => n.id)).toEqual([
@@ -54,8 +59,18 @@ it('сохраняет размещения и ведёт стрелки от к
   ]);
   expect(graph.sites[0].children[1].object?.id).toBe('idle');
   expect(graph.relations).toEqual([
-    { source: '/site/k/s', target: '/site/r', relation: 'uses' },
-    { source: 'unplaced/h/s', target: '/site/r', relation: 'uses' },
+    {
+      source: '/site/k/s',
+      target: '/site/r',
+      relation: 'uses',
+      purpose: 'Хранение заказов',
+    },
+    {
+      source: 'unplaced/h/s',
+      target: '/site/r',
+      relation: 'uses',
+      purpose: 'Хранение заказов',
+    },
   ]);
   const layout = await layoutGraph(graph);
   expect(layout.lines).toEqual(graph.relations);
@@ -230,7 +245,9 @@ it('показывает зависимость сайта от CMS между �
       {
         name: 'Сайт',
         hosts: [{ host_id: webHost.id }],
-        dependencies: [{ depends_on_service_id: cms.id }],
+        dependencies: [
+          { depends_on_service_id: cms.id, purpose: 'Получение контента' },
+        ],
       },
       origin,
     );
@@ -238,6 +255,7 @@ it('показывает зависимость сайта от CMS между �
     expect(layout.lines).toEqual([
       {
         relation: 'depends_on',
+        purpose: 'Получение контента',
         source: `/${webSite.id}/${webHost.id}/${website.id}`,
         target: `/${cmsSite.id}/${cmsHost.id}/${cms.id}`,
       },
