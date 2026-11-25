@@ -17,7 +17,11 @@ export default async function Architecture() {
         description="Размещение и связи объектов в production"
       />
       {graph.sites.length ? (
-        <ArchitectureDiagram layout={await layoutGraph(graph)} />
+        <ArchitectureDiagram
+          layout={layoutGraph(graph)}
+          saved={graph.layout}
+          revision={graph.revision}
+        />
       ) : (
         <p>Пока нет объектов для схемы.</p>
       )}

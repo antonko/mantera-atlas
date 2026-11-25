@@ -9,12 +9,12 @@ import type {
 import { DomainError } from './errors';
 
 const coordinate = z.number().min(-10_000_000).max(10_000_000);
-const point = z.strictObject({ x: coordinate, y: coordinate });
-const layoutSchema = z.strictObject({
-  positions: z.record(z.uuid(), point),
-  viewport: point.extend({ zoom: z.number().min(0.05).max(3) }),
+export const diagramPoint = z.strictObject({ x: coordinate, y: coordinate });
+export const layoutSchema = z.strictObject({
+  positions: z.record(z.uuid(), diagramPoint),
+  viewport: diagramPoint.extend({ zoom: z.number().min(0.05).max(3) }),
 });
-export type Point = z.infer<typeof point>;
+export type Point = z.infer<typeof diagramPoint>;
 export type DiagramLayout = z.infer<typeof layoutSchema>;
 export type ServicePlacement = {
   id: string;

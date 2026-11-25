@@ -14,6 +14,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 import {
@@ -286,15 +287,23 @@ export const externalKeys = pgTable(
     index('external_key_owner').on(table.object_type, table.object_id),
   ],
 );
-export const diagrams = pgTable('diagrams', {
-  id: uuid().primaryKey().defaultRandom(),
-  object_id: uuid().notNull().unique(),
-  viewport: jsonb().notNull(),
-  settings: jsonb().notNull().default({}),
-  revision: integer().notNull().default(1),
-  created_at: timestamp({ withTimezone: true }).notNull().defaultNow(),
-  updated_at: timestamp({ withTimezone: true }).notNull().defaultNow(),
-});
+export const diagrams = pgTable(
+  'diagrams',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    object_id: uuid().unique(),
+    viewport: jsonb().notNull(),
+    settings: jsonb().notNull().default({}),
+    revision: integer().notNull().default(1),
+    created_at: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updated_at: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('diagrams_architecture_unique')
+      .on(sql`(1)`)
+      .where(sql`${t.object_id} IS NULL`),
+  ],
+);
 export const diagramNodes = pgTable(
   'diagram_nodes',
   {

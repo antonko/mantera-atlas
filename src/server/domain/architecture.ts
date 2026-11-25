@@ -19,7 +19,6 @@ export type ArchitectureSnapshot = { nodes: ArchitectureNode[]; edges: Edge[] };
 export type Placement = {
   id: string;
   object?: ArchitectureNode;
-  hosts?: ArchitectureNode[];
   children: Placement[];
 };
 
@@ -40,27 +39,19 @@ export function projectArchitecture({ nodes, edges }: ArchitectureSnapshot) {
     const members = (children.get(object.id) ?? []).flatMap(
       (edge) => objects.get(edge.source) ?? [],
     );
-    return { id, object, children: contents(members, id) };
-  }
-  function contents(members: ArchitectureNode[], parent: string) {
-    const hosts: ArchitectureNode[] = [];
-    const result: Placement[] = [];
-    for (const node of members) {
-      if (node.kind === 'Host' && !children.has(node.id)) hosts.push(node);
-      else result.push(branch(node, parent));
-    }
-    if (hosts.length)
-      result.push({ id: `${parent}/idle`, hosts, children: [] });
-    return result;
+    return {
+      id,
+      object,
+      children: members.map((member) => branch(member, id)),
+    };
   }
   const roots = nodes.filter((n) => !placed.has(n.id));
   const sites = roots
     .filter((n) => n.kind === 'Hosting')
     .map((n) => branch(n, ''));
-  const loose = contents(
-    roots.filter((n) => n.kind !== 'Hosting'),
-    'unplaced',
-  );
+  const loose = roots
+    .filter((n) => n.kind !== 'Hosting')
+    .map((n) => branch(n, 'unplaced'));
   if (loose.length) sites.push({ id: 'unplaced', children: loose });
   const uses = links
     .filter((e) => e.relation === 'uses')

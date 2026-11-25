@@ -1,15 +1,21 @@
 import { expect, it } from 'vitest';
 import { layoutGraph } from '@/app/architecture/layout-graph';
+import { getArchitecture } from '@/server/db/architecture';
+import { createPool } from '@/server/db/client';
+import { applyMigrations } from '@/server/db/migrate';
 import {
   type ArchitectureNode,
   projectArchitecture,
 } from '@/server/domain/architecture';
+import { saveArchitectureLayout } from '@/server/domain/architecture-layout';
+import { createEntity } from '@/server/domain/catalog';
+import { clearCatalog } from './catalog-fixtures';
 
 const node = (
   kind: ArchitectureNode['kind'],
   id: string,
 ): ArchitectureNode => ({ kind, id, name: id, slug: id });
-it('сохраняет размещения и ведёт стрелки от каждой копии сервиса к ресурсу', async () => {
+it('сохраняет размещения и ведёт стрелки от каждой копии сервиса к ресурсу', () => {
   const graph = projectArchitecture({
     nodes: [
       node('Hosting', 'site'),
@@ -31,25 +37,21 @@ it('сохраняет размещения и ведёт стрелки от к
   });
   expect(graph.sites[0].children.map((n) => n.id)).toEqual([
     '/site/k',
-    '/site/r',
     '/site/idle',
+    '/site/r',
   ]);
-  expect(graph.sites[0].children[2].hosts?.[0].id).toBe('idle');
+  expect(graph.sites[0].children[1].object?.id).toBe('idle');
   expect(graph.uses).toEqual([
     { source: '/site/k/s', target: '/site/r' },
     { source: 'unplaced/h/s', target: '/site/r' },
   ]);
-  const layout = await layoutGraph(graph);
-  expect(layout.lines).toHaveLength(2);
-  expect(
-    layout.lines.every(
-      (l) => l.path.startsWith('M') && !l.path.includes('NaN'),
-    ),
-  ).toBe(true);
-  const site = layout.sites[0];
-  for (const c of site.children) {
-    expect(c.y).toBeGreaterThanOrEqual(60);
-    expect(c.x + c.width).toBeLessThanOrEqual(site.width);
+  const layout = layoutGraph(graph);
+  expect(layout.lines).toEqual(graph.uses);
+  const site = layout.nodes.find((n) => n.id === '/site');
+  expect(site).toBeDefined();
+  for (const n of layout.nodes.filter((n) => n.parentId === '/site')) {
+    expect(n.position.y).toBeGreaterThanOrEqual(60);
+    expect(n.position.x + n.width).toBeLessThanOrEqual(site?.width ?? 0);
   }
 });
 it('сохраняет пустые площадки и пустой каталог', () => {
@@ -61,4 +63,43 @@ it('сохраняет пустые площадки и пустой катал�
     projectArchitecture({ nodes: [node('Hosting', 'empty')], edges: [] })
       .sites[0].children,
   ).toEqual([]);
+});
+
+it('сохраняет общую раскладку и отклоняет параллельную запись старой версии', async () => {
+  const pool = createPool('TEST_DATABASE_URL');
+  try {
+    await applyMigrations(pool);
+    await clearCatalog(pool);
+    const service = await createEntity(
+      pool,
+      'Service',
+      { name: 'Service' },
+      { origin: 'web' },
+    );
+    const layout = {
+      positions: {
+        [`unplaced/${service.id}`]: { x: 50, y: 80 },
+        unplaced: { x: 4, y: 8 },
+      },
+      viewport: { x: 5, y: 6, zoom: 1 },
+    };
+    const results = await Promise.allSettled([
+      saveArchitectureLayout(pool, 0, layout),
+      saveArchitectureLayout(pool, 0, layout),
+    ]);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(results.find((r) => r.status === 'rejected')).toMatchObject({
+      reason: { status: 409 },
+    });
+    expect(await getArchitecture(pool)).toMatchObject({ revision: 1, layout });
+    expect(
+      (
+        await pool.query(
+          'SELECT count(*)::int AS n FROM audit_events WHERE diagram_id IS NOT NULL',
+        )
+      ).rows[0].n,
+    ).toBe(1);
+  } finally {
+    await pool.end();
+  }
 });

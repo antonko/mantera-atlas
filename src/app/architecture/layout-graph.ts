@@ -1,108 +1,79 @@
-import ELK, { type ElkNode } from 'elkjs/lib/elk.bundled.js';
 import type {
   Placement,
   projectArchitecture,
 } from '@/server/domain/architecture';
-
-type Box = { x: number; y: number; width: number; height: number };
-export type LayoutItem = Omit<Placement, 'children'> &
-  Box & { children: LayoutItem[] };
-function size(node: ElkNode) {
-  if (node.width === undefined || node.height === undefined)
-    throw new Error('Не удалось определить размер элемента схемы');
-  return { width: node.width, height: node.height };
-}
-export async function layoutGraph(
-  graph: ReturnType<typeof projectArchitecture>,
-) {
-  const all = new Map<string, Placement>();
-  function shape(item: Placement): ElkNode {
-    all.set(item.id, item);
-    if (item.children.length)
-      return {
-        id: item.id,
-        children: item.children.map(shape),
-        layoutOptions: { 'elk.padding': '[top=66,left=24,bottom=24,right=24]' },
-      };
-    return {
+import type { Point } from '@/server/domain/diagram-layout';
+export const blockWidth = 224;
+export const blockHeight = 64;
+export const inset = 20;
+export const header = 64;
+export type LayoutItem = Omit<Placement, 'children'> & {
+  position: Point;
+  width: number;
+  height: number;
+  parentId?: string;
+};
+export function layoutGraph(graph: ReturnType<typeof projectArchitecture>) {
+  const nodes: LayoutItem[] = [];
+  let startId: string | undefined;
+  function arrange(item: Placement, parentId?: string): LayoutItem {
+    const node: LayoutItem = {
       id: item.id,
-      width: 224,
-      height: item.hosts ? Math.min(item.hosts.length, 3) * 27 + 46 : 62,
+      object: item.object,
+      parentId,
+      position: { x: 0, y: 0 },
+      width: blockWidth,
+      height: blockHeight,
     };
-  }
-  const root = await new ELK().layout<ElkNode>({
-    id: 'root',
-    layoutOptions: {
-      'elk.algorithm': 'layered',
-      'elk.hierarchyHandling': 'INCLUDE_CHILDREN',
-      'elk.direction': 'RIGHT',
-      'elk.edgeRouting': 'ORTHOGONAL',
-      'elk.spacing.nodeNode': '32',
-      'elk.layered.spacing.nodeNodeBetweenLayers': '56',
-    },
-    children: graph.sites.map(shape),
-    edges: graph.uses.map(({ source, target }, i) => ({
-      id: String(i),
-      sources: [source],
-      targets: [target],
-    })),
-  });
-  const origins = new Map([['root', { x: 0, y: 0 }]]);
-  let start: { x: number; y: number } | undefined;
-  let firstService: { x: number; y: number } | undefined;
-  function box(node: ElkNode, parent: { x: number; y: number }): LayoutItem {
-    const x = node.x ?? 0,
-      y = node.y ?? 0;
-    const origin = { x: parent.x + x, y: parent.y + y };
-    origins.set(node.id, origin);
-    const item = all.get(node.id);
-    if (!item) throw new Error('Неизвестный элемент раскладки');
-    const center = {
-      x: origin.x + size(node).width / 2,
-      y: origin.y + size(node).height / 2,
-    };
-    if (item.object?.kind === 'Service') firstService ??= center;
+    nodes.push(node);
     if (
       item.object?.kind === 'KubernetesCluster' &&
-      item.children.some((child) => child.object?.kind === 'Service')
+      item.children.some((c) => c.object?.kind === 'Service')
     )
-      start ??= center;
-    return {
-      ...item,
-      x,
-      y,
-      ...size(node),
-      children: (node.children ?? []).map((n) => box(n, origin)),
-    };
+      startId ??= item.id;
+    const children = item.children.map((child) => arrange(child, item.id));
+    if (children.length) {
+      // Узлы с нагрузкой идут первыми. Свободные серверы занимают компактную сетку.
+      const idle = children.filter(
+        (c) => c.object?.kind === 'Host' && c.height === blockHeight,
+      );
+      const idleIds = new Set(idle.map((n) => n.id));
+      let y = header + inset;
+      for (const row of [children.filter((c) => !idleIds.has(c.id)), idle]) {
+        if (!row.length) continue;
+        const cols = Math.ceil(Math.sqrt(row.length));
+        const bounds = pack(row, cols, y);
+        node.width = Math.max(node.width, bounds.width + inset + 80);
+        y = bounds.bottom + inset * 2;
+      }
+      node.height = y + inset;
+    }
+    return node;
   }
-  const sites = (root.children ?? []).map((n) => box(n, { x: 0, y: 0 }));
-  const lines = (root.edges ?? []).flatMap((edge) => {
-    const origin = origins.get(edge.container ?? 'root');
-    if (!origin) throw new Error('Неизвестная рамка связи');
-    return (edge.sections ?? []).map((section) => ({
-      id: section.id,
-      source: edge.sources[0],
-      target: edge.targets[0],
-      path: [
-        section.startPoint,
-        ...(section.bendPoints ?? []),
-        section.endPoint,
-      ]
-        .map(
-          (p, i) => `${(i ? 'L' : 'M') + (origin.x + p.x)} ${origin.y + p.y}`,
-        )
-        .join(' '),
-    }));
-  });
+  function pack(items: LayoutItem[], columns: number, top: number) {
+    let bottom = top,
+      width = 0;
+    for (let i = 0; i < items.length; i += columns) {
+      let x = inset;
+      const row = items.slice(i, i + columns);
+      for (const child of row) {
+        child.position = { x, y: bottom };
+        x += child.width + 2 * inset;
+      }
+      width = Math.max(width, x - inset);
+      bottom += Math.max(...row.map((n) => n.height)) + 2 * inset;
+    }
+    return { width, bottom: bottom - 2 * inset };
+  }
+  const sites = graph.sites.map((s) => arrange(s));
+  pack(sites, Math.max(1, Math.ceil(Math.sqrt(sites.length))), inset);
   return {
-    sites,
-    lines,
-    start: start ??
-      firstService ?? {
-        x: sites[0].x + sites[0].width / 2,
-        y: sites[0].y + 45,
-      },
-    ...size(root),
+    nodes,
+    lines: graph.uses,
+    startId:
+      startId ??
+      nodes.find((n) => n.object?.kind === 'Service')?.id ??
+      sites[0]?.id,
   };
 }
-export type ArchitectureLayout = Awaited<ReturnType<typeof layoutGraph>>;
+export type ArchitectureLayout = ReturnType<typeof layoutGraph>;

@@ -50,6 +50,13 @@
       "when": 1795456323491,
       "tag": "0006_hostings",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795617525213,
+      "tag": "0007_architecture_layout",
+      "breakpoints": true
     }
   ]
 }

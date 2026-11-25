@@ -47,11 +47,9 @@ import { type DiagramFrame, placementLabel } from './frames';
 import { frameBounds, height, width } from './positions';
 import { routeRelations } from './route';
 
-type Card = Node<DiagramObject, 'card'>;
-type SaveResult =
-  | { ok: true; revision: number }
-  | { ok: false; message: string; conflict: boolean };
+import { type SaveResult, useDiagramSave } from './use-diagram-save';
 
+type Card = Node<DiagramObject, 'card'>;
 function caption(data: DiagramObject) {
   if (data.kind === 'ExternalSystem') return 'Внешняя система';
   if (data.kind === 'DataResource')
@@ -210,14 +208,8 @@ export function DiagramCanvas({
   );
   const flow = useRef<ReactFlowInstance<Card, RoutedEdge> | null>(null);
   const positions = useRef(initial);
-  const version = useRef(revision),
-    pending = useRef<DiagramLayout | null>(null),
-    saving = useRef(false);
   const stage = useRef<HTMLElement>(null);
-  const [message, setMessage] = useState('');
-  const [conflict, setConflict] = useState(false);
   const [arranging, setArranging] = useState(false);
-  const [failed, setFailed] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const open = fullscreen || expanded;
@@ -254,34 +246,11 @@ export function DiagramCanvas({
   }
   const scheme = useComputedColorScheme('light');
   const mounted = useMounted();
-  async function persist(view?: Viewport) {
-    const camera = view ?? flow.current?.getViewport();
-    if (!camera || conflict) return;
-    pending.current = { positions: positions.current, viewport: camera };
-    if (saving.current) return;
-    saving.current = true;
-    setMessage('Сохранение…');
-    setFailed(false);
-    try {
-      while (pending.current) {
-        const snapshot = pending.current;
-        pending.current = null;
-        const result = await save(id, version.current, snapshot);
-        if (!result.ok) {
-          setConflict(result.conflict);
-          setFailed(true);
-          setMessage(result.message);
-          return;
-        }
-        version.current = result.revision;
-      }
-      setMessage('Сохранено');
-    } catch {
-      setMessage('Не удалось сохранить раскладку');
-      setFailed(true);
-    } finally {
-      saving.current = false;
-    }
+  const { persist, message, failed, conflict, setMessage, reportConflict } =
+    useDiagramSave(revision, (version, layout) => save(id, version, layout));
+  function persistView(view?: Viewport) {
+    const viewport = view ?? flow.current?.getViewport();
+    if (viewport) return persist({ positions: positions.current, viewport });
   }
   const selected = nodes.find((n) => n.selected)?.id;
   const geometry = useMemo(() => {
@@ -349,7 +318,7 @@ export function DiagramCanvas({
             <Button
               variant="light"
               onClick={() =>
-                conflict ? window.location.reload() : void persist()
+                conflict ? window.location.reload() : void persistView()
               }
             >
               {conflict ? 'Загрузить версию' : 'Повторить'}
@@ -368,9 +337,7 @@ export function DiagramCanvas({
                   objects.some((n) => !next[n.id]) ||
                   Object.keys(next).length !== objects.length
                 ) {
-                  setConflict(true);
-                  setFailed(true);
-                  setMessage(
+                  reportConflict(
                     'Состав схемы изменился. Загрузите актуальную версию.',
                   );
                   return;
@@ -380,7 +347,7 @@ export function DiagramCanvas({
                   ns.map((n) => ({ ...n, position: next[n.id] })),
                 );
                 await flow.current?.fitView(fitOptions);
-                await persist();
+                await persistView();
               } catch {
                 setMessage(
                   'Не удалось разместить блоки. Повторите авторазмещение.',
@@ -431,10 +398,10 @@ export function DiagramCanvas({
             }
             setNodes((ns) => applyNodeChanges(changes, ns));
             if (moves.some((c) => c.type === 'position' && !c.dragging))
-              void persist();
+              void persistView();
           }}
           onMoveEnd={(event, v) => {
-            if (event) void persist(v);
+            if (event) void persistView(v);
           }}
           nodesConnectable={false}
           edgesReconnectable={false}
@@ -476,9 +443,9 @@ export function DiagramCanvas({
           <Controls
             fitViewOptions={fitOptions}
             showInteractive={false}
-            onZoomIn={() => requestAnimationFrame(() => void persist())}
-            onZoomOut={() => requestAnimationFrame(() => void persist())}
-            onFitView={() => requestAnimationFrame(() => void persist())}
+            onZoomIn={() => requestAnimationFrame(() => void persistView())}
+            onZoomOut={() => requestAnimationFrame(() => void persistView())}
+            onFitView={() => requestAnimationFrame(() => void persistView())}
           />
         </ReactFlow>
       </div>

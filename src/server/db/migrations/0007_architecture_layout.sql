@@ -1,0 +1,2 @@
+ALTER TABLE "diagrams" ALTER COLUMN "object_id" DROP NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "diagrams_architecture_unique" ON "diagrams" USING btree ((1)) WHERE "diagrams"."object_id" IS NULL;

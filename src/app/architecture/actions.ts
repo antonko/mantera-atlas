@@ -1,0 +1,31 @@
+'use server';
+import { getDatabasePool } from '@/server/db/client';
+import { saveArchitectureLayout } from '@/server/domain/architecture-layout';
+import type { DiagramLayout } from '@/server/domain/diagram-layout';
+import { reportPublicError } from '@/server/domain/errors';
+export async function saveArchitecture(
+  revision: number,
+  layout: DiagramLayout,
+) {
+  try {
+    return {
+      ok: true as const,
+      revision: await saveArchitectureLayout(
+        getDatabasePool(),
+        revision,
+        layout,
+      ),
+    };
+  } catch (error) {
+    const failure = reportPublicError(
+      error,
+      'DIAGRAM_SAVE_FAILED',
+      'architecture',
+    );
+    return {
+      ok: false as const,
+      message: failure.error.message,
+      conflict: failure.status === 409,
+    };
+  }
+}

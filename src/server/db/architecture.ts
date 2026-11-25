@@ -1,11 +1,15 @@
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import {
   type ArchitectureSnapshot,
   projectArchitecture,
 } from '@/server/domain/architecture';
 
-export async function getArchitecture(pool: Pool) {
-  const { rows } = await pool.query<ArchitectureSnapshot>(`
+import type { DiagramLayout } from '@/server/domain/diagram-layout';
+
+export async function getArchitecture(pool: Pool | PoolClient) {
+  const { rows } = await pool.query<
+    ArchitectureSnapshot & { layout: DiagramLayout | null; revision: number }
+  >(`
     WITH nodes AS (
       SELECT id, object_type AS kind, slug, name FROM catalog_objects
       WHERE archived_at IS NULL AND object_type IN ('Hosting','Host','KubernetesCluster','DataResource','Service')
@@ -15,7 +19,13 @@ export async function getArchitecture(pool: Pool) {
       WHERE g.relation_type IN ('hosted_in','runs_on','uses')
     )
     SELECT COALESCE((SELECT jsonb_agg(nodes ORDER BY kind,name,id) FROM nodes),'[]') AS nodes,
-      COALESCE((SELECT jsonb_agg(edges ORDER BY relation,source_name,source,target) FROM edges),'[]') AS edges
+      COALESCE((SELECT jsonb_agg(edges ORDER BY relation,source_name,source,target) FROM edges),'[]') AS edges,
+      (SELECT jsonb_build_object('viewport',viewport,'positions',settings->'positions') FROM diagrams WHERE object_id IS NULL) AS layout,
+      COALESCE((SELECT revision FROM diagrams WHERE object_id IS NULL),0) AS revision
   `);
-  return projectArchitecture(rows[0]);
+  return {
+    ...projectArchitecture(rows[0]),
+    layout: rows[0].layout,
+    revision: rows[0].revision,
+  };
 }

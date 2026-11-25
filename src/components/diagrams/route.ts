@@ -1,6 +1,6 @@
 import type { DiagramRelation, Point } from '@/server/domain/diagram-layout';
 import { type Box, gap, route } from './orthogonal-path';
-import { height, width } from './positions';
+import { height as cardHeight, width as cardWidth } from './positions';
 
 function svgPath(points: Point[]) {
   return points.map((p, i) => `${i ? 'L' : 'M'} ${p.x} ${p.y}`).join(' ');
@@ -10,11 +10,6 @@ type Side = 'left' | 'right' | 'top' | 'bottom';
 
 function horizontal(side: Side) {
   return side === 'left' || side === 'right';
-}
-function port(node: Point, side: Side, offset: number): Point {
-  if (horizontal(side))
-    return { x: node.x + (side === 'right' ? width : 0), y: offset };
-  return { x: offset, y: node.y + (side === 'bottom' ? height : 0) };
 }
 function stub(p: Point, side: Side): Point {
   return {
@@ -80,7 +75,14 @@ export function routeRelations(
   locations: Record<string, Point>,
   relations: DiagramRelation[],
   headers: Box[] = [],
+  { width, height } = { width: cardWidth, height: cardHeight },
 ) {
+  function port(node: Point, side: Side, offset: number): Point {
+    if (horizontal(side))
+      return { x: node.x + (side === 'right' ? width : 0), y: offset };
+    return { x: offset, y: node.y + (side === 'bottom' ? height : 0) };
+  }
+
   const boxes = [
     ...Object.values(locations).map((p) => ({ ...p, width, height })),
     ...headers,
