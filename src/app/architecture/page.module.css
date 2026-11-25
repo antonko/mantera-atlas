@@ -1,0 +1,114 @@
+.panel {
+  border: 1px solid var(--atlas-border);
+  border-radius: var(--mantine-radius-md);
+  overflow: hidden;
+  background: var(--atlas-surface);
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px;
+  border-bottom: 1px solid var(--atlas-border);
+}
+.select {
+  width: min(100%, 20rem);
+}
+.toolbar a {
+  color: var(--atlas-link);
+  font-size: 0.875rem;
+}
+.canvas {
+  height: clamp(340px, 65dvh, 800px);
+  background: var(--atlas-well);
+}
+.canvas :global(.react-flow) {
+  --xy-edge-stroke-default: var(--atlas-muted);
+  --xy-edge-stroke-width-default: 1.6;
+  --xy-edge-label-color-default: var(--atlas-text);
+  --xy-edge-label-background-color-default: var(--atlas-surface);
+  --xy-controls-button-background-color-default: var(--atlas-surface);
+  --xy-controls-button-color-default: var(--atlas-text);
+}
+.canvas .node {
+  width: 210px;
+  padding: 0;
+  color: var(--atlas-text);
+  background: var(--atlas-surface);
+  border: 1px solid var(--atlas-border);
+  border-radius: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+.canvas .node:hover,
+.canvas .node:focus-visible {
+  border-color: var(--atlas-link);
+}
+.canvas .focus {
+  border-color: var(--atlas-link);
+  background: var(--atlas-accent-soft);
+}
+.content {
+  pointer-events: auto;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--atlas-link);
+  background: var(--atlas-accent-soft);
+}
+.copy {
+  display: grid;
+  min-width: 0;
+}
+.copy small,
+.legend {
+  color: var(--atlas-muted);
+}
+.copy small {
+  font-size: 11px;
+}
+.copy strong {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+  line-height: 1.15;
+  font-size: 14px;
+}
+.legend {
+  border-top: 1px solid var(--atlas-border);
+  padding: 10px 14px;
+  font-size: 0.8rem;
+}
+
+@media (max-width: 600px) {
+  .content {
+    gap: 6px;
+    padding: 8px;
+  }
+  .icon {
+    width: 24px;
+    height: 24px;
+  }
+  .copy strong {
+    font-size: 13px;
+  }
+}
