@@ -1,15 +1,10 @@
-import type { ObjectType } from './catalog-schema';
+import type { DiagramCardData } from './diagram-layout';
 
-type Kind = Extract<
-  ObjectType,
-  'Hosting' | 'Host' | 'KubernetesCluster' | 'Service' | 'DataResource'
->;
-export type ArchitectureNode = {
-  id: string;
-  kind: Kind;
-  name: string;
-  slug: string;
-};
+export type ArchitectureNode =
+  | (Pick<DiagramCardData, 'id' | 'name' | 'slug'> & {
+      kind: 'Hosting' | 'Host' | 'KubernetesCluster';
+    })
+  | (DiagramCardData & { kind: 'Service' | 'DataResource' });
 type Edge = {
   source: string;
   target: string;

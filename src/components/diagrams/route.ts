@@ -1,6 +1,6 @@
 import type { DiagramRelation, Point } from '@/server/domain/diagram-layout';
 import { type Box, gap, route } from './orthogonal-path';
-import { height as cardHeight, width as cardWidth } from './positions';
+import { height, width } from './positions';
 
 function svgPath(points: Point[]) {
   return points.map((p, i) => `${i ? 'L' : 'M'} ${p.x} ${p.y}`).join(' ');
@@ -75,7 +75,6 @@ export function routeRelations(
   locations: Record<string, Point>,
   relations: DiagramRelation[],
   headers: Box[] = [],
-  { width, height } = { width: cardWidth, height: cardHeight },
 ) {
   function port(node: Point, side: Side, offset: number): Point {
     if (horizontal(side))

@@ -1,3 +1,4 @@
+import { height, width } from '@/components/diagrams/positions';
 import type {
   Placement,
   projectArchitecture,
@@ -17,13 +18,15 @@ export function layoutGraph(graph: ReturnType<typeof projectArchitecture>) {
   const nodes: LayoutItem[] = [];
   let startId: string | undefined;
   function arrange(item: Placement, parentId?: string): LayoutItem {
+    const card =
+      item.object?.kind === 'Service' || item.object?.kind === 'DataResource';
     const node: LayoutItem = {
       id: item.id,
       object: item.object,
       parentId,
       position: { x: 0, y: 0 },
-      width: blockWidth,
-      height: blockHeight,
+      width: card ? width : blockWidth,
+      height: card ? height : blockHeight,
     };
     nodes.push(node);
     if (

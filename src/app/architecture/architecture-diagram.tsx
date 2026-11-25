@@ -1,6 +1,5 @@
 'use client';
 import '@xyflow/react/dist/style.css';
-import { Button, Group, Text } from '@mantine/core';
 import {
   applyNodeChanges,
   Background,
@@ -8,11 +7,9 @@ import {
   Controls,
   type Edge,
   type EdgeProps,
-  Handle,
   MarkerType,
   type Node,
   type NodeProps,
-  Position,
   ReactFlow,
   type ReactFlowInstance,
   type Viewport,
@@ -20,6 +17,8 @@ import {
 import Link from 'next/link';
 import { useMemo, useRef, useState } from 'react';
 import { ObjectIcon } from '@/components/catalog/object-icon';
+import { DiagramCard } from '@/components/diagrams/diagram-card';
+import { DiagramPanel } from '@/components/diagrams/diagram-panel';
 import type { Box } from '@/components/diagrams/orthogonal-path';
 import { routeRelations } from '@/components/diagrams/route';
 import { useDiagramSave } from '@/components/diagrams/use-diagram-save';
@@ -27,19 +26,16 @@ import type { ArchitectureNode } from '@/server/domain/architecture';
 import { entityLabels, entityPaths } from '@/server/domain/catalog-schema';
 import type { DiagramLayout, Point } from '@/server/domain/diagram-layout';
 import { saveArchitecture } from './actions';
-import {
-  type ArchitectureLayout,
-  blockHeight,
-  blockWidth,
-  header,
-  inset,
-} from './layout-graph';
+import { fitFrames } from './frame-geometry';
+import { type ArchitectureLayout, blockWidth, header } from './layout-graph';
 import styles from './page.module.css';
 
 type Block = Node<{ object?: ArchitectureNode }, 'block'>;
 type Arrow = Edge<{ path: string }, 'uses'>;
 function BlockNode({ data, selected }: NodeProps<Block>) {
   const o = data.object;
+  if (o?.kind === 'Service' || o?.kind === 'DataResource')
+    return <DiagramCard data={o} selected={selected} />;
   return (
     <div
       data-kind={o?.kind ?? 'unplaced'}
@@ -57,7 +53,7 @@ function BlockNode({ data, selected }: NodeProps<Block>) {
               className="nodrag nopan"
               prefetch={false}
               title={o.name}
-              href={`${entityPaths[o.kind]}/${o.slug}${o.kind === 'Service' ? '?tab=diagram' : ''}`}
+              href={`${entityPaths[o.kind]}/${o.slug}`}
             >
               {o.name}
             </Link>
@@ -65,12 +61,6 @@ function BlockNode({ data, selected }: NodeProps<Block>) {
         </div>
       ) : (
         <strong className={styles.caption}>Размещение не указано</strong>
-      )}
-      {o?.kind === 'Service' && (
-        <Handle type="source" position={Position.Right} isConnectable={false} />
-      )}
-      {o?.kind === 'DataResource' && (
-        <Handle type="target" position={Position.Left} isConnectable={false} />
       )}
     </div>
   );
@@ -83,42 +73,17 @@ const edgeTypes = {
 };
 function blocks(
   layout: ArchitectureLayout,
-  saved: DiagramLayout | null,
+  positions: Record<string, Point>,
 ): Block[] {
-  const byId = new Map(layout.nodes.map((n) => [n.id, n]));
-  return layout.nodes.map((n) => {
-    const parent = n.parentId ? byId.get(n.parentId) : undefined;
-    const candidate = saved?.positions[n.id] ?? n.position;
-    const extent: Block['extent'] = parent
-      ? [
-          [inset, header],
-          [parent.width - inset, parent.height - inset],
-        ]
-      : undefined;
-    const position = parent
-      ? {
-          x: Math.max(
-            inset,
-            Math.min(parent.width - inset - n.width, candidate.x),
-          ),
-          y: Math.max(
-            header,
-            Math.min(parent.height - inset - n.height, candidate.y),
-          ),
-        }
-      : candidate;
-    return {
-      id: n.id,
-      type: 'block',
-      parentId: n.parentId,
-      extent,
-      position,
-      width: n.width,
-      height: n.height,
-      data: { object: n.object },
-      ariaLabel: n.object?.name ?? 'Размещение не указано',
-    };
-  });
+  const geometry = fitFrames(layout.nodes, positions);
+  return layout.nodes.map((n, i) => ({
+    id: n.id,
+    type: 'block',
+    parentId: n.parentId,
+    ...geometry[i],
+    data: { object: n.object },
+    ariaLabel: n.object?.name ?? 'Размещение не указано',
+  }));
 }
 export function ArchitectureDiagram({
   layout,
@@ -129,19 +94,25 @@ export function ArchitectureDiagram({
   saved: DiagramLayout | null;
   revision: number;
 }) {
-  const [nodes, setNodes] = useState(() => blocks(layout, saved));
+  const automatic = useMemo(
+    () => Object.fromEntries(layout.nodes.map((n) => [n.id, n.position])),
+    [layout],
+  );
+  const [initial] = useState(() =>
+    Object.fromEntries(
+      layout.nodes.map((n) => [n.id, saved?.positions[n.id] ?? n.position]),
+    ),
+  );
+  const positions = useRef<Record<string, Point>>(initial);
+  const [nodes, setNodes] = useState(() => blocks(layout, initial));
   const current = useRef(nodes);
   const flow = useRef<ReactFlowInstance<Block, Arrow>>(null);
-  const { persist, message, failed, conflict } = useDiagramSave(
-    revision,
-    saveArchitecture,
-  );
+  const saveState = useDiagramSave(revision, saveArchitecture);
+  const { persist, conflict } = saveState;
   function save(view = flow.current?.getViewport()) {
     if (view)
       void persist({
-        positions: Object.fromEntries(
-          current.current.map((n) => [n.id, n.position]),
-        ),
+        positions: positions.current,
         viewport: view,
       });
   }
@@ -172,7 +143,6 @@ export function ArchitectureDiagram({
       leaves,
       layout.lines.map((e) => ({ ...e, relation: 'uses' })),
       obstacles,
-      { width: blockWidth, height: blockHeight },
     );
     return routes.map(
       ({ relation, svg }): Arrow => ({
@@ -204,98 +174,87 @@ export function ArchitectureDiagram({
     return api.fitView({ maxZoom: 1 });
   }
   return (
-    <section className={styles.panel} aria-label="Общая схема архитектуры">
-      <div className={styles.legend}>
-        <Text size="sm">→ Сервис использует ресурс данных</Text>
-        <Group gap="xs">
-          <Text role="status" size="sm">
-            {message}
-          </Text>
-          {failed && (
-            <Button
-              size="xs"
-              onClick={() => (conflict ? window.location.reload() : save())}
-            >
-              {conflict ? 'Загрузить версию' : 'Повторить'}
-            </Button>
-          )}
-          <Button
-            variant="default"
-            size="xs"
-            disabled={conflict}
-            onClick={async () => {
-              const next = blocks(layout, null);
-              current.current = next;
-              setNodes(next);
-              if (flow.current) await showStart(flow.current);
-              save();
-            }}
-          >
-            Авторазмещение
-          </Button>
-          <Button
-            variant="default"
-            size="xs"
-            onClick={async () => {
-              await flow.current?.fitView({ padding: 0.05, maxZoom: 1 });
-              save();
-            }}
-          >
-            Вся схема
-          </Button>
-        </Group>
-      </div>
-      <div className={styles.canvas}>
-        <ReactFlow<Block, Arrow>
-          nodes={nodes}
-          edges={edges}
-          nodeTypes={nodeTypes}
-          edgeTypes={edgeTypes}
-          nodesDraggable={!conflict}
-          nodesConnectable={false}
-          edgesReconnectable={false}
-          deleteKeyCode={null}
-          multiSelectionKeyCode={null}
-          elevateNodesOnSelect={false}
-          defaultViewport={saved?.viewport}
-          minZoom={0.05}
-          maxZoom={3}
-          onInit={(instance) => {
-            flow.current = instance;
-            if (!saved) void showStart(instance);
-          }}
-          onNodesChange={(changes) => {
-            const next = applyNodeChanges(changes, current.current);
-            current.current = next;
-            setNodes(next);
-            if (
-              changes.some(
-                (c) => c.type === 'position' && c.position && !c.dragging,
-              )
+    <DiagramPanel
+      label="Общая схема архитектуры"
+      summary="→ Сервис использует ресурс данных"
+      saveState={saveState}
+      onRetry={() => save()}
+      onArrange={async () => {
+        positions.current = automatic;
+        const next = blocks(layout, automatic);
+        current.current = next;
+        setNodes(next);
+        if (flow.current) await showStart(flow.current);
+        save();
+      }}
+    >
+      <ReactFlow<Block, Arrow>
+        nodes={nodes}
+        edges={edges}
+        nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
+        nodesDraggable={!conflict}
+        nodesConnectable={false}
+        edgesReconnectable={false}
+        deleteKeyCode={null}
+        multiSelectionKeyCode={null}
+        elevateNodesOnSelect={false}
+        defaultViewport={saved?.viewport}
+        minZoom={0.05}
+        maxZoom={3}
+        onInit={(instance) => {
+          flow.current = instance;
+          if (!saved) void showStart(instance);
+        }}
+        onNodesChange={(changes) => {
+          let next = applyNodeChanges(changes, current.current);
+          const moves = changes.filter((c) => c.type === 'position');
+          if (moves.length) {
+            const before = new Map(
+              current.current.map((n) => [n.id, n.position]),
+            );
+            const updated = { ...positions.current };
+            for (const move of moves) {
+              const prev = before.get(move.id);
+              if (!move.position || !prev) continue;
+              const p = updated[move.id];
+              updated[move.id] = {
+                x: p.x + move.position.x - prev.x,
+                y: p.y + move.position.y - prev.y,
+              };
+            }
+            positions.current = updated;
+            const geometry = fitFrames(layout.nodes, updated);
+            next = next.map((n, i) => ({ ...n, ...geometry[i] }));
+          }
+          current.current = next;
+          setNodes(next);
+          if (
+            changes.some(
+              (c) => c.type === 'position' && c.position && !c.dragging,
             )
-              save();
-          }}
-          onMoveEnd={(event, v: Viewport) => {
-            if (event) save(v);
-          }}
-          proOptions={{ hideAttribution: true }}
-          ariaLabelConfig={{
-            'controls.zoomIn.ariaLabel': 'Увеличить',
-            'controls.zoomOut.ariaLabel': 'Уменьшить',
-            'controls.fitView.ariaLabel': 'Вписать схему',
-            'node.a11yDescription.default':
-              'Стрелки перемещают выбранный блок.',
-          }}
-        >
-          <Background gap={22} />
-          <Controls
-            showInteractive={false}
-            onZoomIn={() => requestAnimationFrame(() => save())}
-            onZoomOut={() => requestAnimationFrame(() => save())}
-            onFitView={() => requestAnimationFrame(() => save())}
-          />
-        </ReactFlow>
-      </div>
-    </section>
+          )
+            save();
+        }}
+        onMoveEnd={(event, v: Viewport) => {
+          if (event) save(v);
+        }}
+        proOptions={{ hideAttribution: true }}
+        ariaLabelConfig={{
+          'controls.zoomIn.ariaLabel': 'Увеличить',
+          'controls.zoomOut.ariaLabel': 'Уменьшить',
+          'controls.fitView.ariaLabel': 'Вписать схему',
+          'node.a11yDescription.default': 'Стрелки перемещают выбранный блок.',
+        }}
+      >
+        <Background gap={22} />
+        <Controls
+          showInteractive={false}
+          onZoomIn={() => requestAnimationFrame(() => save())}
+          onZoomOut={() => requestAnimationFrame(() => save())}
+          onFitView={() => requestAnimationFrame(() => save())}
+        />
+      </ReactFlow>
+    </DiagramPanel>
   );
 }

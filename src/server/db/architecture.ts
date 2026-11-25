@@ -11,8 +11,12 @@ export async function getArchitecture(pool: Pool | PoolClient) {
     ArchitectureSnapshot & { layout: DiagramLayout | null; revision: number }
   >(`
     WITH nodes AS (
-      SELECT id, object_type AS kind, slug, name FROM catalog_objects
-      WHERE archived_at IS NULL AND object_type IN ('Hosting','Host','KubernetesCluster','DataResource','Service')
+      SELECT c.id, c.object_type AS kind, c.slug, c.name, c.links,
+             s.kind AS service_kind, s.web_exposure, d.kind AS data_kind
+      FROM catalog_objects c
+      LEFT JOIN services s ON c.object_type='Service' AND s.id=c.id
+      LEFT JOIN data_resources d ON c.object_type='DataResource' AND d.id=c.id
+      WHERE c.archived_at IS NULL AND c.object_type IN ('Hosting','Host','KubernetesCluster','DataResource','Service')
     ), edges AS (
       SELECT g.source_id AS source, g.target_id AS target, g.relation_type AS relation, s.name AS source_name
       FROM graph_edges g JOIN nodes s ON s.id=g.source_id JOIN nodes t ON t.id=g.target_id

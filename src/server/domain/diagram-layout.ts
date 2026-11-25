@@ -37,6 +37,18 @@ export type DiagramObject = {
   placements?: ServicePlacement[];
   links: { title: string; url: string }[];
 };
+export type DiagramCardData = Pick<
+  DiagramObject,
+  | 'id'
+  | 'name'
+  | 'slug'
+  | 'kind'
+  | 'service_kind'
+  | 'data_kind'
+  | 'web_exposure'
+  | 'links'
+> &
+  Partial<Pick<DiagramObject, 'member' | 'center' | 'product_name'>>;
 export type DiagramRelation = {
   source: string;
   target: string;

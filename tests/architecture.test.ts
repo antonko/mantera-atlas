@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { fitFrames } from '@/app/architecture/frame-geometry';
 import { layoutGraph } from '@/app/architecture/layout-graph';
 import { getArchitecture } from '@/server/db/architecture';
 import { createPool } from '@/server/db/client';
@@ -14,7 +15,16 @@ import { clearCatalog } from './catalog-fixtures';
 const node = (
   kind: ArchitectureNode['kind'],
   id: string,
-): ArchitectureNode => ({ kind, id, name: id, slug: id });
+): ArchitectureNode => ({
+  kind,
+  id,
+  name: id,
+  slug: id,
+  links: [],
+  service_kind: null,
+  data_kind: null,
+  web_exposure: null,
+});
 it('сохраняет размещения и ведёт стрелки от каждой копии сервиса к ресурсу', () => {
   const graph = projectArchitecture({
     nodes: [
@@ -101,5 +111,44 @@ it('сохраняет общую раскладку и отклоняет па�
     ).toBe(1);
   } finally {
     await pool.end();
+  }
+});
+
+it('расширяет сервер и площадку по четырём сторонам, сохраняя абсолютную позицию соседей', () => {
+  const nodes = [
+    node('Hosting', 'p'),
+    node('Host', 'h'),
+    node('Service', 's'),
+    node('DataResource', 'r'),
+  ];
+  const { nodes: items } = layoutGraph(
+    projectArchitecture({
+      nodes,
+      edges: [
+        { source: 'h', target: 'p', relation: 'hosted_in' },
+        { source: 's', target: 'h', relation: 'runs_on' },
+        { source: 'r', target: 'h', relation: 'runs_on' },
+      ],
+    }),
+  );
+  const positions = Object.fromEntries(items.map((n) => [n.id, n.position]));
+  const [site, host, service, resource] = items;
+  for (const offset of [-1200, 1200]) {
+    const [p, h, s, r] = fitFrames(items, {
+      ...positions,
+      [service.id]: { x: offset, y: offset },
+    });
+    expect(h.width).toBeGreaterThan(host.width);
+    expect(h.height).toBeGreaterThan(host.height);
+    expect(p.width).toBeGreaterThan(site.width);
+    expect(p.height).toBeGreaterThan(site.height);
+    for (const axis of ['x', 'y'] as const) {
+      expect(p.position[axis] + h.position[axis] + r.position[axis]).toBe(
+        site.position[axis] + host.position[axis] + resource.position[axis],
+      );
+      expect(p.position[axis] + h.position[axis] + s.position[axis]).toBe(
+        site.position[axis] + host.position[axis] + offset,
+      );
+    }
   }
 });
