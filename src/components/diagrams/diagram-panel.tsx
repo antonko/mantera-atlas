@@ -15,7 +15,7 @@ export function DiagramPanel({
   children,
 }: {
   label: string;
-  summary: string;
+  summary: ReactNode;
   saveState: Pick<
     ReturnType<typeof useDiagramSave>,
     'message' | 'failed' | 'conflict'

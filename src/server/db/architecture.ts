@@ -20,7 +20,7 @@ export async function getArchitecture(pool: Pool | PoolClient) {
     ), edges AS (
       SELECT g.source_id AS source, g.target_id AS target, g.relation_type AS relation, s.name AS source_name
       FROM graph_edges g JOIN nodes s ON s.id=g.source_id JOIN nodes t ON t.id=g.target_id
-      WHERE g.relation_type IN ('hosted_in','runs_on','uses')
+      WHERE g.relation_type IN ('hosted_in','runs_on','uses','depends_on')
     )
     SELECT COALESCE((SELECT jsonb_agg(nodes ORDER BY kind,name,id) FROM nodes),'[]') AS nodes,
       COALESCE((SELECT jsonb_agg(edges ORDER BY relation,source_name,source,target) FROM edges),'[]') AS edges,

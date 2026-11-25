@@ -11,6 +11,7 @@ import {
 } from '@/server/domain/architecture';
 import { saveArchitectureLayout } from '@/server/domain/architecture-layout';
 import { createEntity } from '@/server/domain/catalog';
+import { createHosting } from '@/server/domain/hostings';
 import { clearCatalog } from './catalog-fixtures';
 
 const node = (
@@ -52,12 +53,12 @@ it('сохраняет размещения и ведёт стрелки от к
     '/site/r',
   ]);
   expect(graph.sites[0].children[1].object?.id).toBe('idle');
-  expect(graph.uses).toEqual([
-    { source: '/site/k/s', target: '/site/r' },
-    { source: 'unplaced/h/s', target: '/site/r' },
+  expect(graph.relations).toEqual([
+    { source: '/site/k/s', target: '/site/r', relation: 'uses' },
+    { source: 'unplaced/h/s', target: '/site/r', relation: 'uses' },
   ]);
   const layout = await layoutGraph(graph);
-  expect(layout.lines).toEqual(graph.uses);
+  expect(layout.lines).toEqual(graph.relations);
   const cluster = layout.nodes.find((n) => n.id === '/site/k');
   const resource = layout.nodes.find((n) => n.id === '/site/r');
   expect(resource?.position.x).toBeGreaterThan(
@@ -73,7 +74,7 @@ it('сохраняет размещения и ведёт стрелки от к
 it('сохраняет пустые площадки и пустой каталог', () => {
   expect(projectArchitecture({ nodes: [], edges: [] })).toEqual({
     sites: [],
-    uses: [],
+    relations: [],
   });
   expect(
     projectArchitecture({ nodes: [node('Hosting', 'empty')], edges: [] })
@@ -186,5 +187,66 @@ it('размещает площадки и серверы с нагрузкой 
     expect(rows.size).toBeLessThan(servers.length);
     expect(site.width).toBeGreaterThan(site.height);
     expect(site.width).toBeLessThan(3 * site.height);
+  }
+});
+
+it('показывает зависимость сайта от CMS между площадками', async () => {
+  const pool = createPool('TEST_DATABASE_URL');
+  const origin = { origin: 'web' } as const;
+  try {
+    await applyMigrations(pool);
+    await clearCatalog(pool);
+    const webSite = await createHosting(
+      pool,
+      { name: 'Веб-площадка', provider: 'test', hosting_kind: 'cloud-rental' },
+      origin,
+    );
+    const cmsSite = await createHosting(
+      pool,
+      { name: 'Площадка CMS', provider: 'test', hosting_kind: 'cloud-rental' },
+      origin,
+    );
+    const webHost = await createEntity(
+      pool,
+      'Host',
+      { name: 'Веб-сервер', hosting_id: webSite.id },
+      origin,
+    );
+    const cmsHost = await createEntity(
+      pool,
+      'Host',
+      { name: 'Сервер CMS', hosting_id: cmsSite.id },
+      origin,
+    );
+    const cms = await createEntity(
+      pool,
+      'Service',
+      { name: 'Directus', hosts: [{ host_id: cmsHost.id }] },
+      origin,
+    );
+    const website = await createEntity(
+      pool,
+      'Service',
+      {
+        name: 'Сайт',
+        hosts: [{ host_id: webHost.id }],
+        dependencies: [{ depends_on_service_id: cms.id }],
+      },
+      origin,
+    );
+    const layout = await layoutGraph(await getArchitecture(pool));
+    expect(layout.lines).toEqual([
+      {
+        relation: 'depends_on',
+        source: `/${webSite.id}/${webHost.id}/${website.id}`,
+        target: `/${cmsSite.id}/${cmsHost.id}/${cms.id}`,
+      },
+    ]);
+    const sites = layout.nodes.filter((item) => !item.parentId);
+    const source = sites.find((item) => item.object?.id === webSite.id);
+    const target = sites.find((item) => item.object?.id === cmsSite.id);
+    expect(target?.position.x).toBeGreaterThan(source?.position.x ?? Infinity);
+  } finally {
+    await pool.end();
   }
 });

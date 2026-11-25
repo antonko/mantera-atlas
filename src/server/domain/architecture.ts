@@ -1,14 +1,16 @@
-import type { DiagramCardData } from './diagram-layout';
+import type { DiagramCardData, DiagramRelation } from './diagram-layout';
 
 export type ArchitectureNode =
   | (Pick<DiagramCardData, 'id' | 'name' | 'slug'> & {
       kind: 'Hosting' | 'Host' | 'KubernetesCluster';
     })
   | (DiagramCardData & { kind: 'Service' | 'DataResource' });
-type Edge = {
-  source: string;
-  target: string;
-  relation: 'hosted_in' | 'runs_on' | 'uses';
+type ArchitectureRelation = Extract<
+  DiagramRelation['relation'],
+  'depends_on' | 'uses'
+>;
+type Edge = Omit<DiagramRelation, 'relation'> & {
+  relation: 'hosted_in' | 'runs_on' | ArchitectureRelation;
 };
 export type ArchitectureSnapshot = { nodes: ArchitectureNode[]; edges: Edge[] };
 export type Placement = {
@@ -22,7 +24,9 @@ export function projectArchitecture({ nodes, edges }: ArchitectureSnapshot) {
   const links = edges.filter(
     (e) => objects.has(e.source) && objects.has(e.target),
   );
-  const placements = links.filter((e) => e.relation !== 'uses');
+  const placements = links.filter(
+    (e) => e.relation === 'hosted_in' || e.relation === 'runs_on',
+  );
   const children = Map.groupBy(placements, (e) => e.target);
   const placed = new Set(placements.map((e) => e.source));
   const instances = new Map<string, string[]>();
@@ -48,12 +52,15 @@ export function projectArchitecture({ nodes, edges }: ArchitectureSnapshot) {
     .filter((n) => n.kind !== 'Hosting')
     .map((n) => branch(n, 'unplaced'));
   if (loose.length) sites.push({ id: 'unplaced', children: loose });
-  const uses = links
-    .filter((e) => e.relation === 'uses')
-    .flatMap((e) =>
-      (instances.get(e.source) ?? []).flatMap((source) =>
-        (instances.get(e.target) ?? []).map((target) => ({ source, target })),
-      ),
+  const relations = links.flatMap(({ source, target, relation }) => {
+    if (relation !== 'uses' && relation !== 'depends_on') return [];
+    return (instances.get(source) ?? []).flatMap((from) =>
+      (instances.get(target) ?? []).map((to) => ({
+        source: from,
+        target: to,
+        relation,
+      })),
     );
-  return { sites, uses };
+  });
+  return { sites, relations };
 }

@@ -31,7 +31,7 @@ import type { ArchitectureLayout } from './layout-graph';
 import styles from './page.module.css';
 
 type Block = Node<{ object?: ArchitectureNode }, 'block'>;
-type Arrow = Edge<{ path: string }, 'uses'>;
+type Arrow = Edge<{ path: string; caption: string }, 'routed'>;
 function BlockNode({ data, selected }: NodeProps<Block>) {
   const o = data.object;
   if (o?.kind === 'Service' || o?.kind === 'DataResource')
@@ -67,9 +67,13 @@ function BlockNode({ data, selected }: NodeProps<Block>) {
 }
 const nodeTypes = { block: BlockNode };
 const edgeTypes = {
-  uses: ({ data, markerEnd, style }: EdgeProps<Arrow>) => (
-    <BaseEdge path={data?.path ?? ''} markerEnd={markerEnd} style={style} />
-  ),
+  routed: ({ data, markerEnd, style }: EdgeProps<Arrow>) =>
+    data && (
+      <g>
+        <title>{data.caption}</title>
+        <BaseEdge path={data.path} markerEnd={markerEnd} style={style} />
+      </g>
+    ),
 };
 function blocks(
   layout: ArchitectureLayout,
@@ -120,6 +124,7 @@ export function ArchitectureDiagram({
     const absolute: Record<string, Point> = {};
     const leaves: Record<string, Point> = {};
     const obstacles: Box[] = [];
+    const names = new Map<string, string>();
     for (const node of nodes) {
       const parent = node.parentId ? absolute[node.parentId] : undefined;
       const point = {
@@ -127,6 +132,7 @@ export function ArchitectureDiagram({
         y: node.position.y + (parent?.y ?? 0),
       };
       absolute[node.id] = point;
+      if (node.data.object) names.set(node.id, node.data.object.name);
       if (
         node.data.object?.kind === 'Service' ||
         node.data.object?.kind === 'DataResource'
@@ -139,22 +145,30 @@ export function ArchitectureDiagram({
           height: header,
         });
     }
-    const routes = routeRelations(
-      leaves,
-      layout.lines.map((e) => ({ ...e, relation: 'uses' })),
-      obstacles,
-    );
-    return routes.map(
-      ({ relation, svg }): Arrow => ({
-        id: `${relation.source}>${relation.target}`,
-        source: relation.source,
-        target: relation.target,
-        type: 'uses',
-        zIndex: 5,
-        data: { path: svg },
-        markerEnd: { type: MarkerType.ArrowClosed, color: 'var(--atlas-link)' },
-        style: { stroke: 'var(--atlas-link)', strokeWidth: 1.75 },
-      }),
+    return routeRelations(leaves, layout.lines, obstacles).map(
+      ({ relation, svg, label }): Arrow => {
+        const { source, target } = relation;
+        const caption = `${names.get(source)} ${label} ${names.get(target)}`;
+        return {
+          id: `${relation.relation}:${source}>${target}`,
+          source,
+          target,
+          type: 'routed',
+          ariaLabel: caption,
+          zIndex: 5,
+          data: { path: svg, caption },
+          markerEnd: {
+            type: MarkerType.ArrowClosed,
+            color: 'var(--atlas-link)',
+          },
+          style: {
+            stroke: 'var(--atlas-link)',
+            strokeWidth: 1.75,
+            strokeDasharray:
+              relation.relation === 'depends_on' ? '6 4' : undefined,
+          },
+        };
+      },
     );
   }, [nodes, layout.lines]);
   function showStart(api: ReactFlowInstance<Block, Arrow>) {
@@ -176,7 +190,12 @@ export function ArchitectureDiagram({
   return (
     <DiagramPanel
       label="Общая схема архитектуры"
-      summary="→ Сервис использует ресурс данных"
+      summary={
+        <span className={styles.legend}>
+          <span>Использует ресурс данных</span>
+          <span className={styles.dependency}>Зависит от сервиса</span>
+        </span>
+      }
       saveState={saveState}
       onRetry={() => save()}
       onArrange={async () => {

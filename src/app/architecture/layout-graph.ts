@@ -40,7 +40,7 @@ export async function layoutGraph(
   for (const site of graph.sites) collect(site, [root]);
   // Связь между вложенными карточками влияет на расположение их рамок
   // там, где пути к карточкам расходятся.
-  for (const edge of graph.uses) {
+  for (const edge of graph.relations) {
     const from = paths.get(edge.source);
     const to = paths.get(edge.target);
     if (!from || !to) continue;
@@ -158,7 +158,7 @@ export async function layoutGraph(
 
   return {
     nodes,
-    lines: graph.uses,
+    lines: graph.relations,
     startId:
       startId ??
       nodes.find((n) => n.object?.kind === 'Service')?.id ??

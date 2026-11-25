@@ -72,3 +72,22 @@
 .item[data-selected="true"] {
   outline: 2px solid var(--atlas-link);
 }
+
+.legend {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.legend > span::before {
+  width: 18px;
+  border-top: 2px solid var(--atlas-link);
+  content: "";
+}
+.legend > .dependency::before {
+  border-top-style: dashed;
+}
