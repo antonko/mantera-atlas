@@ -1,74 +1,64 @@
 import { expect, it } from 'vitest';
-import { projectArchitecture } from '@/server/domain/architecture';
+import { layoutGraph } from '@/app/architecture/layout-graph';
+import {
+  type ArchitectureNode,
+  projectArchitecture,
+} from '@/server/domain/architecture';
 
-it('показывает сервис во всех размещениях и сохраняет узел без действующей площадки', () => {
-  const kinds = [
-    'Hosting',
-    'Host',
-    'KubernetesCluster',
-    'Service',
-    'Product',
-    'DataResource',
-    'ExternalSystem',
-  ] as const;
-  const nodes = kinds.map((kind) => ({
-    id: kind,
-    kind,
-    name: kind,
-    slug: kind,
-  }));
-  const map = projectArchitecture({
-    nodes,
+const node = (
+  kind: ArchitectureNode['kind'],
+  id: string,
+): ArchitectureNode => ({ kind, id, name: id, slug: id });
+it('сохраняет размещения и ведёт стрелки от каждой копии сервиса к ресурсу', async () => {
+  const graph = projectArchitecture({
+    nodes: [
+      node('Hosting', 'site'),
+      node('KubernetesCluster', 'k'),
+      node('Host', 'h'),
+      node('Host', 'idle'),
+      node('Service', 's'),
+      node('DataResource', 'r'),
+    ],
     edges: [
-      { relation: 'hosted_in', source: 'Host', target: 'Hosting' },
-      {
-        relation: 'hosted_in',
-        source: 'KubernetesCluster',
-        target: 'archived',
-      },
-      { relation: 'runs_on', source: 'Service', target: 'Host' },
-      { relation: 'runs_on', source: 'Service', target: 'KubernetesCluster' },
-      { relation: 'part_of', source: 'Service', target: 'Product' },
-      { relation: 'uses', source: 'Service', target: 'DataResource' },
-      {
-        relation: 'integrates_with',
-        source: 'Service',
-        target: 'ExternalSystem',
-      },
+      { source: 'k', target: 'site', relation: 'hosted_in' },
+      { source: 'h', target: 'gone', relation: 'hosted_in' },
+      { source: 'idle', target: 'site', relation: 'hosted_in' },
+      { source: 's', target: 'k', relation: 'runs_on' },
+      { source: 's', target: 'h', relation: 'runs_on' },
+      { source: 'r', target: 'site', relation: 'hosted_in' },
+      { source: 's', target: 'r', relation: 'uses' },
     ],
   });
-  expect(map.groups.map((g) => [g.site, g.members])).toEqual([
-    ['Hosting', ['Host']],
-    [null, ['KubernetesCluster']],
-    [null, ['DataResource']],
-    [null, ['ExternalSystem']],
+  expect(graph.sites[0].children.map((n) => n.id)).toEqual([
+    '/site/k',
+    '/site/r',
+    '/site/idle',
   ]);
-  expect(map.edges.filter((e) => e.source === 'Service')).toHaveLength(5);
-  expect(map.edges.some((e) => e.target === 'archived')).toBe(false);
-  expect(map.nodes.filter((n) => n.kind === 'Service')).toHaveLength(1);
+  expect(graph.sites[0].children[2].hosts?.[0].id).toBe('idle');
+  expect(graph.uses).toEqual([
+    { source: '/site/k/s', target: '/site/r' },
+    { source: 'unplaced/h/s', target: '/site/r' },
+  ]);
+  const layout = await layoutGraph(graph);
+  expect(layout.lines).toHaveLength(2);
+  expect(
+    layout.lines.every(
+      (l) => l.path.startsWith('M') && !l.path.includes('NaN'),
+    ),
+  ).toBe(true);
+  const site = layout.sites[0];
+  for (const c of site.children) {
+    expect(c.y).toBeGreaterThanOrEqual(60);
+    expect(c.x + c.width).toBeLessThanOrEqual(site.width);
+  }
 });
-
-it('оставляет пустую площадку в обзоре и исключает продукт без сервисов', () => {
-  const site = {
-    id: 'site',
-    slug: 'site',
-    name: 'Площадка',
-    kind: 'Hosting',
-  } as const;
-  const product = {
-    id: 'product',
-    slug: 'product',
-    name: 'Продукт',
-    kind: 'Product',
-  } as const;
-  expect(projectArchitecture({ nodes: [site, product], edges: [] })).toEqual({
-    nodes: [site],
-    edges: [],
-    groups: [],
+it('сохраняет пустые площадки и пустой каталог', () => {
+  expect(projectArchitecture({ nodes: [], edges: [] })).toEqual({
+    sites: [],
+    uses: [],
   });
-  expect(projectArchitecture({ nodes: [product], edges: [] })).toEqual({
-    nodes: [],
-    edges: [],
-    groups: [],
-  });
+  expect(
+    projectArchitecture({ nodes: [node('Hosting', 'empty')], edges: [] })
+      .sites[0].children,
+  ).toEqual([]);
 });
