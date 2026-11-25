@@ -18,7 +18,7 @@ export default async function Architecture() {
       />
       {graph.sites.length ? (
         <ArchitectureDiagram
-          layout={layoutGraph(graph)}
+          layout={await layoutGraph(graph)}
           saved={graph.layout}
           revision={graph.revision}
         />

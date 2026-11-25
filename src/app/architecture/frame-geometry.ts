@@ -1,5 +1,17 @@
+import type { Placement } from '@/server/domain/architecture';
 import type { Point } from '@/server/domain/diagram-layout';
-import { header, inset, type LayoutItem } from './layout-graph';
+
+export const blockWidth = 224;
+export const blockHeight = 64;
+export const inset = 20;
+export const header = 64;
+
+export type LayoutItem = Omit<Placement, 'children'> & {
+  position: Point;
+  width: number;
+  height: number;
+  parentId?: string;
+};
 
 // Координаты хранятся относительно постоянного начала рамки. Её видимая
 // граница может уходить влево и вверх, не сдвигая соседние блоки.

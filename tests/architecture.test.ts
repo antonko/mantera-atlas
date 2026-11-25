@@ -25,7 +25,7 @@ const node = (
   data_kind: null,
   web_exposure: null,
 });
-it('сохраняет размещения и ведёт стрелки от каждой копии сервиса к ресурсу', () => {
+it('сохраняет размещения и ведёт стрелки от каждой копии сервиса к ресурсу', async () => {
   const graph = projectArchitecture({
     nodes: [
       node('Hosting', 'site'),
@@ -55,8 +55,13 @@ it('сохраняет размещения и ведёт стрелки от к
     { source: '/site/k/s', target: '/site/r' },
     { source: 'unplaced/h/s', target: '/site/r' },
   ]);
-  const layout = layoutGraph(graph);
+  const layout = await layoutGraph(graph);
   expect(layout.lines).toEqual(graph.uses);
+  const cluster = layout.nodes.find((n) => n.id === '/site/k');
+  const resource = layout.nodes.find((n) => n.id === '/site/r');
+  expect(resource?.position.x).toBeGreaterThan(
+    (cluster?.position.x ?? 0) + (cluster?.width ?? 0),
+  );
   const site = layout.nodes.find((n) => n.id === '/site');
   expect(site).toBeDefined();
   for (const n of layout.nodes.filter((n) => n.parentId === '/site')) {
@@ -114,14 +119,14 @@ it('сохраняет общую раскладку и отклоняет па�
   }
 });
 
-it('расширяет сервер и площадку по четырём сторонам, сохраняя абсолютную позицию соседей', () => {
+it('расширяет сервер и площадку по четырём сторонам, сохраняя абсолютную позицию соседей', async () => {
   const nodes = [
     node('Hosting', 'p'),
     node('Host', 'h'),
     node('Service', 's'),
     node('DataResource', 'r'),
   ];
-  const { nodes: items } = layoutGraph(
+  const { nodes: items } = await layoutGraph(
     projectArchitecture({
       nodes,
       edges: [

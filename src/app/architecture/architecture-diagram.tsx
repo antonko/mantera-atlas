@@ -26,8 +26,8 @@ import type { ArchitectureNode } from '@/server/domain/architecture';
 import { entityLabels, entityPaths } from '@/server/domain/catalog-schema';
 import type { DiagramLayout, Point } from '@/server/domain/diagram-layout';
 import { saveArchitecture } from './actions';
-import { fitFrames } from './frame-geometry';
-import { type ArchitectureLayout, blockWidth, header } from './layout-graph';
+import { blockWidth, fitFrames, header } from './frame-geometry';
+import type { ArchitectureLayout } from './layout-graph';
 import styles from './page.module.css';
 
 type Block = Node<{ object?: ArchitectureNode }, 'block'>;

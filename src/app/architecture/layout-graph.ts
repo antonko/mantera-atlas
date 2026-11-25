@@ -1,23 +1,21 @@
+import ELK, { type ElkNode } from 'elkjs/lib/elk.bundled.js';
 import { height, width } from '@/components/diagrams/positions';
 import type {
   Placement,
   projectArchitecture,
 } from '@/server/domain/architecture';
-import type { Point } from '@/server/domain/diagram-layout';
-export const blockWidth = 224;
-export const blockHeight = 64;
-export const inset = 20;
-export const header = 64;
-export type LayoutItem = Omit<Placement, 'children'> & {
-  position: Point;
-  width: number;
-  height: number;
-  parentId?: string;
-};
-export function layoutGraph(graph: ReturnType<typeof projectArchitecture>) {
+import type { LayoutItem } from './frame-geometry';
+import { blockHeight, blockWidth, header, inset } from './frame-geometry';
+
+export async function layoutGraph(
+  graph: ReturnType<typeof projectArchitecture>,
+) {
   const nodes: LayoutItem[] = [];
+  const items = new Map<string, LayoutItem>();
+  const idleGroups = new Map<string, LayoutItem[]>();
   let startId: string | undefined;
-  function arrange(item: Placement, parentId?: string): LayoutItem {
+
+  function build(item: Placement, parentId?: string): ElkNode {
     const card =
       item.object?.kind === 'Service' || item.object?.kind === 'DataResource';
     const node: LayoutItem = {
@@ -29,47 +27,88 @@ export function layoutGraph(graph: ReturnType<typeof projectArchitecture>) {
       height: card ? height : blockHeight,
     };
     nodes.push(node);
+    items.set(node.id, node);
     if (
       item.object?.kind === 'KubernetesCluster' &&
-      item.children.some((c) => c.object?.kind === 'Service')
+      item.children.some((child) => child.object?.kind === 'Service')
     )
       startId ??= item.id;
-    const children = item.children.map((child) => arrange(child, item.id));
-    if (children.length) {
-      // Узлы с нагрузкой идут первыми. Свободные серверы занимают компактную сетку.
-      const idle = children.filter(
-        (c) => c.object?.kind === 'Host' && c.height === blockHeight,
-      );
-      const idleIds = new Set(idle.map((n) => n.id));
-      let y = header + inset;
-      for (const row of [children.filter((c) => !idleIds.has(c.id)), idle]) {
-        if (!row.length) continue;
-        const cols = Math.ceil(Math.sqrt(row.length));
-        const bounds = pack(row, cols, y);
-        node.width = Math.max(node.width, bounds.width + inset + 80);
-        y = bounds.bottom + inset * 2;
+    const children: ElkNode[] = [];
+    const idle: LayoutItem[] = [];
+    const idleId = `idle:${item.id}`;
+    for (const child of item.children) {
+      const shape = build(child, item.id);
+      if (child.object?.kind === 'Host' && !child.children.length) {
+        const host = items.get(child.id);
+        if (host) idle.push(host);
+      } else {
+        children.push(shape);
       }
-      node.height = y + inset;
     }
-    return node;
+    // ELK размещает компактную сетку свободных серверов как единый блок.
+    if (idle.length) {
+      const columns = Math.ceil(Math.sqrt(idle.length));
+      idleGroups.set(idleId, idle);
+      idle.forEach((host, index) => {
+        host.position = {
+          x: (index % columns) * (blockWidth + inset),
+          y: Math.floor(index / columns) * (blockHeight + inset),
+        };
+      });
+      children.push({
+        id: idleId,
+        width: columns * (blockWidth + inset) - inset,
+        height:
+          Math.ceil(idle.length / columns) * (blockHeight + inset) - inset,
+      });
+    }
+    return {
+      id: node.id,
+      width: node.width,
+      height: node.height,
+      ...(children.length && {
+        children,
+        layoutOptions: {
+          'elk.padding': `[top=${header + inset},left=${inset},bottom=${inset},right=${inset}]`,
+        },
+      }),
+    };
   }
-  function pack(items: LayoutItem[], columns: number, top: number) {
-    let bottom = top,
-      width = 0;
-    for (let i = 0; i < items.length; i += columns) {
-      let x = inset;
-      const row = items.slice(i, i + columns);
-      for (const child of row) {
-        child.position = { x, y: bottom };
-        x += child.width + 2 * inset;
+
+  const sites = graph.sites.map((site) => build(site));
+  if (sites.length) {
+    const layout = await new ELK().layout({
+      id: 'architecture',
+      layoutOptions: {
+        'elk.algorithm': 'layered',
+        'elk.hierarchyHandling': 'INCLUDE_CHILDREN',
+        'elk.direction': 'RIGHT',
+        'elk.spacing.nodeNode': '40',
+        'elk.layered.spacing.nodeNodeBetweenLayers': '88',
+      },
+      children: sites,
+      edges: graph.uses.map(({ source, target }, index) => ({
+        id: `uses:${index}`,
+        sources: [source],
+        targets: [target],
+      })),
+    });
+    function read({ id, x = 0, y = 0, width, height, children }: ElkNode) {
+      const node = items.get(id);
+      if (node) {
+        node.position = { x, y };
+        node.width = Math.max(node.width, width ?? 0);
+        node.height = Math.max(node.height, height ?? 0);
       }
-      width = Math.max(width, x - inset);
-      bottom += Math.max(...row.map((n) => n.height)) + 2 * inset;
+      for (const host of idleGroups.get(id) ?? []) {
+        host.position.x += x;
+        host.position.y += y;
+      }
+      children?.forEach(read);
     }
-    return { width, bottom: bottom - 2 * inset };
+    layout.children?.forEach(read);
   }
-  const sites = graph.sites.map((s) => arrange(s));
-  pack(sites, Math.max(1, Math.ceil(Math.sqrt(sites.length))), inset);
+
   return {
     nodes,
     lines: graph.uses,
@@ -79,4 +118,5 @@ export function layoutGraph(graph: ReturnType<typeof projectArchitecture>) {
       sites[0]?.id,
   };
 }
-export type ArchitectureLayout = ReturnType<typeof layoutGraph>;
+
+export type ArchitectureLayout = Awaited<ReturnType<typeof layoutGraph>>;
