@@ -1,21 +1,117 @@
-import ELK, { type ElkNode } from 'elkjs/lib/elk.bundled.js';
+import ELK, {
+  type ElkExtendedEdge,
+  type ElkNode,
+} from 'elkjs/lib/elk.bundled.js';
 import { height, width } from '@/components/diagrams/positions';
 import type {
   Placement,
   projectArchitecture,
 } from '@/server/domain/architecture';
-import type { LayoutItem } from './frame-geometry';
-import { blockHeight, blockWidth, header, inset } from './frame-geometry';
+import {
+  blockHeight,
+  blockWidth,
+  header,
+  inset,
+  type LayoutItem,
+} from './frame-geometry';
+
+const root = 'architecture';
 
 export async function layoutGraph(
   graph: ReturnType<typeof projectArchitecture>,
 ) {
   const nodes: LayoutItem[] = [];
-  const items = new Map<string, LayoutItem>();
-  const idleGroups = new Map<string, LayoutItem[]>();
+  const paths = new Map<string, readonly string[]>();
+  const edgesByGroup = new Map<string, Map<string, ElkExtendedEdge>>();
+  const elk = new ELK();
   let startId: string | undefined;
 
-  function build(item: Placement, parentId?: string): ElkNode {
+  function collect(item: Placement, ancestors: readonly string[]) {
+    const path = [...ancestors, item.id];
+    paths.set(item.id, path);
+    if (
+      item.object?.kind === 'KubernetesCluster' &&
+      item.children.some((child) => child.object?.kind === 'Service')
+    )
+      startId ??= item.id;
+    for (const child of item.children) collect(child, path);
+  }
+
+  for (const site of graph.sites) collect(site, [root]);
+  // Связь между вложенными карточками влияет на расположение их рамок
+  // там, где пути к карточкам расходятся.
+  for (const edge of graph.uses) {
+    const from = paths.get(edge.source);
+    const to = paths.get(edge.target);
+    if (!from || !to) continue;
+    const split = from.findIndex((id, index) => id !== to[index]);
+    if (split < 1 || !to[split]) continue;
+    const group = from[split - 1];
+    const source = from[split];
+    const target = to[split];
+    const edges = edgesByGroup.get(group) ?? new Map();
+    const id = JSON.stringify([source, target]);
+    edges.set(id, { id, sources: [source], targets: [target] });
+    edgesByGroup.set(group, edges);
+  }
+
+  async function arrange(id: string, children: ElkNode[]): Promise<ElkNode> {
+    const top = id === root ? inset : header + inset;
+    if (children.length === 1) {
+      const [child] = children;
+      return {
+        id,
+        children: [{ ...child, x: inset, y: top }],
+        width: (child.width ?? 0) + 2 * inset,
+        height: (child.height ?? 0) + top + inset,
+      };
+    }
+    const edges = Array.from(edgesByGroup.get(id)?.values() ?? []);
+    const layoutOptions = {
+      'elk.padding': `[top=${top},left=${inset},bottom=${inset},right=${inset}]`,
+      'elk.spacing.nodeNode': id === root ? '40' : '24',
+      'elk.aspectRatio': '1.6',
+    };
+    if (edges.length) {
+      const layered = await elk.layout<ElkNode>({
+        id,
+        children,
+        edges,
+        layoutOptions: {
+          ...layoutOptions,
+          'elk.algorithm': 'layered',
+          'elk.direction': 'RIGHT',
+          'elk.layered.spacing.nodeNodeBetweenLayers': '56',
+          'elk.spacing.componentComponent': '40',
+          'elk.separateConnectedComponents': 'true',
+        },
+      });
+      const w = layered.width ?? 0;
+      const h = (layered.height ?? 0) - top;
+      if (h <= w && w <= 3 * h) return layered;
+      // При слишком длинном слое сохраняем порядок ELK слева направо,
+      // но переносим блоки на несколько строк.
+      const order = new Map(
+        [...(layered.children ?? [])]
+          .sort((a, b) => (a.x ?? 0) - (b.x ?? 0) || (a.y ?? 0) - (b.y ?? 0))
+          .map((node, index) => [node.id, index]),
+      );
+      children.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+    }
+    return elk.layout<ElkNode>({
+      id,
+      children,
+      layoutOptions: {
+        ...layoutOptions,
+        'elk.algorithm': 'rectpacking',
+      },
+    });
+  }
+
+  async function build(
+    item: Placement,
+    parentId?: string,
+  ): Promise<LayoutItem> {
     const card =
       item.object?.kind === 'Service' || item.object?.kind === 'DataResource';
     const node: LayoutItem = {
@@ -27,87 +123,38 @@ export async function layoutGraph(
       height: card ? height : blockHeight,
     };
     nodes.push(node);
-    items.set(node.id, node);
-    if (
-      item.object?.kind === 'KubernetesCluster' &&
-      item.children.some((child) => child.object?.kind === 'Service')
-    )
-      startId ??= item.id;
-    const children: ElkNode[] = [];
-    const idle: LayoutItem[] = [];
-    const idleId = `idle:${item.id}`;
-    for (const child of item.children) {
-      const shape = build(child, item.id);
-      if (child.object?.kind === 'Host' && !child.children.length) {
-        const host = items.get(child.id);
-        if (host) idle.push(host);
-      } else {
-        children.push(shape);
-      }
+    if (item.children.length) {
+      const bounds = await place(item.id, item.children);
+      node.width = Math.max(node.width, bounds.width ?? 0);
+      node.height = Math.max(node.height, bounds.height ?? 0);
     }
-    // ELK размещает компактную сетку свободных серверов как единый блок.
-    if (idle.length) {
-      const columns = Math.ceil(Math.sqrt(idle.length));
-      idleGroups.set(idleId, idle);
-      idle.forEach((host, index) => {
-        host.position = {
-          x: (index % columns) * (blockWidth + inset),
-          y: Math.floor(index / columns) * (blockHeight + inset),
-        };
-      });
-      children.push({
-        id: idleId,
-        width: columns * (blockWidth + inset) - inset,
-        height:
-          Math.ceil(idle.length / columns) * (blockHeight + inset) - inset,
-      });
-    }
-    return {
-      id: node.id,
-      width: node.width,
-      height: node.height,
-      ...(children.length && {
-        children,
-        layoutOptions: {
-          'elk.padding': `[top=${header + inset},left=${inset},bottom=${inset},right=${inset}]`,
-        },
-      }),
-    };
+    return node;
   }
 
-  const sites = graph.sites.map((site) => build(site));
-  if (sites.length) {
-    const layout = await new ELK().layout({
-      id: 'architecture',
-      layoutOptions: {
-        'elk.algorithm': 'layered',
-        'elk.hierarchyHandling': 'INCLUDE_CHILDREN',
-        'elk.direction': 'RIGHT',
-        'elk.spacing.nodeNode': '40',
-        'elk.layered.spacing.nodeNodeBetweenLayers': '88',
-      },
-      children: sites,
-      edges: graph.uses.map(({ source, target }, index) => ({
-        id: `uses:${index}`,
-        sources: [source],
-        targets: [target],
-      })),
-    });
-    function read({ id, x = 0, y = 0, width, height, children }: ElkNode) {
-      const node = items.get(id);
-      if (node) {
-        node.position = { x, y };
-        node.width = Math.max(node.width, width ?? 0);
-        node.height = Math.max(node.height, height ?? 0);
-      }
-      for (const host of idleGroups.get(id) ?? []) {
-        host.position.x += x;
-        host.position.y += y;
-      }
-      children?.forEach(read);
+  async function place(id: string, placements: Placement[]) {
+    const group = new Map<string, LayoutItem>();
+    for (const placement of placements) {
+      group.set(
+        placement.id,
+        await build(placement, id === root ? undefined : id),
+      );
     }
-    layout.children?.forEach(read);
+    const bounds = await arrange(
+      id,
+      Array.from(group.values(), ({ id, width, height }) => ({
+        id,
+        width,
+        height,
+      })),
+    );
+    for (const child of bounds.children ?? []) {
+      const node = group.get(child.id);
+      if (node) node.position = { x: child.x ?? 0, y: child.y ?? 0 };
+    }
+    return bounds;
   }
+
+  if (graph.sites.length) await place(root, graph.sites);
 
   return {
     nodes,
@@ -115,7 +162,7 @@ export async function layoutGraph(
     startId:
       startId ??
       nodes.find((n) => n.object?.kind === 'Service')?.id ??
-      sites[0]?.id,
+      graph.sites[0]?.id,
   };
 }
 

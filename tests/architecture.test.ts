@@ -6,6 +6,7 @@ import { createPool } from '@/server/db/client';
 import { applyMigrations } from '@/server/db/migrate';
 import {
   type ArchitectureNode,
+  type ArchitectureSnapshot,
   projectArchitecture,
 } from '@/server/domain/architecture';
 import { saveArchitectureLayout } from '@/server/domain/architecture-layout';
@@ -155,5 +156,35 @@ it('расширяет сервер и площадку по четырём ст
         site.position[axis] + host.position[axis] + offset,
       );
     }
+  }
+});
+
+it('размещает площадки и серверы с нагрузкой компактными рядами', async () => {
+  const snapshot: ArchitectureSnapshot = { nodes: [], edges: [] };
+  for (let site = 0; site < 4; site++) {
+    const id = `site-${site}`;
+    snapshot.nodes.push(node('Hosting', id));
+    for (let host = 0; host < 12; host++) {
+      const server = `${id}-host-${host}`;
+      const service = `${server}-service`;
+      snapshot.nodes.push(node('Host', server), node('Service', service));
+      snapshot.edges.push(
+        { source: server, target: id, relation: 'hosted_in' },
+        { source: service, target: server, relation: 'runs_on' },
+      );
+    }
+  }
+  const { nodes } = await layoutGraph(projectArchitecture(snapshot));
+  const sites = nodes.filter((item) => !item.parentId);
+  const siteRows = new Set(sites.map((item) => item.position.y));
+  expect(siteRows.size).toBeGreaterThan(1);
+  expect(siteRows.size).toBeLessThan(sites.length);
+  for (const site of sites) {
+    const servers = nodes.filter((item) => item.parentId === site.id);
+    const rows = new Set(servers.map((item) => item.position.y));
+    expect(rows.size).toBeGreaterThan(1);
+    expect(rows.size).toBeLessThan(servers.length);
+    expect(site.width).toBeGreaterThan(site.height);
+    expect(site.width).toBeLessThan(3 * site.height);
   }
 });
