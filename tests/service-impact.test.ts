@@ -267,7 +267,7 @@ test('service impact lists dependents without changing the catalog', async () =>
   });
 
   const diagram = await getServiceDiagram(pool, auth.id);
-  expect(diagram.nodes.map((node) => node.id)).not.toContain(api.id);
+  expect(diagram.nodes.map((node) => node.id)).toContain(api.id);
   await saveServiceLayout(pool, auth.id, diagram.revision, {
     positions: Object.fromEntries(
       diagram.nodes.map((node) => [node.id, { x: 12, y: 24 }]),

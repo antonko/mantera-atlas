@@ -14,7 +14,11 @@ export function placementLabel(placements: ServicePlacement[]) {
       item,
     ]),
   );
+  const withRuntime = new Set(
+    placements.filter((item) => item.runtime).map((item) => item.id),
+  );
   return [...unique.values()]
+    .filter((item) => item.runtime || !withRuntime.has(item.id))
     .toSorted(
       (a, b) => a.name.localeCompare(b.name, 'ru') || a.id.localeCompare(b.id),
     )
@@ -32,7 +36,9 @@ export function serviceFrames(nodes: DiagramObject[]): DiagramFrame[] {
     if (key)
       frames.push({
         key,
-        label: placementLabel(group.flatMap((n) => n.placements ?? [])),
+        label:
+          placementLabel(group.flatMap((n) => n.placements ?? [])) ||
+          'Размещение не указано',
         members: group.map((n) => n.id),
       });
   }

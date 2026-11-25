@@ -1,5 +1,6 @@
 import { afterAll, expect, test } from 'vitest';
 import { arrangeService } from '@/components/diagrams/automatic-layout';
+import { serviceFrames } from '@/components/diagrams/frames';
 import {
   frameBounds,
   height,
@@ -55,6 +56,7 @@ test('service diagram keeps neighbours inside their servers and saves the view',
   const database = await create('DataResource', {
     name: 'Заказы',
     kind: 'postgres',
+    host_id: elsewhere.id,
   });
   const retiredData = await create('DataResource', {
     name: 'Старое',
@@ -79,9 +81,10 @@ test('service diagram keeps neighbours inside their servers and saves the view',
   });
   const partner = await create('Service', {
     name: 'Воркер',
-    product_id: product.id,
+    product_id: other.id,
     hosts: [{ host_id: spare.id }, { host_id: alpha.id, runtime: 'docker' }],
     clusters: [{ kubernetes_cluster_id: cluster.id }],
+    dependencies: [{ depends_on_service_id: center.id }],
   });
   const foreign = await create('Service', {
     name: 'Платежи',
@@ -100,12 +103,22 @@ test('service diagram keeps neighbours inside their servers and saves the view',
     name: 'Очередь',
     clusters: [{ kubernetes_cluster_id: platform.id }],
   });
-  await create('Service', {
+  const consumer = await create('Service', {
     name: 'Сайт',
     product_id: other.id,
+    hosts: [{ host_id: elsewhere.id, runtime: 'swarm' }],
+    dependencies: [
+      { depends_on_service_id: center.id, purpose: 'Запрос заказов' },
+    ],
+  });
+  await create('Service', {
+    name: 'Транзитивный потребитель',
+    dependencies: [{ depends_on_service_id: consumer.id }],
+  });
+  const archived = await create('Service', {
+    name: 'Старый',
     dependencies: [{ depends_on_service_id: center.id }],
   });
-  const archived = await create('Service', { name: 'Старый' });
   const linked = await updateEntity(
     pool,
     'Service',
@@ -165,6 +178,7 @@ test('service diagram keeps neighbours inside their servers and saves the view',
   expect(graph.nodes.map((node) => node.id).sort()).toEqual(
     [
       center.id,
+      consumer.id,
       partner.id,
       foreign.id,
       unowned.id,
@@ -197,14 +211,14 @@ test('service diagram keeps neighbours inside their servers and saves the view',
     centerNode && hostGroupKey(centerNode),
   );
   expect(node(foreign.id)).toMatchObject({
-    member: false,
-    product_name: 'Оплата',
+    member: true,
+    product_name: null,
     placements: [
       { id: elsewhere.id, name: 'Other', kind: 'host', runtime: 'swarm' },
     ],
   });
   expect(node(unowned.id)).toMatchObject({
-    member: false,
+    member: true,
     product_name: null,
     placements: [],
   });
@@ -226,11 +240,41 @@ test('service diagram keeps neighbours inside their servers and saves the view',
   expect(clusteredNode && hostGroupKey(clusteredNode)).not.toBe(
     centerNode && hostGroupKey(centerNode),
   );
-  expect(graph.edges).toHaveLength(7);
+  expect(node(consumer.id)).toMatchObject({
+    placements: [{ id: elsewhere.id, kind: 'host', runtime: 'swarm' }],
+  });
+  expect(serviceFrames(graph.nodes)).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        label: 'Other · Swarm',
+        members: expect.arrayContaining([consumer.id, foreign.id, database.id]),
+      }),
+      expect.objectContaining({
+        label: 'Размещение не указано',
+        members: [unowned.id],
+      }),
+    ]),
+  );
+  expect(graph.edges).toHaveLength(9);
   expect(graph.edges.find((edge) => edge.target === partner.id)?.purpose).toBe(
     'Обмен заказами',
   );
-  expect(graph.edges.every((edge) => edge.source === center.id)).toBe(true);
+  expect(graph.edges.filter((edge) => edge.target === center.id)).toEqual(
+    expect.arrayContaining([
+      {
+        source: consumer.id,
+        target: center.id,
+        relation: 'depends_on',
+        purpose: 'Запрос заказов',
+      },
+      {
+        source: partner.id,
+        target: center.id,
+        relation: 'depends_on',
+        purpose: null,
+      },
+    ]),
+  );
   const placed = await arrangeService(graph);
   expect(placed[center.id].x).toBe(placed[partner.id].x);
   expect(Math.abs(placed[center.id].y - placed[partner.id].y)).toBe(
@@ -260,6 +304,12 @@ test('service diagram keeps neighbours inside their servers and saves the view',
     }
 
   const productGraph = await getProductDiagram(pool, product.id);
+  expect(
+    productGraph.nodes.find((item) => item.id === partner.id),
+  ).toMatchObject({
+    member: false,
+    product_name: 'Оплата',
+  });
   const productLayout = {
     positions: Object.fromEntries(
       productGraph.nodes.map((item, index) => [

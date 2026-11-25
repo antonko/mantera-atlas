@@ -7,6 +7,7 @@ const edge: DiagramRelation = {
   source: 'a',
   target: 'b',
   relation: 'depends_on',
+  purpose: 'Запрос',
 };
 
 test('dragging a neighbour across the source picks the facing sides and keeps clear lines straight', () => {
