@@ -1,4 +1,5 @@
 'use server';
+import { refresh } from 'next/cache';
 import { getDatabasePool } from '@/server/db/client';
 import { saveArchitectureLayout } from '@/server/domain/architecture-layout';
 import type { DiagramLayout } from '@/server/domain/diagram-layout';
@@ -8,14 +9,13 @@ export async function saveArchitecture(
   layout: DiagramLayout,
 ) {
   try {
-    return {
-      ok: true as const,
-      revision: await saveArchitectureLayout(
-        getDatabasePool(),
-        revision,
-        layout,
-      ),
-    };
+    const savedRevision = await saveArchitectureLayout(
+      getDatabasePool(),
+      revision,
+      layout,
+    );
+    refresh();
+    return { ok: true as const, revision: savedRevision };
   } catch (error) {
     const failure = reportPublicError(
       error,

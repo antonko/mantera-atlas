@@ -1,4 +1,5 @@
 'use server';
+import { refresh } from 'next/cache';
 import { automaticLayout } from '@/components/diagrams/automatic-layout';
 import { getDatabasePool } from '@/server/db/client';
 import { reportPublicError } from '@/server/domain/errors';
@@ -14,15 +15,14 @@ export async function saveDiagram(
   layout: DiagramLayout,
 ) {
   try {
-    return {
-      ok: true as const,
-      revision: await saveProductLayout(
-        getDatabasePool(),
-        product,
-        revision,
-        layout,
-      ),
-    };
+    const savedRevision = await saveProductLayout(
+      getDatabasePool(),
+      product,
+      revision,
+      layout,
+    );
+    refresh();
+    return { ok: true as const, revision: savedRevision };
   } catch (error) {
     const failure = reportPublicError(error, 'DIAGRAM_SAVE_FAILED', 'product');
     return {
