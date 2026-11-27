@@ -8,7 +8,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import type { UserSession } from '@/server/db/auth';
 import { ThemeToggle } from '@/theme/theme-toggle';
 import { CatalogSpotlight } from './catalog-spotlight';
-import { navigation, navigationLinks } from './navigation';
+import { mcpSettingsLink, navigation, navigationLinks } from './navigation';
 import styles from './shell.module.css';
 
 function Brand() {
@@ -30,8 +30,8 @@ export function AppShell({
   const router = useRouter();
   const [opened, { open, close }] = useDisclosure(false);
   const section =
-    pathname === '/settings/mcp'
-      ? { href: '/settings/mcp', label: 'Настройки MCP' }
+    pathname === mcpSettingsLink.href
+      ? mcpSettingsLink
       : navigationLinks.find(
           (item) =>
             item.href === pathname ||
@@ -42,7 +42,7 @@ export function AppShell({
     href,
     label,
     icon: Icon,
-  }: (typeof navigationLinks)[number]) => (
+  }: Pick<(typeof navigationLinks)[number], 'href' | 'label' | 'icon'>) => (
     <Link
       key={href}
       href={href}
@@ -79,6 +79,7 @@ export function AppShell({
           renderLink(item)
         ),
       )}
+      {renderLink(mcpSettingsLink)}
     </nav>
   );
 
@@ -95,21 +96,11 @@ export function AppShell({
           </Text>
         </Text>
       </div>
-      <div className={styles.accountActions}>
-        <Link
-          href="/settings/mcp"
-          className={styles.accountAction}
-          aria-current={pathname === '/settings/mcp' ? 'page' : undefined}
-          onClick={close}
-        >
-          Настройки MCP
-        </Link>
-        <form action="/auth/logout" method="post">
-          <button type="submit" className={styles.accountAction}>
-            Выйти
-          </button>
-        </form>
-      </div>
+      <form action="/auth/logout" method="post">
+        <button type="submit" className={styles.accountAction}>
+          Выйти
+        </button>
+      </form>
     </section>
   );
   return (

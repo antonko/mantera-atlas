@@ -4,6 +4,7 @@ import { ClockCounterClockwiseIcon } from '@phosphor-icons/react/dist/ssr/ClockC
 import { CubeIcon } from '@phosphor-icons/react/dist/ssr/Cube';
 import { DatabaseIcon } from '@phosphor-icons/react/dist/ssr/Database';
 import { DiamondsFourIcon } from '@phosphor-icons/react/dist/ssr/DiamondsFour';
+import { GearIcon } from '@phosphor-icons/react/dist/ssr/Gear';
 import { GitBranchIcon } from '@phosphor-icons/react/dist/ssr/GitBranch';
 import { GitForkIcon } from '@phosphor-icons/react/dist/ssr/GitFork';
 import { GraphIcon } from '@phosphor-icons/react/dist/ssr/Graph';
@@ -11,6 +12,12 @@ import { HardDrivesIcon } from '@phosphor-icons/react/dist/ssr/HardDrives';
 import { LinkIcon } from '@phosphor-icons/react/dist/ssr/Link';
 import { MapPinIcon } from '@phosphor-icons/react/dist/ssr/MapPin';
 import { UsersThreeIcon } from '@phosphor-icons/react/dist/ssr/UsersThree';
+
+export const mcpSettingsLink = {
+  href: '/settings/mcp',
+  label: 'Настройки MCP',
+  icon: GearIcon,
+};
 
 export const navigation = [
   {

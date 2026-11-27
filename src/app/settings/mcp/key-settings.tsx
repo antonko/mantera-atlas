@@ -92,6 +92,11 @@ export function KeySettings({ initialKey }: { initialKey: KeyMetadata }) {
               ? `Выпущен ${issuedAt.format(new Date(key.created_at))} (МСК)`
               : 'Ключ будет бессрочным.'}
           </Text>
+          {!token && (
+            <Text size="sm" c="dimmed">
+              Ключ показывается только один раз, при генерации.
+            </Text>
+          )}
         </div>
         {token && (
           <div>
