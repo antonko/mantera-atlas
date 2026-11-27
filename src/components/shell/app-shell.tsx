@@ -1,6 +1,6 @@
 'use client';
 
-import { ActionIcon, Button, Drawer, Text } from '@mantine/core';
+import { ActionIcon, Drawer, Text } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import { ListIcon } from '@phosphor-icons/react/dist/ssr/List';
 import Link from 'next/link';
@@ -29,11 +29,14 @@ export function AppShell({
   const pathname = usePathname();
   const router = useRouter();
   const [opened, { open, close }] = useDisclosure(false);
-  const section = navigationLinks.find(
-    (item) =>
-      item.href === pathname ||
-      (item.href !== '/' && pathname.startsWith(`${item.href}/`)),
-  );
+  const section =
+    pathname === '/settings/mcp'
+      ? { href: '/settings/mcp', label: 'Настройки MCP' }
+      : navigationLinks.find(
+          (item) =>
+            item.href === pathname ||
+            (item.href !== '/' && pathname.startsWith(`${item.href}/`)),
+        );
 
   const renderLink = ({
     href,
@@ -80,17 +83,34 @@ export function AppShell({
   );
 
   const account = (
-    <div className={styles.sideFoot}>
-      <Text fw={500}>{user.display_name}</Text>
-      <Text size="sm">
-        {user.access_level === 'editor' ? 'Запись' : 'Чтение'}
-      </Text>
-      <form action="/auth/logout" method="post">
-        <Button variant="default" size="xs" type="submit">
-          Выйти
-        </Button>
-      </form>
-    </div>
+    <section className={styles.sideFoot} aria-label="Учётная запись">
+      <div className={styles.accountIdentity}>
+        <Text size="sm" c="dimmed">
+          Вы вошли как
+        </Text>
+        <Text size="sm" fw={500} className={styles.accountName}>
+          {user.display_name}{' '}
+          <Text component="span" size="sm" fw={400} c="dimmed">
+            · {user.access_level === 'editor' ? 'Запись' : 'Чтение'}
+          </Text>
+        </Text>
+      </div>
+      <div className={styles.accountActions}>
+        <Link
+          href="/settings/mcp"
+          className={styles.accountAction}
+          aria-current={pathname === '/settings/mcp' ? 'page' : undefined}
+          onClick={close}
+        >
+          Настройки MCP
+        </Link>
+        <form action="/auth/logout" method="post">
+          <button type="submit" className={styles.accountAction}>
+            Выйти
+          </button>
+        </form>
+      </div>
+    </section>
   );
   return (
     <div className={styles.shell}>

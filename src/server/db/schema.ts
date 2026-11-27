@@ -329,6 +329,17 @@ export const atlasUsers = pgTable(
   (t) => [unique().on(t.issuer, t.subject)],
 );
 
+export const atlasMcpKeys = pgTable('atlas_mcp_keys', {
+  user_id: uuid()
+    .primaryKey()
+    .references(() => atlasUsers.id, { onDelete: 'cascade' }),
+  id: uuid().notNull().defaultRandom().unique(),
+  token_hash: text().notNull().unique(),
+  created_at: timestamp({ withTimezone: true })
+    .notNull()
+    .default(sql`clock_timestamp()`),
+});
+
 export const atlasSessions = pgTable(
   'atlas_sessions',
   {

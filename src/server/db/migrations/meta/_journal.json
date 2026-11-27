@@ -64,6 +64,13 @@
       "when": 1795786151634,
       "tag": "0008_sso",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795794796998,
+      "tag": "0009_mcp_keys",
+      "breakpoints": true
     }
   ]
 }
