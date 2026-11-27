@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { cache } from 'react';
+import { requireAccess } from '@/server/auth/session';
 import { getDatabasePool } from '@/server/db/client';
 import { getEntityBySlug } from '@/server/domain/catalog';
 import type { ObjectType } from '@/server/domain/catalog-schema';
@@ -19,9 +20,10 @@ export const catalogTitles = {
   ExternalSystem: 'Внешние системы',
 } satisfies Record<ObjectType, string>;
 
-export const getPageEntity = cache((type: ObjectType, slug: string) =>
-  getEntityBySlug(getDatabasePool(), type, slug),
-);
+export const getPageEntity = cache(async (type: ObjectType, slug: string) => {
+  await requireAccess();
+  return getEntityBySlug(getDatabasePool(), type, slug);
+});
 
 export function entityMetadata(type: ObjectType) {
   return async ({
@@ -45,7 +47,7 @@ export function entityMetadata(type: ObjectType) {
         title:
           error instanceof DomainError && error.status === 404
             ? 'Страница не найдена'
-            : catalogTitles[type],
+            : 'Atlas',
       };
     }
   };

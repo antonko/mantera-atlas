@@ -6,10 +6,12 @@ import { DiagramCanvas } from './diagram-canvas';
 import { initialLayout } from './positions';
 
 export async function ProductDiagramView({
+  canEdit,
   id,
   name,
 }: {
   id: string;
+  canEdit: boolean;
   name: string;
 }) {
   const graph = await getProductDiagram(getDatabasePool(), id);
@@ -20,6 +22,7 @@ export async function ProductDiagramView({
   ).length;
   return (
     <DiagramCanvas
+      canEdit={canEdit}
       id={id}
       label="Схема продукта"
       frames={[{ key: id, label: name, members: services.map((n) => n.id) }]}

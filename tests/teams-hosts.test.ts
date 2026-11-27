@@ -24,7 +24,7 @@ import { seed } from '@/server/seed';
 import { clearCatalog } from './catalog-fixtures';
 
 const pool = createPool('TEST_DATABASE_URL');
-const context = { origin: 'web' as const };
+const context = { origin: 'import' as const };
 function editable(type: ObjectType, entity: Entity) {
   return {
     ...Object.fromEntries(

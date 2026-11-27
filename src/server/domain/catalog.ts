@@ -22,7 +22,6 @@ import {
   externalKeysQuerySchema,
   historyQuerySchema,
   operationSchema,
-  origins,
   revertSchema,
   slugSchema,
   uuidSchema,
@@ -94,10 +93,19 @@ const serviceColumns = serviceRelationFields
   .join(', ');
 const entityColumns = (type: ObjectType) =>
   type === 'Service' ? `${sharedColumns}, ${serviceColumns}` : sharedColumns;
-const contextSchema = z.strictObject({
-  origin: z.enum(origins),
-  actor_label: z.string().trim().max(200).nullable().optional(),
+const webContextSchema = z.strictObject({
+  origin: z.literal('web'),
+  actor_user_id: z.uuid(),
+  actor_label: z.string().min(1),
 });
+export type WebContext = z.infer<typeof webContextSchema>;
+const contextSchema = z.discriminatedUnion('origin', [
+  webContextSchema,
+  z.strictObject({
+    origin: z.enum(['mcp', 'import']),
+    actor_label: z.string().trim().max(200).nullable().optional(),
+  }),
+]);
 export type WriteContext = z.input<typeof contextSchema>;
 const missing = () =>
   new DomainError(404, {
@@ -539,10 +547,8 @@ export async function writeObject(
   rawContext: WriteContext & { transaction_id: string },
 ) {
   objectTypeSchema.parse(type);
-  const context = contextSchema.parse({
-    origin: rawContext.origin,
-    actor_label: rawContext.actor_label,
-  });
+  const { transaction_id, ...author } = rawContext;
+  const context = contextSchema.parse(author);
   const parsed =
     action === 'create'
       ? createSchemas[type].parse(input)
@@ -738,9 +744,9 @@ export async function writeObject(
           JSON.stringify(after[key as keyof Entity]),
     );
     await client.query(
-      `INSERT INTO audit_events (transaction_id,object_type,object_id,action,origin,actor_kind,actor_label,comment,revision,reverted_to_revision,changed_fields,before,after,related_object_ids) VALUES ($1,$13,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$14)`,
+      `INSERT INTO audit_events (transaction_id,object_type,object_id,action,origin,actor_kind,actor_label,comment,revision,reverted_to_revision,changed_fields,before,after,related_object_ids,actor_user_id) VALUES ($1,$13,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$14,$15)`,
       [
-        rawContext.transaction_id,
+        transaction_id,
         objectId,
         action,
         context.origin,
@@ -748,7 +754,7 @@ export async function writeObject(
           ? 'agent'
           : context.origin === 'import'
             ? 'system'
-            : 'anonymous',
+            : 'user',
         context.actor_label ?? null,
         parsed.comment ?? null,
         after.revision,
@@ -758,6 +764,7 @@ export async function writeObject(
         JSON.stringify(after),
         type,
         [...new Set(references)],
+        context.origin === 'web' ? context.actor_user_id : null,
       ],
     );
     await client.query('RELEASE SAVEPOINT write_object');
@@ -809,7 +816,9 @@ export async function writeObject(
 export async function listChanges(pool: Pool, input: unknown = {}) {
   const query = changesQuerySchema.parse(input);
   const values: unknown[] = [objectTypes];
-  const conditions = ['object_type = ANY($1::text[])'];
+  const conditions = [
+    '(object_type = ANY($1::text[]) OR diagram_id IS NOT NULL)',
+  ];
   for (const [key, operator] of [
     ['object_id', '='],
     ['object_type', '='],
@@ -842,12 +851,13 @@ export async function listChanges(pool: Pool, input: unknown = {}) {
   }
   values.push(query.limit + 1);
   const result = await pool.query(
-    `SELECT * FROM audit_events WHERE ${conditions.join(' AND ')} ORDER BY seq DESC LIMIT $${values.length}`,
+    `SELECT audit_events.*, (SELECT d.object_id FROM diagrams d WHERE d.id=audit_events.diagram_id) AS owner_id FROM audit_events WHERE ${conditions.join(' AND ')} ORDER BY seq DESC LIMIT $${values.length}`,
     values,
   );
-  const items = result.rows.slice(0, query.limit).map((row) =>
+  const items = result.rows.slice(0, query.limit).map(({ owner_id, ...row }) =>
     parseStored(catalogEventSchema, {
       ...row,
+      ...(row.diagram_id ? { owner_id } : {}),
       seq: String(row.seq),
       occurred_at: row.occurred_at.toISOString(),
     }),

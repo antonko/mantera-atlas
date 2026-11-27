@@ -12,7 +12,7 @@ import {
 import { saveArchitectureLayout } from '@/server/domain/architecture-layout';
 import { createEntity } from '@/server/domain/catalog';
 import { createHosting } from '@/server/domain/hostings';
-import { clearCatalog } from './catalog-fixtures';
+import { clearCatalog, testEditor } from './catalog-fixtures';
 
 const node = (
   kind: ArchitectureNode['kind'],
@@ -106,7 +106,7 @@ it('сохраняет общую раскладку и отклоняет па�
       pool,
       'Service',
       { name: 'Service' },
-      { origin: 'web' },
+      { origin: 'import' },
     );
     const layout = {
       positions: {
@@ -115,9 +115,10 @@ it('сохраняет общую раскладку и отклоняет па�
       },
       viewport: { x: 5, y: 6, zoom: 1 },
     };
+    const author = await testEditor(pool);
     const results = await Promise.allSettled([
-      saveArchitectureLayout(pool, 0, layout),
-      saveArchitectureLayout(pool, 0, layout),
+      saveArchitectureLayout(pool, 0, layout, author),
+      saveArchitectureLayout(pool, 0, layout, author),
     ]);
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
     expect(results.find((r) => r.status === 'rejected')).toMatchObject({
@@ -207,7 +208,7 @@ it('размещает площадки и серверы с нагрузкой 
 
 it('показывает зависимость сайта от CMS между площадками', async () => {
   const pool = createPool('TEST_DATABASE_URL');
-  const origin = { origin: 'web' } as const;
+  const origin = { origin: 'import' } as const;
   try {
     await applyMigrations(pool);
     await clearCatalog(pool);

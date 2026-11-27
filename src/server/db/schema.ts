@@ -318,6 +318,50 @@ export const diagramNodes = pgTable(
   (table) => [primaryKey({ columns: [table.diagram_id, table.node_key] })],
 );
 
+export const atlasUsers = pgTable(
+  'atlas_users',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    issuer: text().notNull(),
+    subject: text().notNull(),
+    display_name: text().notNull(),
+  },
+  (t) => [unique().on(t.issuer, t.subject)],
+);
+
+export const atlasSessions = pgTable(
+  'atlas_sessions',
+  {
+    token_hash: text().primaryKey(),
+    user_id: uuid()
+      .notNull()
+      .references(() => atlasUsers.id),
+    access_level: text().$type<'reader' | 'editor'>().notNull(),
+    rights_valid_until: timestamp({ withTimezone: true }).notNull(),
+    expires_at: timestamp({ withTimezone: true }).notNull(),
+    decision_seq: bigint({ mode: 'bigint' }).notNull().default(sql`0`),
+  },
+  (t) => [
+    check(
+      'session_access_level',
+      sql`${t.access_level} IN ('reader','editor')`,
+    ),
+  ],
+);
+
+export const oidcAttempts = pgTable('oidc_attempts', {
+  state: text().primaryKey(),
+  seq: bigint({ mode: 'bigint' }).generatedAlwaysAsIdentity().notNull(),
+  browser_hash: text().notNull(),
+  nonce: text().notNull(),
+  verifier: text().notNull(),
+  return_path: text().notNull(),
+  started_at: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  session_hash: text().references(() => atlasSessions.token_hash, {
+    onDelete: 'cascade',
+  }),
+});
+
 export const auditEvents = pgTable(
   'audit_events',
   {
@@ -333,6 +377,7 @@ export const auditEvents = pgTable(
     origin: text({ enum: origins }).notNull(),
     actor_kind: text().notNull(),
     actor_label: text(),
+    actor_user_id: uuid().references(() => atlasUsers.id),
     comment: text(),
     revision: integer().notNull(),
     reverted_to_revision: integer(),
@@ -344,6 +389,10 @@ export const auditEvents = pgTable(
     check(
       'audit_target',
       sql`(${table.object_type} IS NOT NULL AND ${table.object_id} IS NOT NULL AND ${table.diagram_id} IS NULL) OR (${table.object_type} IS NULL AND ${table.object_id} IS NULL AND ${table.diagram_id} IS NOT NULL)`,
+    ),
+    check(
+      'audit_user',
+      sql`(${table.actor_kind} = 'user') = (${table.actor_user_id} IS NOT NULL)`,
     ),
     unique('audit_seq').on(table.seq),
     index('audit_object').on(table.object_type, table.object_id),

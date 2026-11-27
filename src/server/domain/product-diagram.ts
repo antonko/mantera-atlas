@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
+import type { WebContext } from './catalog';
 import {
   type DiagramLayout,
   type DiagramObject,
@@ -59,6 +60,7 @@ export async function saveProductLayout(
   productId: string,
   expected: number,
   input: unknown,
+  author: WebContext,
 ) {
   return saveDiagramLayout(
     pool,
@@ -66,6 +68,7 @@ export async function saveProductLayout(
     productId,
     expected,
     input,
+    author,
     readDiagram,
   );
 }

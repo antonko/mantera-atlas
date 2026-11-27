@@ -7,7 +7,7 @@ import {
   getProductDiagram,
   saveProductLayout,
 } from '@/server/domain/product-diagram';
-import { clearCatalog } from './catalog-fixtures';
+import { clearCatalog, testEditor } from './catalog-fixtures';
 
 const pool = createPool('TEST_DATABASE_URL');
 afterAll(() => pool.end());
@@ -17,7 +17,7 @@ test('product graph scopes dependencies and integrations, restores only current 
   const create = (
     type: Parameters<typeof createEntity>[1],
     fields: Record<string, unknown>,
-  ) => createEntity(pool, type, fields, { origin: 'web' });
+  ) => createEntity(pool, type, fields, { origin: 'import' });
   const product = await create('Product', { name: 'Product' });
   const ext = await create('ExternalSystem', { name: 'External' });
   const sibling = await create('Service', { name: 'Outside' });
@@ -56,7 +56,7 @@ test('product graph scopes dependencies and integrations, restores only current 
     old.id,
     'archive',
     { expected_revision: 1 },
-    { origin: 'web' },
+    { origin: 'import' },
   );
   const graph = await getProductDiagram(pool, product.id);
   expect(graph.revision).toBe(0);
@@ -93,9 +93,10 @@ test('product graph scopes dependencies and integrations, restores only current 
   const positions = Object.fromEntries(
     graph.nodes.map((n, i) => [n.id, { x: i * 270, y: 20 }]),
   );
+  const author = await testEditor(pool);
   const layout = { positions, viewport: { x: 40, y: 25, zoom: 0.8 } };
   const saves = await Promise.allSettled(
-    [0, 1].map(() => saveProductLayout(pool, product.id, 0, layout)),
+    [0, 1].map(() => saveProductLayout(pool, product.id, 0, layout, author)),
   );
   expect(saves.filter((s) => s.status === 'fulfilled')).toHaveLength(1);
   expect(saves.find((s) => s.status === 'rejected')).toMatchObject({
@@ -118,13 +119,19 @@ test('product graph scopes dependencies and integrations, restores only current 
   expect(next).toMatchObject(positions);
   expect(next[added.id]).not.toEqual(positions[ui.id]);
   await expect(
-    saveProductLayout(pool, product.id, 1, layout),
+    saveProductLayout(pool, product.id, 1, layout, author),
   ).rejects.toMatchObject({ status: 409 });
   expect(
-    await saveProductLayout(pool, product.id, 1, {
-      ...layout,
-      positions: next,
-    }),
+    await saveProductLayout(
+      pool,
+      product.id,
+      1,
+      {
+        ...layout,
+        positions: next,
+      },
+      author,
+    ),
   ).toBe(2);
   expect(
     (

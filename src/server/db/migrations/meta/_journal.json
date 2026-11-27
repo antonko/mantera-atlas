@@ -57,6 +57,13 @@
       "when": 1795617525213,
       "tag": "0007_architecture_layout",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795786151634,
+      "tag": "0008_sso",
+      "breakpoints": true
     }
   ]
 }

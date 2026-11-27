@@ -6,6 +6,7 @@ import css from './diagram-canvas.module.css';
 import type { useDiagramSave } from './use-diagram-save';
 
 export function DiagramPanel({
+  canEdit,
   label,
   summary,
   saveState: { message, failed, conflict },
@@ -14,6 +15,7 @@ export function DiagramPanel({
   arranging,
   children,
 }: {
+  canEdit: boolean;
   label: string;
   summary: ReactNode;
   saveState: Pick<
@@ -80,15 +82,17 @@ export function DiagramPanel({
               {conflict ? 'Загрузить версию' : 'Повторить'}
             </Button>
           )}
-          <Button
-            variant="default"
-            size="xs"
-            loading={arranging}
-            disabled={conflict}
-            onClick={onArrange}
-          >
-            Авторазмещение
-          </Button>
+          {canEdit && (
+            <Button
+              variant="default"
+              size="xs"
+              loading={arranging}
+              disabled={conflict}
+              onClick={onArrange}
+            >
+              Авторазмещение
+            </Button>
+          )}
           <ActionIcon
             variant="default"
             size="input-xs"

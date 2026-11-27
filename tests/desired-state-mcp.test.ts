@@ -9,6 +9,7 @@ import {
   objectTypes,
 } from '@/server/domain/catalog-schema';
 import { creationOrder } from '@/server/domain/desired-state';
+import { loginAs } from './auth-fixtures';
 import { callTool, clearCatalog, mcpRequest } from './catalog-fixtures';
 
 const original = process.env.DATABASE_URL;
@@ -20,6 +21,7 @@ beforeEach(async () => {
   process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
   await applyMigrations(pool);
   await clearCatalog(pool);
+  await loginAs(pool);
 });
 afterAll(async () => {
   await getDatabasePool().end();

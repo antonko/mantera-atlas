@@ -15,14 +15,14 @@ import {
   getServiceImpact,
   type ServiceImpact,
 } from '@/server/domain/service-impact';
-import { callTool, clearCatalog } from './catalog-fixtures';
+import { callTool, clearCatalog, testEditor } from './catalog-fixtures';
 
 const original = process.env.DATABASE_URL;
 afterEach(() => {
   process.env.DATABASE_URL = original;
 });
 const pool = createPool('TEST_DATABASE_URL');
-const context = { origin: 'web' as const };
+const context = { origin: 'import' as const };
 beforeEach(async () => {
   process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
   await applyMigrations(pool);
@@ -268,12 +268,18 @@ test('service impact lists dependents without changing the catalog', async () =>
 
   const diagram = await getServiceDiagram(pool, auth.id);
   expect(diagram.nodes.map((node) => node.id)).toContain(api.id);
-  await saveServiceLayout(pool, auth.id, diagram.revision, {
-    positions: Object.fromEntries(
-      diagram.nodes.map((node) => [node.id, { x: 12, y: 24 }]),
-    ),
-    viewport: { x: 1, y: 2, zoom: 1 },
-  });
+  await saveServiceLayout(
+    pool,
+    auth.id,
+    diagram.revision,
+    {
+      positions: Object.fromEntries(
+        diagram.nodes.map((node) => [node.id, { x: 12, y: 24 }]),
+      ),
+      viewport: { x: 1, y: 2, zoom: 1 },
+    },
+    await testEditor(pool),
+  );
   const before = await getServiceDiagram(pool, auth.id);
   const events = async () =>
     Number(

@@ -5,6 +5,7 @@ export type SaveResult =
   | { ok: false; message: string; conflict: boolean };
 
 export function useDiagramSave(
+  canEdit: boolean,
   revision: number,
   save: (revision: number, layout: DiagramLayout) => Promise<SaveResult>,
 ) {
@@ -15,7 +16,7 @@ export function useDiagramSave(
   const [conflict, setConflict] = useState(false);
   const [failed, setFailed] = useState(false);
   async function persist(layout: DiagramLayout) {
-    if (conflict) return;
+    if (!canEdit || conflict) return;
     pending.current = layout;
     if (saving.current) return;
     saving.current = true;

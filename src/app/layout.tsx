@@ -6,7 +6,9 @@ import './globals.css';
 import { ColorSchemeScript, mantineHtmlProps } from '@mantine/core';
 import type { Metadata } from 'next';
 import localFont from 'next/font/local';
+import { headers } from 'next/headers';
 import { AppShell } from '@/components/shell/app-shell';
+import { currentSession } from '@/server/auth/session';
 import { ThemeProvider } from '@/theme/provider';
 
 const halvar = localFont({
@@ -27,11 +29,13 @@ export const metadata: Metadata = {
   description: 'Системы, сервисы и инфраструктура в одном пространстве',
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const path = (await headers()).get('x-atlas-path')?.split('?')[0];
+  const user = path === '/login' ? undefined : await currentSession();
   return (
     <html lang="ru" {...mantineHtmlProps} className={halvar.variable}>
       <head>
@@ -39,7 +43,7 @@ export default function RootLayout({
       </head>
       <body>
         <ThemeProvider>
-          <AppShell>{children}</AppShell>
+          {user ? <AppShell user={user}>{children}</AppShell> : children}
         </ThemeProvider>
       </body>
     </html>

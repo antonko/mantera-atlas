@@ -35,3 +35,49 @@ export function databaseConfig(
     throw new Error(`${name}_INVALID`);
   }
 }
+
+export function oidcConfig(env: Environment = process.env) {
+  function required(key: string) {
+    const value = env[key];
+    if (!value?.trim()) throw new Error('OIDC_CONFIG_INVALID');
+    return value;
+  }
+  const origin = required('ATLAS_ORIGIN');
+  const issuer = required('OIDC_ISSUER');
+  const local =
+    env.APP_ENV === 'development' &&
+    origin === 'http://localhost:3000' &&
+    issuer === 'http://oidc.atlas.test:8080/atlas';
+  try {
+    const base = new URL(origin);
+    const provider = new URL(issuer);
+    if (
+      base.origin !== origin ||
+      provider.username ||
+      provider.password ||
+      provider.search ||
+      provider.hash ||
+      (!local && (base.protocol !== 'https:' || provider.protocol !== 'https:'))
+    ) {
+      throw new Error();
+    }
+  } catch {
+    throw new Error('OIDC_CONFIG_INVALID');
+  }
+  const scopes = required('OIDC_SCOPES');
+  const reader = required('OIDC_READER_GROUP');
+  const editor = required('OIDC_EDITOR_GROUP');
+  if (!scopes.split(/\s+/).includes('openid') || reader === editor)
+    throw new Error('OIDC_CONFIG_INVALID');
+  return {
+    origin,
+    issuer,
+    local,
+    scopes,
+    reader,
+    editor,
+    clientId: required('OIDC_CLIENT_ID'),
+    secret: required('OIDC_CLIENT_SECRET'),
+    groupsClaim: required('OIDC_GROUPS_CLAIM'),
+  };
+}

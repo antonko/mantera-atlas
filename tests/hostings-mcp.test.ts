@@ -1,9 +1,11 @@
 import { afterAll, afterEach, beforeEach, expect, test } from 'vitest';
-import { POST } from '@/app/api/mcp/route';
+import { DELETE, GET, POST } from '@/app/api/mcp/route';
+import { saveEntity } from '@/app/catalog/actions';
 import { createPool, getDatabasePool } from '@/server/db/client';
 import { applyMigrations } from '@/server/db/migrate';
 import { getHosting } from '@/server/domain/hostings';
-import { clearCatalog } from './catalog-fixtures';
+import { browserToken, loginAs } from './auth-fixtures';
+import { callTool, clearCatalog } from './catalog-fixtures';
 
 const original = process.env.DATABASE_URL;
 afterEach(() => {
@@ -14,6 +16,7 @@ beforeEach(async () => {
   process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
   await applyMigrations(pool);
   await clearCatalog(pool);
+  await loginAs(pool);
 });
 afterAll(async () => {
   await getDatabasePool().end();
@@ -39,54 +42,8 @@ type ToolData = {
   slug?: string;
 };
 
-const call = async (
-  name: string,
-  args: unknown = {},
-  agent?: string,
-): Promise<{ ok: boolean; data: ToolData; raw: string }> => {
-  const headers: Record<string, string> = {
-    'content-type': 'application/json',
-    accept: 'application/json, text/event-stream',
-  };
-  if (agent !== undefined) headers['x-atlas-agent'] = agent;
-  const response = await POST(
-    new Request('http://atlas/api/mcp', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'tools/call',
-        params: { name, arguments: args },
-      }),
-    }),
-  );
-  const body = await response.text();
-  const payload = body.includes('data:')
-    ? JSON.parse(
-        body
-          .split('\n')
-          .find((line) => line.startsWith('data: '))
-          ?.slice(6) ?? '{}',
-      )
-    : JSON.parse(body);
-  if (payload.error)
-    return {
-      ok: false as const,
-      data: { error: payload.error } as ToolData,
-      raw: body,
-    };
-  const result = payload.result;
-  const text = result.content[0].text as string;
-  const data = (() => {
-    try {
-      return JSON.parse(text) as ToolData;
-    } catch {
-      return { error: { code: 'VALIDATION_ERROR' } } as ToolData;
-    }
-  })();
-  return { ok: result.isError !== true, data, raw: body };
-};
+const call = (name: string, args: unknown = {}, agent?: string) =>
+  callTool<ToolData>(name, args, agent);
 
 test('MCP repeats the hosting cycle and records the agent', async () => {
   const created = await call(
@@ -239,4 +196,46 @@ test('MCP rejects invalid input, duplicate slug and the removed audit origin', a
   expect(journal.data.items).toMatchObject([
     { origin: 'mcp', object_id: created.id },
   ]);
+});
+
+test('public transport denies every method before tool dispatch', async () => {
+  const count = async () =>
+    (await pool.query('SELECT count(*) FROM audit_events')).rows;
+  const before = await count();
+  for (const headers of [
+    new Headers(),
+    new Headers({ 'x-atlas-agent': 'agent' }),
+    new Headers({ cookie: 'atlas_session=' + browserToken }),
+  ]) {
+    for (const [method, handle] of Object.entries({ GET, POST, DELETE })) {
+      for (const operation of ['tools/list', 'get_hosting', 'create_hosting']) {
+        const body =
+          operation === 'tools/list'
+            ? { method: operation }
+            : {
+                method: 'tools/call',
+                params: { name: operation, arguments: {} },
+              };
+        const response = await handle(
+          new Request('http://atlas/api/mcp', {
+            method,
+            headers,
+            body:
+              method === 'POST'
+                ? JSON.stringify({ jsonrpc: '2.0', id: 1, ...body })
+                : undefined,
+          }),
+        );
+        expect(response.status).toBe(403);
+        expect(await response.text()).toBe('');
+      }
+    }
+  }
+  expect(await count()).toEqual(before);
+  expect(
+    await saveEntity('Team', null, { name: 'Команда редактора' }),
+  ).toMatchObject({ ok: true });
+  expect(
+    (await pool.query('SELECT actor_kind, origin FROM audit_events')).rows,
+  ).toEqual([{ actor_kind: 'user', origin: 'web' }]);
 });

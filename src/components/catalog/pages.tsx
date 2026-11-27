@@ -8,6 +8,7 @@ import { LoadError } from '@/components/hostings/load-error';
 import { ContentState } from '@/components/ui/content-state';
 import { MarkdownContent } from '@/components/ui/markdown';
 import { PageHeader } from '@/components/ui/page-header';
+import { requirePage } from '@/server/auth/session';
 import { getDatabasePool } from '@/server/db/client';
 import {
   getEntityRelations,
@@ -33,6 +34,7 @@ export async function EntityPage({
   slug: string;
   tab?: string | string[];
 }) {
+  const canEdit = (await requirePage()).access_level === 'editor';
   if (!slugSchema.safeParse(slug).success) notFound();
   try {
     const pool = getDatabasePool();
@@ -40,6 +42,7 @@ export async function EntityPage({
     const relations = await getEntityRelations(pool, type, object);
     return (
       <EntityDetails
+        canEdit={canEdit}
         key={object.id}
         entity={object}
         type={type}
@@ -51,14 +54,19 @@ export async function EntityPage({
         }
         diagram={
           type === 'Product' && tab === 'diagram' ? (
-            <ProductDiagramView id={object.id} name={object.name} />
+            <ProductDiagramView
+              canEdit={canEdit}
+              id={object.id}
+              name={object.name}
+            />
           ) : type === 'Service' && tab === 'diagram' ? (
-            <ServiceDiagramView id={object.id} />
+            <ServiceDiagramView canEdit={canEdit} id={object.id} />
           ) : null
         }
         impact={
           type === 'Service' && tab === 'impact' ? (
             <Suspense
+              key="impact"
               fallback={
                 <ContentState
                   kind="loading"
@@ -74,6 +82,7 @@ export async function EntityPage({
         history={
           tab === 'history' && (
             <Suspense
+              key="history"
               fallback={
                 <ContentState
                   kind="loading"
@@ -82,7 +91,7 @@ export async function EntityPage({
                 />
               }
             >
-              <EntityHistory object={object} type={type} />
+              <EntityHistory canEdit={canEdit} object={object} type={type} />
             </Suspense>
           )
         }
@@ -99,13 +108,14 @@ export async function EntityPage({
     );
   }
 }
-export function CatalogPage({
+export async function CatalogPage({
   type,
   query: { create: _create, ...query },
 }: {
   type: Exclude<ObjectType, 'Hosting'>;
   query: Record<string, string | string[] | undefined>;
 }) {
+  const canEdit = (await requirePage()).access_level === 'editor';
   if (type === 'Team')
     query = {
       page: query.page,
@@ -118,7 +128,7 @@ export function CatalogPage({
   return (
     <>
       <PageHeader title={catalogTitles[type]}>
-        <CreateEntityButton type={type} />
+        {canEdit && <CreateEntityButton type={type} />}
       </PageHeader>
       <EntityList
         key={type}

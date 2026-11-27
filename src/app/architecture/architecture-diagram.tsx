@@ -91,12 +91,14 @@ function blocks(
   }));
 }
 export function ArchitectureDiagram({
+  canEdit,
   layout,
   saved,
   revision,
 }: {
   layout: ArchitectureLayout;
   saved: DiagramLayout | null;
+  canEdit: boolean;
   revision: number;
 }) {
   const automatic = useMemo(
@@ -118,7 +120,7 @@ export function ArchitectureDiagram({
   const [nodes, setNodes] = useState(() => blocks(layout, initial));
   const current = useRef(nodes);
   const flow = useRef<ReactFlowInstance<Block, Arrow>>(null);
-  const saveState = useDiagramSave(revision, saveArchitecture);
+  const saveState = useDiagramSave(canEdit, revision, saveArchitecture);
   const { persist, conflict } = saveState;
   function save(view = flow.current?.getViewport()) {
     if (view)
@@ -196,6 +198,7 @@ export function ArchitectureDiagram({
   }
   return (
     <DiagramPanel
+      canEdit={canEdit}
       label="Общая схема архитектуры"
       summary={
         <span className={styles.legend}>
@@ -219,7 +222,7 @@ export function ArchitectureDiagram({
         edges={edges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
-        nodesDraggable={!conflict}
+        nodesDraggable={canEdit && !conflict}
         snapToGrid
         snapGrid={diagramGrid}
         nodesConnectable={false}

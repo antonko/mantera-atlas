@@ -27,7 +27,7 @@ jobs:
           import { randomBytes } from 'node:crypto';
           import { writeFileSync } from 'node:fs';
           const [admin,app,test]=Array.from({length:3},()=>randomBytes(20).toString('hex'));
-          writeFileSync('.env',`APP_ENV=development\nPOSTGRES_PASSWORD=${admin}\nATLAS_APP_PASSWORD=${app}\nATLAS_TEST_PASSWORD=${test}\nDATABASE_URL=postgresql://atlas_app:${app}@localhost:5432/atlas_dev\nTEST_DATABASE_URL=postgresql://atlas_test_owner:${test}@localhost:5432/atlas_test\n`,{mode:0o600});
+          writeFileSync('.env',`APP_ENV=development\nOIDC_CLIENT_SECRET=${randomBytes(32).toString('hex')}\nPOSTGRES_PASSWORD=${admin}\nATLAS_APP_PASSWORD=${app}\nATLAS_TEST_PASSWORD=${test}\nDATABASE_URL=postgresql://atlas_app:${app}@localhost:5432/atlas_dev\nTEST_DATABASE_URL=postgresql://atlas_test_owner:${test}@localhost:5432/atlas_test\n`,{mode:0o600});
           JS
           docker compose up -d --wait db
       - run: pnpm install --frozen-lockfile
@@ -35,7 +35,7 @@ jobs:
       - run: pnpm check
       - name: Сброс, сохранность, backup и restore
         run: node --env-file=.env scripts/verify-infrastructure.mjs
-      - name: Сборка без переменных БД
+      - name: Сборка без секретов БД и SSO
         run: |
           mv .env .env.saved
           trap 'mv .env.saved .env' EXIT

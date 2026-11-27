@@ -58,8 +58,17 @@ try {
   }
   const page = await fetch('http://127.0.0.1:3001');
   assert.equal(page.status, 200);
+  assert.match(page.headers.get('cache-control') ?? '', /private/);
+  assert.match(page.headers.get('cache-control') ?? '', /no-store/);
   const html = await page.text();
-  assert.ok(html.includes('Основа для Atlas'));
+  assert.equal(new URL(page.url).pathname, '/login');
+  assert.ok(html.includes('Вход в Atlas'));
+  for (const method of ['GET', 'POST', 'DELETE']) {
+    assert.equal(
+      (await fetch('http://127.0.0.1:3001/api/mcp', { method })).status,
+      403,
+    );
+  }
   const css = html.match(/href="([^"]+\.css[^"]*)"/);
   assert.ok(css);
   assert.equal(
@@ -77,7 +86,7 @@ try {
     name,
     'node',
     '-e',
-    "const fs=require('fs');for(const p of ['node_modules/typescript','node_modules/vitest','node_modules/drizzle-kit','dist/db-reset.cjs','.env'])if(fs.existsSync(p))process.exit(1)",
+    "const fs=require('fs');for(const p of ['node_modules/typescript','node_modules/vitest','node_modules/drizzle-kit','dist/db-reset.cjs','scripts/docker/oidc.json','.env'])if(fs.existsSync(p))process.exit(1)",
   ]);
   console.log(
     'PASS: same runner migrates twice, HTTP page/health/static assets, non-root UID, no dev tools/secrets',

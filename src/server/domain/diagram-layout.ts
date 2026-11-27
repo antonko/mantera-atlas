@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
+import type { WebContext } from './catalog';
 import type {
   dataResourceKinds,
   hostRuntimes,
@@ -67,6 +68,7 @@ export async function saveDiagramLayout(
   objectId: string,
   expected: number,
   input: unknown,
+  author: WebContext,
   read: (db: Pool | PoolClient, id: string) => Promise<DiagramSnapshot>,
 ) {
   const id = z.uuid().parse(objectId);
@@ -108,14 +110,16 @@ export async function saveDiagramLayout(
       [diagram.id, layout.positions],
     );
     await db.query(
-      `INSERT INTO audit_events(transaction_id,diagram_id,action,origin,actor_kind,revision,changed_fields,before,after)
-      VALUES(gen_random_uuid(),$1,$2,'web','anonymous',$3,ARRAY['positions','viewport'],$4,$5)`,
+      `INSERT INTO audit_events(transaction_id,diagram_id,action,origin,actor_kind,revision,changed_fields,before,after,actor_user_id,actor_label)
+      VALUES(gen_random_uuid(),$1,$2,'web','user',$3,ARRAY['positions','viewport'],$4,$5,$6,$7)`,
       [
         diagram.id,
         expected ? 'update' : 'create',
         diagram.revision,
         current.layout,
         layout,
+        author.actor_user_id,
+        author.actor_label,
       ],
     );
     await db.query('COMMIT');

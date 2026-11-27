@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>Тестовый вход — Atlas</title>
+    <style>
+      :root {
+        --ground: #eaeef6;
+        --surface: #fff;
+        --text: #3e4252;
+        --muted: #636a80;
+        --border: #d3d8e5;
+        --accent: #087f8c;
+        --accent-hover: #066b76;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --ground: #0c0d14;
+          --surface: #1d202d;
+          --text: #e4e8f1;
+          --muted: #a7aec0;
+          --border: #434959;
+        }
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; padding: 32px 16px; background: var(--ground); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+      main { max-width: 480px; margin: 0 auto; padding: 24px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+      h1 { margin: 0 0 8px; font-size: 26px; line-height: 1.2; }
+      p { margin: 0 0 24px; color: var(--muted); }
+      form { display: grid; gap: 12px; }
+      button { width: 100%; padding: 12px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+      button:hover { border-color: var(--accent); }
+      button:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+      button:first-child { background: var(--accent); border-color: var(--accent); color: #fff; }
+      button:first-child:hover { background: var(--accent-hover); }
+      strong, span { display: block; }
+      span { margin-top: 4px; font-size: 14px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Тестовый вход в Atlas</h1>
+      <p>Выберите учётную запись для локальной разработки.</p>
+      <form method="post">
+        <button type="submit" name="username" value="editor">
+          <strong>Редактор</strong>
+          <span>Чтение и изменение каталога</span>
+        </button>
+        <button type="submit" name="username" value="reader">
+          <strong>Читатель</strong>
+          <span>Просмотр без изменений</span>
+        </button>
+        <button type="submit" name="username" value="no-access">
+          <strong>Без доступа</strong>
+          <span>Проверка отказа во входе</span>
+        </button>
+      </form>
+    </main>
+  </body>
+</html>

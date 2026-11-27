@@ -1,6 +1,7 @@
 'use server';
 import { refresh } from 'next/cache';
 import { arrangeService } from '@/components/diagrams/automatic-layout';
+import { editorContext, requireAccess } from '@/server/auth/session';
 import { getDatabasePool } from '@/server/db/client';
 import type { DiagramLayout } from '@/server/domain/diagram-layout';
 import { reportPublicError } from '@/server/domain/errors';
@@ -15,11 +16,13 @@ export async function saveServiceDiagram(
   layout: DiagramLayout,
 ) {
   try {
+    const author = await editorContext();
     const savedRevision = await saveServiceLayout(
       getDatabasePool(),
       service,
       revision,
       layout,
+      author,
     );
     refresh();
     return { ok: true as const, revision: savedRevision };
@@ -28,12 +31,14 @@ export async function saveServiceDiagram(
     return {
       ok: false as const,
       message: failure.error.message,
+      status: failure.status,
       conflict: failure.status === 409,
     };
   }
 }
 
 export async function arrangeServiceDiagram(service: string) {
+  await requireAccess();
   const graph = await getServiceDiagram(getDatabasePool(), service);
   return arrangeService(graph);
 }

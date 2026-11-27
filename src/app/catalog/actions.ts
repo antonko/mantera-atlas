@@ -1,5 +1,6 @@
 'use server';
 import { z } from 'zod';
+import { editorContext, requireAccess } from '@/server/auth/session';
 import { getDatabasePool } from '@/server/db/client';
 import {
   createEntity,
@@ -16,6 +17,7 @@ import { reportPublicError } from '@/server/domain/errors';
 
 async function run<T>(name: string, operation: () => Promise<T>) {
   try {
+    await requireAccess();
     return { ok: true as const, value: await operation() };
   } catch (error) {
     return {
@@ -29,11 +31,12 @@ export async function saveEntity(
   id: string | null,
   input: unknown,
 ) {
-  return run('saveEntity', () => {
+  return run('saveEntity', async () => {
+    const author = await editorContext();
     const type = objectTypeSchema.parse(rawType);
     return id
-      ? updateEntity(getDatabasePool(), type, id, input, { origin: 'web' })
-      : createEntity(getDatabasePool(), type, input, { origin: 'web' });
+      ? updateEntity(getDatabasePool(), type, id, input, author)
+      : createEntity(getDatabasePool(), type, input, author);
   });
 }
 export async function entityOperation(
@@ -42,16 +45,17 @@ export async function entityOperation(
   rawAction: unknown,
   input: unknown,
 ) {
-  return run('entityOperation', () =>
-    operateEntity(
+  return run('entityOperation', async () => {
+    const author = await editorContext();
+    return operateEntity(
       getDatabasePool(),
       objectTypeSchema.parse(rawType),
       id,
       z.enum(['archive', 'restore', 'revert']).parse(rawAction),
       input,
-      { origin: 'web' },
-    ),
-  );
+      author,
+    );
+  });
 }
 export async function loadEntityHistory(
   rawType: unknown,

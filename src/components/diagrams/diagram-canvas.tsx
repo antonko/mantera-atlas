@@ -62,6 +62,7 @@ const edgeTypes = {
     ),
 };
 export function DiagramCanvas({
+  canEdit,
   id,
   label,
   summary,
@@ -84,6 +85,7 @@ export function DiagramCanvas({
   initial: Record<string, Point>;
   automatic?: Record<string, Point>;
   viewport?: Viewport;
+  canEdit: boolean;
   revision: number;
   save: (
     id: string,
@@ -110,7 +112,7 @@ export function DiagramCanvas({
   const [arranging, setArranging] = useState(false);
   const scheme = useComputedColorScheme('light');
   const mounted = useMounted();
-  const saveState = useDiagramSave(revision, (version, layout) =>
+  const saveState = useDiagramSave(canEdit, revision, (version, layout) =>
     save(id, version, layout),
   );
   const { persist, conflict, setMessage, reportConflict } = saveState;
@@ -170,6 +172,7 @@ export function DiagramCanvas({
   );
   return (
     <DiagramPanel
+      canEdit={canEdit}
       label={label}
       summary={summary}
       saveState={saveState}
@@ -229,7 +232,7 @@ export function DiagramCanvas({
         edgesReconnectable={false}
         deleteKeyCode={null}
         multiSelectionKeyCode={null}
-        nodesDraggable={!conflict && !arranging}
+        nodesDraggable={canEdit && !conflict && !arranging}
         snapToGrid
         snapGrid={diagramGrid}
         colorMode={mounted ? scheme : 'light'}

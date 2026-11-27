@@ -108,7 +108,7 @@ test('CRUD keeps UUID, slug, all fields, external keys and hosting isolation', a
       hosting_identifier: 'shop@example.com',
       organization_id: newOwner.id,
     },
-    { origin: 'web' },
+    { origin: 'import' },
   );
   expect(await getHosting(pool, first.id)).toMatchObject({
     hosting_identifier: 'shop@example.com',
@@ -140,8 +140,8 @@ test('CRUD keeps UUID, slug, all fields, external keys and hosting isolation', a
   expect(secondPage.items).toHaveLength(1);
   expect(secondPage.items[0].id).not.toBe(firstPage.items[0].id);
   expect((await getHostingHistory(pool, first.id)).items[0]).toMatchObject({
-    origin: 'web',
-    actor_kind: 'anonymous',
+    origin: 'import',
+    actor_kind: 'system',
     revision: 2,
     changed_fields: expect.arrayContaining([
       'name',
@@ -322,7 +322,7 @@ test('archive, restore and revert append history with correct snapshots, filters
       target_revision: 1,
       comment: 'Вернуть',
     },
-    { origin: 'web' },
+    { origin: 'import' },
   );
   expect(reverted).toMatchObject({
     name: account.name,

@@ -5,6 +5,7 @@ import { HostingList } from '@/components/hostings/hosting-list';
 import { LoadError } from '@/components/hostings/load-error';
 import { ContentState } from '@/components/ui/content-state';
 import { PageHeader } from '@/components/ui/page-header';
+import { requirePage } from '@/server/auth/session';
 import { getDatabasePool } from '@/server/db/client';
 import { getListSummaries } from '@/server/domain/catalog';
 import { reportPublicError } from '@/server/domain/errors';
@@ -15,15 +16,16 @@ const title = catalogTitles.Hosting;
 export const metadata = { title };
 
 export const dynamic = 'force-dynamic';
-export default function HostingsPage({
+export default async function HostingsPage({
   searchParams,
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  const canEdit = (await requirePage()).access_level === 'editor';
   return (
     <>
       <PageHeader title={title}>
-        <CreateEntityButton type="Hosting" />
+        {canEdit && <CreateEntityButton type="Hosting" />}
       </PageHeader>
       <section>
         <Suspense

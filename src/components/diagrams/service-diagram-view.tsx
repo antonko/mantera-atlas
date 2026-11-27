@@ -9,7 +9,13 @@ import { DiagramCanvas } from './diagram-canvas';
 import { serviceFrames } from './frames';
 import { initialLayout } from './positions';
 
-export async function ServiceDiagramView({ id }: { id: string }) {
+export async function ServiceDiagramView({
+  id,
+  canEdit,
+}: {
+  id: string;
+  canEdit: boolean;
+}) {
   const graph = await getServiceDiagram(getDatabasePool(), id);
   const dependencies = graph.edges.filter(
     (edge) => edge.relation === 'depends_on',
@@ -19,6 +25,7 @@ export async function ServiceDiagramView({ id }: { id: string }) {
     graph.nodes.filter((object) => object.kind === kind).length;
   return (
     <DiagramCanvas
+      canEdit={canEdit}
       id={id}
       label="Схема сервиса"
       summary={`Зависит от · ${dependencies.length - incoming}　 Зависят от сервиса · ${incoming}　 Хранилища · ${count('DataResource')}　 Внешние · ${count('ExternalSystem')}`}

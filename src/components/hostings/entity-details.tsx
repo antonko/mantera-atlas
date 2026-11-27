@@ -91,6 +91,7 @@ const serviceOverviewRoles = [
 ];
 
 export function EntityDetails({
+  canEdit,
   entity,
   type,
   relations,
@@ -99,6 +100,7 @@ export function EntityDetails({
   diagram,
   impact,
 }: {
+  canEdit: boolean;
   entity: Entity;
   type: ObjectType;
   relations?: Relations;
@@ -171,6 +173,7 @@ export function EntityDetails({
     });
   }
   function editButton(section: EditorScope) {
+    if (!canEdit) return null;
     const label =
       section === 'details' ? editLabels[type] : 'Редактировать связи';
     return (
@@ -789,7 +792,7 @@ export function EntityDetails({
         {hasImpact && <Tabs.Panel value="impact">{impact}</Tabs.Panel>}
         <Tabs.Panel value="history">{historySection}</Tabs.Panel>
       </Tabs>
-      {editor === 'details' && (
+      {canEdit && editor === 'details' && (
         <EditEntityDetails
           initial={entity}
           type={type}
@@ -797,7 +800,7 @@ export function EntityDetails({
           onUpdate={refreshEditor}
         />
       )}
-      {editor === 'relations' && (
+      {canEdit && editor === 'relations' && (
         <EditEntityRelations
           initial={entity}
           type={type}

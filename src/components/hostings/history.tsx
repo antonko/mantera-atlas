@@ -44,7 +44,8 @@ const originLabels: Record<AuditEvent['origin'], string> = {
 };
 
 const actorLabels = {
-  anonymous: 'anonymous',
+  user: 'Сотрудник',
+  anonymous: 'Посетитель',
   agent: 'Агент',
   system: 'Система',
 };
@@ -60,6 +61,14 @@ type RestoreVersion = (
   target: number,
   expected: number,
 ) => Promise<string | undefined>;
+
+function eventTitle(event: AuditEvent) {
+  if (event.object_type === null)
+    return event.owner_id
+      ? 'Раскладка схемы объекта'
+      : 'Раскладка общей архитектуры';
+  return entityLabels[event.object_type] + ' · ' + event.after.name;
+}
 
 function visibleEventFields(event: AuditEvent) {
   return event.object_type === 'Organization'
@@ -192,7 +201,7 @@ export function EventList({
                     </Group>
                     {!own && (
                       <Text span size="sm">
-                        {entityLabels[event.object_type]} · {event.after.name}
+                        {eventTitle(event)}
                       </Text>
                     )}
                     <Text span size="sm">
@@ -304,7 +313,7 @@ function EventDrawer({
       {event && (
         <Stack gap="lg" className={styles.historyDrawer}>
           <Stack gap={4}>
-            <Text fw={600}>{event.after.name}</Text>
+            <Text fw={600}>{eventTitle(event)}</Text>
             {object && !own && (
               <Text
                 component={Link}
@@ -315,7 +324,6 @@ function EventDrawer({
               </Text>
             )}
             <Text size="sm" c="dimmed">
-              {entityLabels[event.object_type]} ·{' '}
               {eventTime.format(new Date(event.occurred_at))} МСК
             </Text>
             {event.reverted_to_revision !== null && (
@@ -382,12 +390,22 @@ function EventDrawer({
               {[
                 ['Источник', originLabels[event.origin]],
                 [
-                  'Инициатор',
+                  'Автор',
                   event.actor_label
-                    ? `${event.actor_label} · ${event.actor_kind}${event.actor_kind === 'anonymous' ? ' (неподтверждённая подпись)' : ''}`
+                    ? `${event.actor_label} · ${actorLabels[event.actor_kind]}${event.actor_kind === 'anonymous' ? ' (неподтверждённая подпись)' : ''}`
                     : actorLabels[event.actor_kind],
                 ],
-                ['UUID объекта', event.object_id],
+                ...(event.actor_user_id
+                  ? [['UUID сотрудника', event.actor_user_id]]
+                  : []),
+                ...(event.object_type === null
+                  ? [
+                      ['UUID схемы', event.diagram_id],
+                      ...(event.owner_id
+                        ? [['UUID объекта', event.owner_id]]
+                        : []),
+                    ]
+                  : [['UUID объекта', event.object_id]]),
                 ['UUID события', event.event_id],
                 ['UUID транзакции', event.transaction_id],
                 ...(event.comment ? [['Комментарий', event.comment]] : []),
@@ -450,13 +468,14 @@ type HistoryPage = {
 };
 
 export function CatalogHistory({
+  canEdit,
   id,
   slug,
   type,
   revision,
   name,
   initial,
-}: HistoryObject & { slug: string; initial: HistoryPage }) {
+}: HistoryObject & { canEdit: boolean; slug: string; initial: HistoryPage }) {
   const router = useRouter();
   const [savedRevision, setSavedRevision] = useState(revision);
   const currentRevision = Math.max(revision, savedRevision);
@@ -576,7 +595,7 @@ export function CatalogHistory({
       <EventList
         items={data.items}
         object={{ id, type, name, revision: currentRevision }}
-        onRestore={restoreVersion}
+        onRestore={canEdit ? restoreVersion : undefined}
       />
       {page?.error && (
         <Alert color="red" role="alert">

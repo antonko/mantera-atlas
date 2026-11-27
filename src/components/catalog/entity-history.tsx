@@ -6,9 +6,11 @@ import type { Entity, ObjectType } from '@/server/domain/catalog-schema';
 import { reportPublicError } from '@/server/domain/errors';
 
 export async function EntityHistory({
+  canEdit,
   object,
   type,
 }: {
+  canEdit: boolean;
   object: Entity;
   type: ObjectType;
 }) {
@@ -19,6 +21,7 @@ export async function EntityHistory({
     });
     return (
       <CatalogHistory
+        canEdit={canEdit}
         initial={initial}
         id={object.id}
         revision={object.revision}

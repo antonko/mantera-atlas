@@ -342,7 +342,22 @@ function objectEvent<T extends ObjectType, S extends z.ZodType<Entity>>(
     after: snapshot,
   });
 }
+const layoutSnapshot = z.strictObject({
+  positions: z.record(
+    z.string(),
+    z.strictObject({ x: z.number(), y: z.number() }),
+  ),
+  viewport: z.strictObject({ x: z.number(), y: z.number(), zoom: z.number() }),
+});
 export const catalogEventSchema = z.discriminatedUnion('object_type', [
+  eventSchema.extend({
+    object_type: z.null(),
+    object_id: z.null(),
+    diagram_id: z.uuid(),
+    owner_id: z.uuid().nullable(),
+    before: layoutSnapshot.nullable(),
+    after: layoutSnapshot,
+  }),
   objectEvent('Hosting', hostingSchema),
   objectEvent('Team', teamSchema),
   objectEvent('Organization', organizationSchema),

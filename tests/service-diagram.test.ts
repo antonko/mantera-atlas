@@ -24,10 +24,10 @@ import {
   getServiceDiagram,
   saveServiceLayout,
 } from '@/server/domain/service-diagram';
-import { clearCatalog } from './catalog-fixtures';
+import { clearCatalog, testEditor } from './catalog-fixtures';
 
 const pool = createPool('TEST_DATABASE_URL');
-const context = { origin: 'web' as const };
+const context = { origin: 'import' as const };
 afterAll(() => pool.end());
 
 test('service diagram keeps neighbours inside their servers and saves the view', async () => {
@@ -317,6 +317,7 @@ test('service diagram keeps neighbours inside their servers and saves the view',
     member: false,
     product_name: 'Оплата',
   });
+  const author = await testEditor(pool);
   const productLayout = {
     positions: Object.fromEntries(
       productGraph.nodes.map((item, index) => [
@@ -331,6 +332,7 @@ test('service diagram keeps neighbours inside their servers and saves the view',
     product.id,
     0,
     productLayout,
+    author,
   );
   const serviceLayout = {
     positions: Object.fromEntries(
@@ -339,8 +341,8 @@ test('service diagram keeps neighbours inside their servers and saves the view',
     viewport: { x: 8, y: 12, zoom: 1 },
   };
   const first = await Promise.allSettled([
-    saveServiceLayout(pool, center.id, 0, serviceLayout),
-    saveServiceLayout(pool, center.id, 0, serviceLayout),
+    saveServiceLayout(pool, center.id, 0, serviceLayout, author),
+    saveServiceLayout(pool, center.id, 0, serviceLayout, author),
   ]);
   expect(first.filter((item) => item.status === 'fulfilled')).toHaveLength(1);
   const stored = await getServiceDiagram(pool, center.id);
@@ -383,15 +385,21 @@ test('service diagram keeps neighbours inside their servers and saves the view',
   expect(kept[center.id]).toEqual(serviceLayout.positions[center.id]);
   expect(kept[added.id]).not.toEqual(serviceLayout.positions[center.id]);
   await expect(
-    saveServiceLayout(pool, center.id, next.revision, serviceLayout),
+    saveServiceLayout(pool, center.id, next.revision, serviceLayout, author),
   ).rejects.toMatchObject({
     status: 409,
     body: { code: 'REVISION_CONFLICT' },
   });
-  const updated = await saveServiceLayout(pool, center.id, next.revision, {
-    positions: kept,
-    viewport: serviceLayout.viewport,
-  });
+  const updated = await saveServiceLayout(
+    pool,
+    center.id,
+    next.revision,
+    {
+      positions: kept,
+      viewport: serviceLayout.viewport,
+    },
+    author,
+  );
   expect(updated).toBe(next.revision + 1);
   const audit = await pool.query<{
     object_id: string | null;

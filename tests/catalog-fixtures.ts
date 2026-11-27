@@ -1,5 +1,14 @@
+import { createMcpHandler } from '@modelcontextprotocol/server';
 import type { Pool } from 'pg';
-import { POST } from '@/app/api/mcp/route';
+import { getDatabasePool } from '@/server/db/client';
+import { createInfrastructureServer } from '@/server/mcp/infrastructure';
+
+const internalTransport = createMcpHandler((ctx) =>
+  createInfrastructureServer(
+    getDatabasePool(),
+    ctx.requestInfo?.headers.get('x-atlas-agent') ?? null,
+  ),
+);
 
 export async function clearCatalog(pool: Pool) {
   await pool.query(`
@@ -21,7 +30,7 @@ export async function mcpRequest(
     accept: 'application/json, text/event-stream',
   };
   if (agent !== undefined) headers['x-atlas-agent'] = agent;
-  const response = await POST(
+  const response = await internalTransport.fetch(
     new Request('http://atlas/api/mcp', {
       method: 'POST',
       headers,
@@ -61,4 +70,17 @@ export async function callTool<T>(
     }
   })();
   return { ok: result.isError !== true, data, raw: body };
+}
+
+export async function testEditor(pool: Pool) {
+  const {
+    rows: [user],
+  } =
+    await pool.query(`INSERT INTO atlas_users(issuer,subject,display_name) VALUES('test','editor','Тестовый редактор')
+    ON CONFLICT(issuer,subject) DO UPDATE SET display_name=excluded.display_name RETURNING id,display_name`);
+  return {
+    origin: 'web' as const,
+    actor_user_id: String(user.id),
+    actor_label: String(user.display_name),
+  };
 }

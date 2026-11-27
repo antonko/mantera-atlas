@@ -1,0 +1,50 @@
+{
+  "interactiveLogin": true,
+  "loginPagePath": "/config/oidc-login.html",
+  "tokenCallbacks": [
+    {
+      "issuerId": "atlas",
+      "tokenExpiry": 600,
+      "requestMappings": [
+        {
+          "requestParam": "subject",
+          "match": "reader",
+          "claims": {
+            "sub": "local-reader",
+            "name": "Читатель Atlas",
+            "aud": ["atlas"],
+            "groups": ["atlas-read"]
+          }
+        },
+        {
+          "requestParam": "subject",
+          "match": "editor",
+          "claims": {
+            "sub": "local-editor",
+            "name": "Редактор Atlas",
+            "aud": ["atlas"],
+            "groups": ["atlas-write"]
+          }
+        },
+        {
+          "requestParam": "subject",
+          "match": "no-access",
+          "claims": {
+            "sub": "local-no-access",
+            "name": "Без доступа",
+            "aud": ["atlas"],
+            "groups": []
+          }
+        },
+        {
+          "requestParam": "subject",
+          "match": "*",
+          "claims": {
+            "aud": ["atlas"],
+            "groups": []
+          }
+        }
+      ]
+    }
+  ]
+}

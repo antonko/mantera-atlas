@@ -1,4 +1,16 @@
 services:
+  oidc:
+    image: ghcr.io/navikt/mock-oauth2-server:7.0.1
+    environment:
+      JSON_CONFIG_PATH: /config/oidc.json
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./scripts/docker/oidc.json:/config/oidc.json:ro
+      - ./scripts/docker/oidc-login.html:/config/oidc-login.html:ro
+    networks:
+      default:
+        aliases: [oidc.atlas.test]
   db:
     image: postgres:18.7-bookworm
     environment:
@@ -25,6 +37,14 @@ services:
       DATABASE_URL: ${DATABASE_URL:?Заполните DATABASE_URL}
       TEST_DATABASE_URL: ${TEST_DATABASE_URL:?Заполните TEST_DATABASE_URL}
       DB_HOST_OVERRIDE: db
+      ATLAS_ORIGIN: ${ATLAS_ORIGIN:-http://localhost:3000}
+      OIDC_ISSUER: ${OIDC_ISSUER:-http://oidc.atlas.test:8080/atlas}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-atlas}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_SCOPES: ${OIDC_SCOPES:-openid profile}
+      OIDC_GROUPS_CLAIM: ${OIDC_GROUPS_CLAIM:-groups}
+      OIDC_READER_GROUP: ${OIDC_READER_GROUP:-atlas-read}
+      OIDC_EDITOR_GROUP: ${OIDC_EDITOR_GROUP:-atlas-write}
     ports:
       - "127.0.0.1:3000:3000"
     healthcheck:

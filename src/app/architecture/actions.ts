@@ -1,5 +1,6 @@
 'use server';
 import { refresh } from 'next/cache';
+import { editorContext } from '@/server/auth/session';
 import { getDatabasePool } from '@/server/db/client';
 import { saveArchitectureLayout } from '@/server/domain/architecture-layout';
 import type { DiagramLayout } from '@/server/domain/diagram-layout';
@@ -9,10 +10,12 @@ export async function saveArchitecture(
   layout: DiagramLayout,
 ) {
   try {
+    const author = await editorContext();
     const savedRevision = await saveArchitectureLayout(
       getDatabasePool(),
       revision,
       layout,
+      author,
     );
     refresh();
     return { ok: true as const, revision: savedRevision };
@@ -25,6 +28,7 @@ export async function saveArchitecture(
     return {
       ok: false as const,
       message: failure.error.message,
+      status: failure.status,
       conflict: failure.status === 409,
     };
   }

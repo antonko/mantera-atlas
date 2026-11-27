@@ -1,10 +1,11 @@
 'use client';
 
-import { ActionIcon, Drawer, Text } from '@mantine/core';
+import { ActionIcon, Button, Drawer, Text } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import { ListIcon } from '@phosphor-icons/react/dist/ssr/List';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
+import type { UserSession } from '@/server/db/auth';
 import { ThemeToggle } from '@/theme/theme-toggle';
 import { CatalogSpotlight } from './catalog-spotlight';
 import { navigation, navigationLinks } from './navigation';
@@ -18,7 +19,13 @@ function Brand() {
   );
 }
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({
+  children,
+  user,
+}: {
+  children: React.ReactNode;
+  user: UserSession;
+}) {
   const pathname = usePathname();
   const router = useRouter();
   const [opened, { open, close }] = useDisclosure(false);
@@ -72,6 +79,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     </nav>
   );
 
+  const account = (
+    <div className={styles.sideFoot}>
+      <Text fw={500}>{user.display_name}</Text>
+      <Text size="sm">
+        {user.access_level === 'editor' ? 'Запись' : 'Чтение'}
+      </Text>
+      <form action="/auth/logout" method="post">
+        <Button variant="default" size="xs" type="submit">
+          Выйти
+        </Button>
+      </form>
+    </div>
+  );
   return (
     <div className={styles.shell}>
       <a href="#main" className={styles.skip}>
@@ -85,11 +105,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </Text>
         </div>
         {links()}
-        <div className={styles.sideFoot}>
-          <Text size="sm" c="dimmed">
-            Контур: Production
-          </Text>
-        </div>
+        {account}
       </aside>
       <div className={styles.workspace}>
         <header className={styles.header}>
@@ -143,6 +159,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         closeButtonProps={{ 'aria-label': 'Закрыть навигацию' }}
       >
         {links(true)}
+        {account}
       </Drawer>
     </div>
   );

@@ -12,3 +12,5 @@ coverage
 *.tsbuildinfo
 specs
 docs
+screenshots
+*.backup

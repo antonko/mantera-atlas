@@ -9,6 +9,7 @@ import {
 import { createPool, getDatabasePool } from '@/server/db/client';
 import { applyMigrations } from '@/server/db/migrate';
 import { getEntity, getEntityHistory } from '@/server/domain/catalog';
+import { loginAs } from './auth-fixtures';
 import { callTool, clearCatalog, mcpRequest } from './catalog-fixtures';
 
 const original = process.env.DATABASE_URL;
@@ -20,6 +21,7 @@ beforeEach(async () => {
   process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
   await applyMigrations(pool);
   await clearCatalog(pool);
+  await loginAs(pool);
 });
 afterAll(async () => {
   await getDatabasePool().end();
@@ -232,7 +234,7 @@ test('web actions use the same validation, revisions, relations and audit as MCP
   const history = await loadEntityHistory('Host', host.value.id, {});
   expect(history.ok && history.value.items[0]).toMatchObject({
     origin: 'web',
-    actor_kind: 'anonymous',
+    actor_kind: 'user',
   });
   expect(
     await entityOperation('Host', host.value.id, 'archive', {
