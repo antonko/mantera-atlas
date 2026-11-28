@@ -45,7 +45,7 @@ type ToolData = {
 const call = (name: string, args: unknown = {}, agent?: string) =>
   callTool<ToolData>(name, args, agent);
 
-test('MCP repeats the hosting cycle and records the agent', async () => {
+test('MCP repeats the hosting cycle and records the authenticated owner', async () => {
   const created = await call(
     'create_hosting',
     { name: 'MCP Account', hosting_kind: 'cloud-rental', provider: 'timeweb' },
@@ -116,10 +116,10 @@ test('MCP repeats the hosting cycle and records the agent', async () => {
   expect(events).toHaveLength(5);
   expect(
     events.every(
-      (event) => event.origin === 'mcp' && event.actor_kind === 'agent',
+      (event) => event.origin === 'mcp' && event.actor_kind === 'user',
     ),
   ).toBe(true);
-  expect(events.at(-1)?.actor_label).toBe('demo-agent');
+  expect(events.at(-1)?.actor_label).toBe('Тестовый редактор');
   const journal = await call('list_changes', { action: 'revert' });
   expect(journal.ok).toBe(true);
   expect(journal.data.items ?? []).toHaveLength(1);
@@ -135,7 +135,7 @@ test('MCP rejects invalid input, duplicate slug and the removed audit origin', a
   const created = blank.data as { id: string; slug: string };
   const history = await call('list_hosting_history', { id: created.id });
   expect(history.data.items ?? []).toMatchObject([
-    { actor_label: null, actor_kind: 'agent', origin: 'mcp' },
+    { actor_label: 'Тестовый редактор', actor_kind: 'user', origin: 'mcp' },
   ]);
   const duplicate = await call('create_hosting', {
     name: 'Other',
@@ -155,7 +155,7 @@ test('MCP rejects invalid input, duplicate slug and the removed audit origin', a
         'a'.repeat(201),
       )
     ).ok,
-  ).toBe(false);
+  ).toBe(true);
   for (const args of [
     { provider: 'timeweb' },
     { archived: 'all' },
@@ -226,8 +226,8 @@ test('public transport denies every method before tool dispatch', async () => {
                 : undefined,
           }),
         );
-        expect(response.status).toBe(403);
-        expect(await response.text()).toBe('');
+        expect(response.status).toBe(401);
+        expect(response.headers.get('www-authenticate')).toContain('Bearer');
       }
     }
   }

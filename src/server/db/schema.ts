@@ -340,6 +340,25 @@ export const atlasMcpKeys = pgTable('atlas_mcp_keys', {
     .default(sql`clock_timestamp()`),
 });
 
+export const atlasMcpGrants = pgTable(
+  'atlas_mcp_grants',
+  {
+    user_id: uuid()
+      .primaryKey()
+      .references(() => atlasUsers.id, { onDelete: 'cascade' }),
+    refresh_token_encrypted: text(),
+    access_level: text().$type<'reader' | 'editor'>(),
+    rights_valid_until: timestamp({ withTimezone: true }).notNull(),
+    decision_seq: bigint({ mode: 'bigint' }).notNull(),
+  },
+  (t) => [
+    check(
+      'mcp_grant_access_level',
+      sql`${t.access_level} IN ('reader','editor')`,
+    ),
+  ],
+);
+
 export const atlasSessions = pgTable(
   'atlas_sessions',
   {

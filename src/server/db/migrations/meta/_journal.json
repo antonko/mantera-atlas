@@ -71,6 +71,13 @@
       "when": 1795794796998,
       "tag": "0009_mcp_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795814731132,
+      "tag": "0010_mcp_grants",
+      "breakpoints": true
     }
   ]
 }

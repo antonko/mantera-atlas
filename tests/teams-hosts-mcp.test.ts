@@ -189,8 +189,8 @@ test('MCP exposes Team and Host lifecycle, filters, relations and shared history
   const history = await getEntityHistory(pool, 'Host', host.id);
   expect(history.items.at(-1)).toMatchObject({
     origin: 'mcp',
-    actor_kind: 'agent',
-    actor_label: 'catalog-agent',
+    actor_kind: 'user',
+    actor_label: 'Тестовый редактор',
   });
   expect(
     (await call('list_changes', { object_type: 'Host' })).data.items,
@@ -817,7 +817,7 @@ test('organization CRUD and its three source relations share validation and audi
       expect.objectContaining({
         action: 'create',
         object_id: id,
-        actor_label: 'catalog-agent',
+        actor_label: 'Тестовый редактор',
         origin: 'mcp',
       }),
       expect.objectContaining({
@@ -1005,9 +1005,9 @@ test('MCP repeats SHOP → shop-api with two placements and two data resources w
   expect(
     (await call('list_service_history', { id: service })).data.items,
   ).toMatchObject([
-    { origin: 'mcp', actor_kind: 'agent' },
-    { origin: 'mcp', actor_kind: 'agent' },
-    { origin: 'mcp', actor_kind: 'agent', actor_label: 'shop-agent' },
+    { origin: 'mcp', actor_kind: 'user' },
+    { origin: 'mcp', actor_kind: 'user' },
+    { origin: 'mcp', actor_kind: 'user', actor_label: 'Тестовый редактор' },
   ]);
   expect(
     (await call('get_object_relations', { object_type: 'Host', id: host })).data

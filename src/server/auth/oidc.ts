@@ -12,20 +12,15 @@ import {
 import { getDatabasePool } from '@/server/db/client';
 import { oidcConfig } from '@/server/env';
 import { logError } from '@/server/log-error';
+import {
+  accessLevel,
+  discover,
+  encryptProviderToken,
+  identityBinding,
+} from './provider';
 import { sessionCookie } from './session';
 
-export function accessLevel(groups: unknown, reader: string, editor: string) {
-  if (
-    !Array.isArray(groups) ||
-    !groups.every((group) => typeof group === 'string')
-  )
-    return null;
-  return groups.includes(editor)
-    ? 'editor'
-    : groups.includes(reader)
-      ? 'reader'
-      : null;
-}
+export { accessLevel } from './provider';
 export function returnPath(value: string | null, origin: string) {
   try {
     const url = new URL(value ?? '/', origin);
@@ -59,17 +54,6 @@ function settings(config: ReturnType<typeof oidcConfig>) {
     secure: !config.local,
     path: '/',
   };
-}
-async function discover(config: ReturnType<typeof oidcConfig>) {
-  const client = await oidc.discovery(
-    new URL(config.issuer),
-    config.clientId,
-    config.secret,
-    undefined,
-    { execute: config.local ? [oidc.allowInsecureRequests] : [], timeout: 5 },
-  );
-  oidc.enableNonRepudiationChecks(client);
-  return client;
 }
 export async function login(request: NextRequest) {
   let path = '/';
@@ -157,6 +141,17 @@ export async function callback(request: NextRequest) {
           typeof claims.name === 'string' && claims.name.trim()
             ? claims.name.trim()
             : claims.sub;
+        let providerGrant: string | null = null;
+        if (tokens.refresh_token && process.env.OIDC_TOKEN_ENCRYPTION_KEY) {
+          try {
+            providerGrant = encryptProviderToken(
+              tokens.refresh_token,
+              identityBinding({ issuer: claims.iss, subject: claims.sub }),
+            );
+          } catch (error) {
+            logError('MCP_GRANT_ENCRYPTION_FAILED', error);
+          }
+        }
         const session = await acceptIdentity(
           pool,
           attempt,
@@ -164,6 +159,7 @@ export async function callback(request: NextRequest) {
           level,
           claims.exp,
           request.cookies.get(sessionCookie)?.value,
+          providerGrant,
         );
         response = redirectTo(attempt.return_path);
         response.cookies.set(sessionCookie, session.token, {
@@ -171,7 +167,8 @@ export async function callback(request: NextRequest) {
           expires: session.expires,
         });
       }
-    } catch {
+    } catch (error) {
+      logError('OIDC_CALLBACK_FAILED', error);
       await rejectRefresh(pool, attempt);
       response = failure(
         request.nextUrl.searchParams.get('error') === 'access_denied'

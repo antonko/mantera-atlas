@@ -101,8 +101,9 @@ const webContextSchema = z.strictObject({
 export type WebContext = z.infer<typeof webContextSchema>;
 const contextSchema = z.discriminatedUnion('origin', [
   webContextSchema,
+  webContextSchema.extend({ origin: z.literal('mcp') }),
   z.strictObject({
-    origin: z.enum(['mcp', 'import']),
+    origin: z.literal('import'),
     actor_label: z.string().trim().max(200).nullable().optional(),
   }),
 ]);
@@ -750,11 +751,7 @@ export async function writeObject(
         objectId,
         action,
         context.origin,
-        context.origin === 'mcp'
-          ? 'agent'
-          : context.origin === 'import'
-            ? 'system'
-            : 'user',
+        context.origin === 'import' ? 'system' : 'user',
         context.actor_label ?? null,
         parsed.comment ?? null,
         after.revision,
@@ -764,7 +761,7 @@ export async function writeObject(
         JSON.stringify(after),
         type,
         [...new Set(references)],
-        context.origin === 'web' ? context.actor_user_id : null,
+        context.origin === 'import' ? null : context.actor_user_id,
       ],
     );
     await client.query('RELEASE SAVEPOINT write_object');

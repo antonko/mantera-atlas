@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import type { Pool } from 'pg';
 import { z } from 'zod';
+import type { McpPrincipal } from '@/server/auth/mcp';
 import {
   createEntity,
   findEntitiesByExternalKeys,
@@ -49,50 +50,85 @@ import {
 import { getServiceImpact } from '@/server/domain/service-impact';
 
 const idField = { id: uuidSchema };
-const agentNameLimit = 200;
-
-function agentName(header: string | null) {
-  if (header === null) return null;
-  const name = header.trim();
-  if (name.length === 0) return null;
-  if (name.length > agentNameLimit)
-    throw new DomainError(400, {
-      code: 'VALIDATION_ERROR',
-      message: 'Имя агента длиннее 200 символов',
-    });
-  return name;
-}
-
-async function run(name: string, operation: () => Promise<unknown>) {
-  try {
-    return {
-      content: [
-        { type: 'text' as const, text: JSON.stringify(await operation()) },
-      ],
-    };
-  } catch (error) {
-    const failure = reportPublicError(error, 'MCP_TOOL_FAILED', name);
-    return {
-      isError: true as const,
-      content: [
-        {
-          type: 'text' as const,
-          text: JSON.stringify({ error: failure.error }),
-        },
-      ],
-    };
-  }
-}
+const entityTools = [
+  ['Team', 'team', 'teams'],
+  ['Organization', 'organization', 'organizations'],
+  ['Product', 'product', 'products'],
+  ['Service', 'service', 'services'],
+  ['Host', 'host', 'hosts'],
+  ['Repository', 'repository', 'repositories'],
+  ['KubernetesCluster', 'kubernetes_cluster', 'kubernetes_clusters'],
+  ['DataResource', 'data_resource', 'data_resources'],
+  ['ExternalSystem', 'external_system', 'external_systems'],
+] as const;
+export const toolAccess: Record<string, 'reader' | 'editor'> = {
+  list_hostings: 'reader',
+  get_hosting: 'reader',
+  list_hosting_history: 'reader',
+  list_changes: 'reader',
+  find_objects_by_external_keys: 'reader',
+  search_catalog: 'reader',
+  describe_catalog: 'reader',
+  plan_changes: 'reader',
+  get_service_impact: 'reader',
+  get_object_relations: 'reader',
+  create_hosting: 'editor',
+  update_hosting: 'editor',
+  archive_hosting: 'editor',
+  restore_hosting: 'editor',
+  revert_hosting: 'editor',
+  apply_changes: 'editor',
+  ...Object.fromEntries(
+    entityTools.flatMap(([, singular, plural]) => [
+      [`list_${plural}`, 'reader'],
+      [`get_${singular}`, 'reader'],
+      [`list_${singular}_history`, 'reader'],
+      ...['create', 'update', 'archive', 'restore', 'revert'].map((verb) => [
+        `${verb}_${singular}`,
+        'editor',
+      ]),
+    ]),
+  ),
+};
 
 export function createInfrastructureServer(
   pool: Pool,
-  agentHeader: string | null,
+  principal: McpPrincipal,
 ) {
   const server = new McpServer({ name: 'atlas', version: '0.2.0' });
   const writeContext = () => ({
     origin: 'mcp' as const,
-    actor_label: agentName(agentHeader),
+    actor_user_id: principal.id,
+    actor_label: principal.display_name,
   });
+  const run = async (name: string, operation: () => Promise<unknown>) => {
+    try {
+      if (
+        !Object.hasOwn(toolAccess, name) ||
+        (toolAccess[name] === 'editor' && principal.access_level !== 'editor')
+      )
+        throw new DomainError(403, {
+          code: 'FORBIDDEN',
+          message: 'Для изменения требуется право записи.',
+        });
+      return {
+        content: [
+          { type: 'text' as const, text: JSON.stringify(await operation()) },
+        ],
+      };
+    } catch (error) {
+      const failure = reportPublicError(error, 'MCP_TOOL_FAILED', name);
+      return {
+        isError: true as const,
+        content: [
+          {
+            type: 'text' as const,
+            text: JSON.stringify({ error: failure.error }),
+          },
+        ],
+      };
+    }
+  };
 
   server.registerTool(
     'list_hostings',
@@ -183,17 +219,7 @@ export function createInfrastructureServer(
     },
     async (query) => run('list_changes', () => listChanges(pool, query)),
   );
-  for (const [type, singular, plural] of [
-    ['Team', 'team', 'teams'],
-    ['Organization', 'organization', 'organizations'],
-    ['Product', 'product', 'products'],
-    ['Service', 'service', 'services'],
-    ['Host', 'host', 'hosts'],
-    ['Repository', 'repository', 'repositories'],
-    ['KubernetesCluster', 'kubernetes_cluster', 'kubernetes_clusters'],
-    ['DataResource', 'data_resource', 'data_resources'],
-    ['ExternalSystem', 'external_system', 'external_systems'],
-  ] as const) {
+  for (const [type, singular, plural] of entityTools) {
     server.registerTool(
       `list_${plural}`,
       {

@@ -2,6 +2,16 @@ import type { PoolConfig } from 'pg';
 
 export type Environment = Record<string, string | undefined>;
 
+export function oidcTokenEncryptionKey(env: Environment = process.env) {
+  const value = env.OIDC_TOKEN_ENCRYPTION_KEY ?? '';
+  if (
+    !/^[\w-]{43}$/.test(value) ||
+    Buffer.from(value, 'base64url').length !== 32
+  )
+    throw new Error('OIDC_TOKEN_ENCRYPTION_KEY_INVALID');
+  return Buffer.from(value, 'base64url');
+}
+
 export function databaseConfig(
   name: 'DATABASE_URL' | 'TEST_DATABASE_URL',
   env: Environment = process.env,

@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Pool } from 'pg';
+import { saveMcpGrant } from './mcp-grants';
 
 export type AccessLevel = 'reader' | 'editor';
 export type Identity = { issuer: string; subject: string; name: string };
@@ -94,6 +95,7 @@ export async function acceptIdentity(
   level: AccessLevel,
   tokenExpiry: number,
   original?: string,
+  providerGrant?: string | null,
 ) {
   const client = await pool.connect();
   try {
@@ -138,12 +140,19 @@ export async function acceptIdentity(
       session = (
         await client.query<{ expires_at: Date }>(
           `INSERT INTO atlas_sessions(token_hash,user_id,access_level,rights_valid_until,expires_at,decision_seq)
-        SELECT $1,$2,$3,$4,clock_timestamp()+interval '8 hours',$5 WHERE $4::timestamptz>clock_timestamp() RETURNING expires_at`,
+        SELECT $1,$2,$3,$4,clock_timestamp()+interval '8 hours',$5 WHERE $4::timestamptz>clock_timestamp() RETURNING user_id,expires_at`,
           [tokenHash(token), user.id, level, until, attempt.seq],
         )
       ).rows[0];
     }
     if (!session) throw new Error('SESSION_CHANGED');
+    if (providerGrant !== undefined && session.user_id)
+      await saveMcpGrant(client, session.user_id, {
+        refresh_token_encrypted: providerGrant,
+        access_level: level,
+        rights_valid_until: until,
+        decision_seq: attempt.seq,
+      });
     await client.query('COMMIT');
     return { token, expires: session.expires_at };
   } catch (error) {

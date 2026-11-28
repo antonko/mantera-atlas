@@ -1,5 +1,6 @@
 {
   "interactiveLogin": true,
+  "rotateRefreshToken": true,
   "loginPagePath": "/config/oidc-login.html",
   "tokenCallbacks": [
     {

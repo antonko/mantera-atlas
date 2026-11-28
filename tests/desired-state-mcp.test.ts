@@ -454,8 +454,8 @@ test('desired state plans without writes, applies once and repeats without chang
   expect(events.rows).toEqual([
     expect.objectContaining({
       origin: 'mcp',
-      actor_kind: 'agent',
-      actor_label: 'shop-agent',
+      actor_kind: 'user',
+      actor_label: 'Тестовый редактор',
     }),
   ]);
   expect(await changesCount()).toBe(9);

@@ -1,5 +1,4 @@
 import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { DELETE, GET, POST } from '@/app/api/mcp/route';
 import { generateMcpKey } from '@/app/settings/mcp/actions';
 import { readSession, revokeSession, tokenHash } from '@/server/db/auth';
 import { createPool, getDatabasePool } from '@/server/db/client';
@@ -49,15 +48,6 @@ test('reader and editor get their own non-expiring key, only its digest is store
     expect(Object.keys(metadata ?? {}).sort()).toEqual(['created_at', 'id']);
     await revokeSession(pool, session.token);
     expect(await getMcpKey(pool, user.id)).toEqual(metadata);
-    for (const handler of [GET, POST, DELETE]) {
-      const response = handler(
-        new Request('http://atlas/api/mcp', {
-          headers: { authorization: `Bearer ${result.value.token}` },
-        }),
-      );
-      expect(response.status).toBe(403);
-      expect(response.headers.get('cache-control')).toContain('no-store');
-    }
   }
   const rows = (await pool.query('SELECT * FROM atlas_mcp_keys')).rows;
   expect(rows).toHaveLength(2);

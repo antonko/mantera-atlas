@@ -18,7 +18,7 @@ import { CheckIcon } from '@phosphor-icons/react/dist/ssr/Check';
 import { CopyIcon } from '@phosphor-icons/react/dist/ssr/Copy';
 import { useEffect, useRef, useState, useTransition } from 'react';
 import type { getMcpKey } from '@/server/domain/mcp-keys';
-import { generateMcpKey } from './actions';
+import { generateMcpKey, revokeMcpKey } from './actions';
 import styles from './settings.module.css';
 
 type KeyMetadata = Awaited<ReturnType<typeof getMcpKey>>;
@@ -28,10 +28,20 @@ const issuedAt = new Intl.DateTimeFormat('ru-RU', {
   timeZone: 'Europe/Moscow',
 });
 
-export function KeySettings({ initialKey }: { initialKey: KeyMetadata }) {
+export function KeySettings({
+  initialKey,
+  endpoint,
+}: {
+  initialKey: KeyMetadata;
+  endpoint: string;
+}) {
   const [key, setKey] = useState(initialKey);
   const [token, setToken] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState(false);
+  const [confirm, setConfirm] = useState<{
+    opened: boolean;
+    action: 'replace' | 'revoke';
+  }>({ opened: false, action: 'replace' });
+  const [revoked, setRevoked] = useState(false);
   const [failure, setFailure] = useState<{
     message: string;
     conflict?: boolean;
@@ -45,8 +55,9 @@ export function KeySettings({ initialKey }: { initialKey: KeyMetadata }) {
   }, [token]);
 
   const generate = () => {
-    setConfirm(false);
+    setConfirm((state) => ({ ...state, opened: false }));
     setToken(null);
+    setRevoked(false);
     setFailure(null);
     setCopyStatus(null);
     startTransition(async () => {
@@ -70,6 +81,33 @@ export function KeySettings({ initialKey }: { initialKey: KeyMetadata }) {
     });
   };
 
+  const revoke = () => {
+    if (!key) return;
+    setConfirm((state) => ({ ...state, opened: false }));
+    setToken(null);
+    setFailure(null);
+    setCopyStatus(null);
+    startTransition(async () => {
+      try {
+        const result = await revokeMcpKey(key.id);
+        if (result.ok) {
+          setKey(null);
+          setRevoked(true);
+        } else {
+          setFailure({
+            message: result.error.message,
+            conflict: result.status === 409,
+          });
+        }
+      } catch {
+        setFailure({
+          message:
+            'Не удалось получить результат отзыва. Обновите страницу, чтобы проверить состояние ключа.',
+        });
+      }
+    });
+  };
+
   const copy = async () => {
     if (!token) return;
     try {
@@ -85,6 +123,33 @@ export function KeySettings({ initialKey }: { initialKey: KeyMetadata }) {
   return (
     <Paper p={{ base: 'md', sm: 'lg' }} radius="lg" className={styles.panel}>
       <Stack gap="md">
+        <div>
+          <Text fw={500}>Подключение MCP</Text>
+          <Text size="sm" c="dimmed">
+            Укажите адрес сервера и заголовок Authorization: Bearer с вашим
+            ключом в MCP-клиенте. Ключ передавайте только в заголовке.
+          </Text>
+          <TextInput
+            label="Адрес сервера"
+            value={endpoint}
+            readOnly
+            onFocus={(event) => event.currentTarget.select()}
+          />
+          <Text size="sm" c="dimmed" mt="xs">
+            MCP действует с вашими правами: читатель просматривает каталог,
+            редактор может его изменять. Изменение прав учитывается в течение
+            пяти минут. Выход из Atlas не отзывает ключ.
+          </Text>
+          <Text size="sm" c="dimmed" mt="xs">
+            Если MCP просит подтвердить доступ, войдите в Atlas заново. Менять
+            ключ для этого не нужно.
+          </Text>
+        </div>
+        {revoked && (
+          <Alert color="teal" title="Ключ отозван" role="status">
+            Прежний ключ больше не работает. При необходимости создайте новый.
+          </Alert>
+        )}
         <div>
           <Text fw={500}>{key ? 'Бессрочный ключ' : 'Ключ ещё не создан'}</Text>
           <Text size="sm" c="dimmed">
@@ -149,7 +214,7 @@ export function KeySettings({ initialKey }: { initialKey: KeyMetadata }) {
           </div>
         )}
         {failure && (
-          <Alert color="red" title="Не удалось выпустить ключ" role="alert">
+          <Alert color="red" title="Не удалось изменить ключ" role="alert">
             {failure.message}
             {failure.conflict && (
               <div>
@@ -163,39 +228,61 @@ export function KeySettings({ initialKey }: { initialKey: KeyMetadata }) {
             variant={key ? 'default' : 'filled'}
             loading={pending}
             disabled={failure?.conflict}
-            onClick={() => (key ? setConfirm(true) : generate())}
+            onClick={() =>
+              key ? setConfirm({ opened: true, action: 'replace' }) : generate()
+            }
           >
             {key ? 'Заменить ключ' : 'Создать ключ'}
           </Button>
+          {key && (
+            <Button
+              color="red"
+              variant="subtle"
+              disabled={pending || failure?.conflict}
+              onClick={() => setConfirm({ opened: true, action: 'revoke' })}
+            >
+              Отозвать ключ
+            </Button>
+          )}
         </Group>
         <VisuallyHidden role="status">
-          {pending ? 'Выпускаем ключ…' : ''}
+          {pending ? 'Сохраняем изменение ключа…' : ''}
         </VisuallyHidden>
-        <Text size="sm" c="dimmed">
-          Подключение к MCP появится позже.
-        </Text>
       </Stack>
       <Modal
-        opened={confirm}
-        onClose={() => setConfirm(false)}
-        title="Заменить персональный ключ?"
+        opened={confirm.opened}
+        onClose={() => setConfirm((state) => ({ ...state, opened: false }))}
+        title={
+          confirm.action === 'revoke'
+            ? 'Отозвать персональный ключ?'
+            : 'Заменить персональный ключ?'
+        }
         centered
-        closeButtonProps={{ 'aria-label': 'Закрыть подтверждение замены' }}
+        closeButtonProps={{ 'aria-label': 'Закрыть подтверждение' }}
       >
         <Stack>
           <Text>
-            Предыдущий ключ станет недействителен. Новый ключ нужно будет
-            сохранить заново.
+            {confirm.action === 'revoke'
+              ? 'Ключ сразу перестанет работать. Подключённые клиенты потеряют доступ; при необходимости вы сможете создать новый ключ.'
+              : 'Предыдущий ключ станет недействителен. Новый ключ нужно будет сохранить заново.'}
           </Text>
           <Group justify="flex-end">
             <Button
               variant="default"
-              onClick={() => setConfirm(false)}
+              onClick={() =>
+                setConfirm((state) => ({ ...state, opened: false }))
+              }
               data-autofocus
             >
               Отмена
             </Button>
-            <Button onClick={generate}>Заменить ключ</Button>
+            <Button
+              variant={confirm.action === 'revoke' ? 'outline' : 'filled'}
+              color={confirm.action === 'revoke' ? 'red' : undefined}
+              onClick={confirm.action === 'revoke' ? revoke : generate}
+            >
+              {confirm.action === 'revoke' ? 'Отозвать ключ' : 'Заменить ключ'}
+            </Button>
           </Group>
         </Stack>
       </Modal>

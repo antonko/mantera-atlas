@@ -3,12 +3,15 @@ import type { Pool } from 'pg';
 import { getDatabasePool } from '@/server/db/client';
 import { createInfrastructureServer } from '@/server/mcp/infrastructure';
 
-const internalTransport = createMcpHandler((ctx) =>
-  createInfrastructureServer(
-    getDatabasePool(),
-    ctx.requestInfo?.headers.get('x-atlas-agent') ?? null,
-  ),
-);
+const internalTransport = createMcpHandler(async () => {
+  const author = await testEditor(getDatabasePool());
+  return createInfrastructureServer(getDatabasePool(), {
+    id: author.actor_user_id,
+    display_name: author.actor_label,
+    access_level: 'editor',
+    key_id: '00000000-0000-4000-8000-000000000001',
+  });
+});
 
 export async function clearCatalog(pool: Pool) {
   await pool.query(`

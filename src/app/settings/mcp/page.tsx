@@ -5,6 +5,7 @@ import { requirePage } from '@/server/auth/session';
 import { getDatabasePool } from '@/server/db/client';
 import { reportPublicError } from '@/server/domain/errors';
 import { getMcpKey } from '@/server/domain/mcp-keys';
+import { oidcConfig } from '@/server/env';
 import { KeySettings } from './key-settings';
 
 export const metadata = { title: 'Настройки MCP' };
@@ -15,7 +16,10 @@ export default async function McpSettingsPage() {
   let content: ReactNode;
   try {
     content = (
-      <KeySettings initialKey={await getMcpKey(getDatabasePool(), user.id)} />
+      <KeySettings
+        initialKey={await getMcpKey(getDatabasePool(), user.id)}
+        endpoint={`${oidcConfig().origin}/api/mcp`}
+      />
     );
   } catch (error) {
     content = (

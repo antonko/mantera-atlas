@@ -12,10 +12,10 @@ import {
   updateHosting,
 } from '@/server/domain/hostings';
 import { seed } from '@/server/seed';
-import { clearCatalog } from './catalog-fixtures';
+import { clearCatalog, testEditor } from './catalog-fixtures';
 
 const pool = createPool('TEST_DATABASE_URL');
-const context = { origin: 'mcp' as const };
+let context: { origin: 'mcp'; actor_user_id: string; actor_label: string };
 const base = {
   name: 'YC SHOP',
   hosting_kind: 'cloud-rental',
@@ -38,6 +38,7 @@ const editable = (account: Awaited<ReturnType<typeof createHosting>>) => ({
 beforeEach(async () => {
   await applyMigrations(pool);
   await clearCatalog(pool);
+  context = { ...(await testEditor(pool)), origin: 'mcp' };
 });
 afterAll(async () => {
   await pool.end();

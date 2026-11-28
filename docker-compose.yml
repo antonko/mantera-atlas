@@ -41,7 +41,8 @@ services:
       OIDC_ISSUER: ${OIDC_ISSUER:-http://oidc.atlas.test:8080/atlas}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-atlas}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
-      OIDC_SCOPES: ${OIDC_SCOPES:-openid profile}
+      OIDC_SCOPES: ${OIDC_SCOPES:-openid profile offline_access}
+      OIDC_TOKEN_ENCRYPTION_KEY: ${OIDC_TOKEN_ENCRYPTION_KEY:-}
       OIDC_GROUPS_CLAIM: ${OIDC_GROUPS_CLAIM:-groups}
       OIDC_READER_GROUP: ${OIDC_READER_GROUP:-atlas-read}
       OIDC_EDITOR_GROUP: ${OIDC_EDITOR_GROUP:-atlas-write}
