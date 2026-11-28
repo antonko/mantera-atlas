@@ -45,6 +45,7 @@ import {
   uuidSchema,
 } from './hosting-schema';
 import { getHosting, getHostingHistory, listHostings } from './hostings';
+import { getProductDiagram } from './product-diagram';
 import { getServiceImpact } from './service-impact';
 
 export const entityTools = [
@@ -95,7 +96,7 @@ function reader<S extends z.ZodType, R>(
 const id = z.strictObject({ id: uuidSchema });
 export const catalogSearch = reader(
   'search_catalog',
-  'Поиск сразу по всем типам: точный UUID или подстрока в названии, slug, описании, hostname, IP, URL и доменах ссылок или внешних ключах. Возвращает ссылки на объекты; object_type, archive и attention сужают выдачу.',
+  'Поиск сразу по всем типам: точный UUID или подстрока в названии, slug, описании, hostname, IP, URL и доменах ссылок или внешних ключах. exact ограничивает поиск точным именем, slug или UUID. object_type, archive и attention сужают выдачу.',
   catalogSearchSchema,
   (pool, input) => searchCatalog(pool, input),
 );
@@ -110,6 +111,29 @@ export const hostingCard = reader(
   'Карточка площадки по UUID.',
   id,
   (pool, input) => getHosting(pool, input.id),
+);
+export const productDependencies = reader(
+  'get_product_dependencies',
+  'Прямые зависимости сервисов продукта от сервисов, ресурсов данных и внешних систем.',
+  id,
+  async (pool, { id }) => {
+    const { nodes, edges } = await getProductDiagram(pool, id);
+    return {
+      nodes: nodes.map(({ id, name, slug, kind, member }) => ({
+        id,
+        name,
+        slug,
+        kind,
+        member,
+      })),
+      edges: edges.map(({ source, target, relation, purpose }) => ({
+        source,
+        target,
+        relation,
+        purpose,
+      })),
+    };
+  },
 );
 export function entityCard([type, singular]: (typeof entityTools)[number]) {
   return reader(
@@ -336,6 +360,7 @@ export const catalogOperations = [
     findEntitiesByExternalKeys,
   ),
   catalogSearch,
+  productDependencies,
   reader(
     'describe_catalog',
     'Типы каталога: поля, enum, связи, порядок создания и правила желаемого состояния для plan_changes.',

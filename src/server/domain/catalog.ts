@@ -291,6 +291,12 @@ export async function listEntities(
       conditions.push(`o.needs_attention = $${values.length}`);
       continue;
     }
+    if (key === 'placement') {
+      conditions.push(
+        'EXISTS (SELECT 1 FROM service_clusters sc WHERE sc.service_id=o.id)',
+      );
+      continue;
+    }
     values.push(value);
     const parameter = `$${values.length}`;
     if (key === 'q')
@@ -340,6 +346,7 @@ export async function searchCatalog(
     conditions[0] = `(${idMatch} OR ${textMatch})`;
     exactMatches.push(idMatch);
   }
+  if (query.exact) conditions[0] = `(${exactMatches.join(' OR ')})`;
   if (query.object_type) {
     values.push(query.object_type);
     conditions.push(`object_type = $${values.length}`);

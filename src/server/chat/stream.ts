@@ -41,7 +41,7 @@ export function streamChatAnswer(
             kind: 'result',
             result: {
               kind: 'read_error',
-              text: 'Ответ прервался. Повторите вопрос.',
+              text: 'Ответ прервался. Повтори вопрос.',
             },
           });
         }

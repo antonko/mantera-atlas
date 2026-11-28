@@ -175,7 +175,9 @@ export function ChatPanel({ session, context, location }: Props) {
     update(id, {
       pending,
       result: undefined,
-      consequence: pending.proposal.consequences,
+      consequence:
+        pending.proposal.success ??
+        `Изменение сохранено. ${pending.proposal.consequences}`,
     });
     let result: ChatResponse;
     try {
@@ -219,17 +221,20 @@ export function ChatPanel({ session, context, location }: Props) {
     const id = crypto.randomUUID();
     const controller = new AbortController();
     active.current = controller;
-    const history = turns.slice(-3).flatMap((turn) =>
-      turn.result?.kind === 'answer'
-        ? [
-            { role: 'user' as const, text: turn.text },
-            {
-              role: 'assistant' as const,
-              text: turn.result.text.slice(0, 4000),
-            },
-          ]
-        : [],
-    );
+    const history = turns.slice(-3).flatMap((turn) => {
+      const reply =
+        turn.result && 'text' in turn.result
+          ? turn.result.text
+          : turn.result?.kind === 'saved'
+            ? turn.consequence
+            : undefined;
+      return [
+        { role: 'user' as const, text: turn.text.slice(0, 4000) },
+        ...(reply?.trim()
+          ? [{ role: 'assistant' as const, text: reply.slice(0, 4000) }]
+          : []),
+      ];
+    });
     setTurns((current) => [...current, { id, text: text.trim(), location }]);
     setText('');
     try {
@@ -259,7 +264,7 @@ export function ChatPanel({ session, context, location }: Props) {
           preview: undefined,
           result: {
             kind: 'read_error',
-            text: 'Связь с Atlas прервалась. Повторите вопрос.',
+            text: 'Связь с Atlas прервалась. Повтори сообщение.',
           },
         });
     } finally {
@@ -364,7 +369,7 @@ export function ChatPanel({ session, context, location }: Props) {
                       </Stack>
                     )}
                     {turn.result?.kind === 'saved' && (
-                      <Text>Изменение сохранено. {turn.consequence}</Text>
+                      <Text>{turn.consequence}</Text>
                     )}
                     {turn.result?.kind === 'cancelled' && (
                       <Text>Действие отменено.</Text>
@@ -403,7 +408,7 @@ export function ChatPanel({ session, context, location }: Props) {
                     {turn.result?.kind === 'conflict' && (
                       <Alert
                         color="yellow"
-                        title="Объект изменился. Сформулируйте новое поручение."
+                        title="Объект изменился. Проверь актуальную версию и дай новое поручение."
                       >
                         {turn.result.objects.map((object, index) => (
                           <Text

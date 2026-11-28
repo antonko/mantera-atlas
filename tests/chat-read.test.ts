@@ -66,7 +66,7 @@ function question(
     text,
   };
 }
-function model(selection: Record<string, unknown>) {
+function model(selection: Record<string, unknown>, answer = 'Ответ получен.') {
   const fetch = vi.fn(async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(String(init.body));
     const message = body.tools
@@ -84,7 +84,7 @@ function model(selection: Record<string, unknown>) {
             },
           ],
         }
-      : { role: 'assistant', content: 'Ответ получен.' };
+      : { role: 'assistant', content: answer };
     return Response.json({
       id: 'model-test',
       created: 1,
@@ -120,6 +120,251 @@ test('validates origin, content type, size and session before contacting the mod
     expect(response.headers.get('cache-control')).toBe('private, no-store');
   }
   expect(fetch).not.toHaveBeenCalled();
+});
+
+test('supports everyday conversation without inventing catalog links', async () => {
+  const provider = model(
+    { target: 'conversation', topic: 'overview' },
+    'Привет! Чем помочь?',
+  );
+  expect(
+    await (await send(question({ section: '/services' }, 'Привет'))).json(),
+  ).toEqual({
+    kind: 'answer',
+    text: 'Привет! Чем помочь?',
+    links: [],
+  });
+  expect(
+    JSON.parse(String(provider.mock.calls[1][1].body)).messages[0].content,
+  ).toContain('на «ты»');
+});
+
+test('allows general infrastructure questions and redirects unrelated topics', async () => {
+  const infrastructure = model(
+    { target: 'infrastructure', topic: 'overview' },
+    'Readiness probe показывает, готов ли Pod принимать трафик.',
+  );
+  const context: ChatContext = { section: '/services' };
+  expect(
+    await (
+      await send(question(context, 'Зачем нужен readiness probe?'))
+    ).json(),
+  ).toEqual({
+    kind: 'answer',
+    text: 'Readiness probe показывает, готов ли Pod принимать трафик.',
+    links: [],
+  });
+  const response = JSON.parse(String(infrastructure.mock.calls[1][1].body));
+  expect(response).not.toHaveProperty('tools');
+  expect(response.messages[0].content).toContain(
+    'Отвлечённые темы не обсуждай',
+  );
+  expect(JSON.parse(response.messages.at(-1).content)).not.toHaveProperty(
+    'facts',
+  );
+
+  const unrelated = model({ target: 'out_of_scope', topic: 'overview' });
+  expect(
+    await (
+      await send(question(context, 'Привет! Напиши рецепт блинов.'))
+    ).json(),
+  ).toEqual({
+    kind: 'answer',
+    text: 'Я отвечаю про Atlas и ИТ-инфраструктуру. Спроси меня о чём-нибудь из этого.',
+    links: [],
+  });
+  expect(unrelated).toHaveBeenCalledTimes(1);
+});
+
+test('follows product service dependencies and resolves a short name using recent turns', async () => {
+  const actor = await testEditor(pool);
+  const shop = await createEntity(pool, 'Product', { name: 'SHOP' }, actor);
+  const opera = await createEntity(pool, 'Product', { name: 'OPERA' }, actor);
+  const pg = await createEntity(
+    pool,
+    'DataResource',
+    { name: 'SHOP DB', kind: 'postgres' },
+    actor,
+  );
+  const shopApi = await createEntity(
+    pool,
+    'Service',
+    {
+      name: 'SHOP API',
+      product_id: shop.id,
+      data_resources: [{ data_resource_id: pg.id }],
+    },
+    actor,
+  );
+  const operaApi = await createEntity(
+    pool,
+    'Service',
+    { name: 'OPERA API', product_id: opera.id },
+    actor,
+  );
+  const orders = await createEntity(
+    pool,
+    'Service',
+    {
+      name: 'SHOP Orders',
+      product_id: shop.id,
+      dependencies: [{ depends_on_service_id: operaApi.id }],
+    },
+    actor,
+  );
+
+  model({
+    target: 'search',
+    type: 'Product',
+    query: 'SHOP',
+    topic: 'relations',
+  });
+  const asked = 'От чего зависит продукт SHOP?';
+  const first = await (
+    await send(question({ section: '/products' }, asked))
+  ).json();
+  expect(first).toMatchObject({
+    kind: 'answer',
+    text: expect.stringContaining('SHOP API использует «SHOP DB»'),
+  });
+  expect(first.text).toContain('SHOP Orders зависит от «OPERA API»');
+  expect(first.links.map(({ href }: { href: string }) => href).sort()).toEqual(
+    [
+      `/products/${shop.slug}`,
+      `/services/${shopApi.slug}`,
+      `/data/${pg.slug}`,
+      `/services/${orders.slug}`,
+      `/services/${operaApi.slug}`,
+    ].sort(),
+  );
+
+  const provider = model({
+    target: 'member',
+    type: 'Service',
+    query: 'API',
+    product: 'SHOP',
+    topic: 'dependencies',
+  });
+  const followup = question({ section: '/services' }, 'От чего API зависит?');
+  const history = [
+    { role: 'user', text: asked },
+    { role: 'assistant', text: first.text },
+  ];
+  const second = await (await send({ ...followup, history })).json();
+  expect(second).toMatchObject({
+    kind: 'answer',
+    links: [
+      { href: `/services/${shopApi.slug}` },
+      { href: `/data/${pg.slug}` },
+    ],
+  });
+  const input = JSON.parse(String(provider.mock.calls[0][1].body));
+  expect(JSON.parse(input.messages.at(-1).content)).toMatchObject({
+    text: followup.text,
+    history,
+  });
+
+  model({
+    target: 'search',
+    type: 'Service',
+    query: 'API',
+    topic: 'dependencies',
+  });
+  expect(await (await send(followup)).json()).toMatchObject({
+    kind: 'clarification',
+    text: expect.stringMatching(/SHOP API.*OPERA API|OPERA API.*SHOP API/u),
+  });
+
+  model({
+    target: 'search',
+    type: 'Service',
+    query: 'OPERA API',
+    topic: 'owner',
+  });
+  expect(
+    await (
+      await send({
+        ...question(
+          { section: '/services', object: { type: 'Service', id: shopApi.id } },
+          'Кто отвечает за OPERA API?',
+        ),
+        history,
+      })
+    ).json(),
+  ).toMatchObject({
+    kind: 'answer',
+    links: [{ href: `/services/${operaApi.slug}` }],
+  });
+});
+
+test('filters Kubernetes placement and counts PostgreSQL independently of the page size', async () => {
+  const actor = await testEditor(pool);
+  const cluster = await createEntity(
+    pool,
+    'KubernetesCluster',
+    { name: 'Cluster' },
+    actor,
+  );
+  const placed = await createEntity(
+    pool,
+    'Service',
+    { name: 'Reports', clusters: [{ kubernetes_cluster_id: cluster.id }] },
+    actor,
+  );
+  await createEntity(
+    pool,
+    'Service',
+    { name: 'Kubernetes by name alone' },
+    actor,
+  );
+  await createEntity(
+    pool,
+    'DataResource',
+    { name: 'PG one', kind: 'postgres' },
+    actor,
+  );
+  await createEntity(
+    pool,
+    'DataResource',
+    { name: 'PG two', kind: 'postgres' },
+    actor,
+  );
+  await createEntity(
+    pool,
+    'DataResource',
+    { name: 'PostgreSQL by name alone', kind: 'redis' },
+    actor,
+  );
+  model({
+    target: 'list',
+    type: 'Service',
+    placement: 'kubernetes',
+    topic: 'overview',
+  });
+  expect(
+    await (
+      await send(question({ section: '/' }, 'Все сервисы в кубере'))
+    ).json(),
+  ).toEqual({
+    kind: 'answer',
+    text: 'Сервисы в Kubernetes (1)\n• Reports',
+    links: [{ label: placed.name, href: `/services/${placed.slug}` }],
+  });
+  model({
+    target: 'list',
+    type: 'DataResource',
+    dataKind: 'postgres',
+    topic: 'count',
+  });
+  expect(
+    await (
+      await send(question({ section: '/' }, 'Сколько у нас PostgreSQL?'))
+    ).json(),
+  ).toEqual({
+    kind: 'answer',
+    text: 'Ресурсов PostgreSQL в каталоге: 2.',
+    links: [],
+  });
 });
 
 test('answers with inherited owner and current links, stripping credentials', async () => {
@@ -453,7 +698,7 @@ test.each(['finish', 'revoke'] as const)(
           result: {
             kind: 'answer',
             text: 'Первая часть ответа. [скрыто], затем [скрыто] и конец.',
-            links: [{ label: service.name }],
+            links: [],
           },
         });
       }

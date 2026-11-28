@@ -20,6 +20,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   setTestCookie();
 });
 afterAll(async () => {
@@ -28,7 +29,8 @@ afterAll(async () => {
 });
 async function send(
   request:
-    | Omit<Extract<ChatRequest, { kind: 'message' }>, 'session' | 'history'>
+    | (Omit<Extract<ChatRequest, { kind: 'message' }>, 'session' | 'history'> &
+        Partial<Pick<Extract<ChatRequest, { kind: 'message' }>, 'history'>>)
     | { id: string; kind: 'status' }
     | { id: string; kind: 'execute' | 'cancel'; proposal: ChatProposal },
 ) {
@@ -106,6 +108,192 @@ test('writes once with confirmed audit and keeps the original receipt after deli
     (await pool.query('SELECT 1 FROM chat_receipts WHERE request_id=$1', [id]))
       .rowCount,
   ).toBe(0);
+});
+
+const renameShop = 'Измени название продукта SHOP, пустьбудет SHOP Best';
+const selectedName = {
+  action: 'update',
+  target: 'продукта SHOP',
+  field: 'name',
+  fieldText: 'название',
+  value: 'SHOP Best',
+};
+
+function editModel(edit = selectedName) {
+  vi.stubEnv('ATLAS_CHAT_BASE_URL', 'https://model.test/v1');
+  vi.stubEnv('ATLAS_CHAT_MODEL', 'compatible-model');
+  const fetch = vi.fn(async (_url: unknown, _init: RequestInit) =>
+    Response.json({
+      model: 'compatible-model',
+      choices: [
+        {
+          index: 0,
+          finish_reason: 'tool_calls',
+          message: {
+            role: 'assistant',
+            content: null,
+            tool_calls: [
+              {
+                id: 'edit',
+                type: 'function',
+                function: {
+                  name: 'select_field',
+                  arguments: JSON.stringify(edit),
+                },
+              },
+            ],
+          },
+        },
+      ],
+    }),
+  );
+  vi.stubGlobal('fetch', fetch);
+  return fetch;
+}
+
+test('renames the explicitly named product from a sentence and only patches the requested field', async () => {
+  const actor = await testEditor(pool);
+  const shop = await createEntity(
+    pool,
+    'Product',
+    { name: 'SHOP', description: 'Keep this' },
+    actor,
+  );
+  const other = await createEntity(pool, 'Service', { name: 'SHOP' }, actor);
+  const fetch = editModel();
+  const id = crypto.randomUUID();
+  const response = await send({
+    kind: 'message',
+    id,
+    text: renameShop,
+    context: {
+      section: '/services',
+      object: { type: 'Service', id: other.id },
+    },
+    history: [
+      { role: 'user', text: 'Предыдущие реплики не являются поручением' },
+    ],
+  });
+  expect(response.status).toBe(200);
+  const { proposal } = await response.json();
+  expect(proposal).toMatchObject({
+    operation: 'update_product',
+    confirmation: false,
+    success: expect.stringContaining('SHOP Best'),
+    arguments: {
+      id: shop.id,
+      expected_revision: 1,
+      fields: { name: 'SHOP Best' },
+    },
+  });
+  const modelBody = JSON.parse(String(fetch.mock.calls[0][1].body));
+  expect(modelBody.messages.at(-1).content).toBe(renameShop);
+  expect(JSON.stringify(modelBody)).not.toContain('Предыдущие реплики');
+  expect(
+    await (await send({ kind: 'execute', id, proposal })).json(),
+  ).toMatchObject({
+    kind: 'saved',
+    objects: [{ type: 'Product', id: shop.id, revision: 2 }],
+  });
+  expect(await getEntity(pool, 'Product', shop.id)).toMatchObject({
+    name: 'SHOP Best',
+    slug: shop.slug,
+    description: shop.description,
+  });
+  expect((await getEntity(pool, 'Service', other.id)).revision).toBe(1);
+  expect(
+    (
+      await pool.query(
+        'SELECT changed_fields FROM audit_events WHERE object_id=$1 AND revision=2',
+        [shop.id],
+      )
+    ).rows,
+  ).toEqual([{ changed_fields: ['name'] }]);
+});
+
+test('rejects ambiguous or substituted edits and enforces current write access and revision', async () => {
+  const actor = await testEditor(pool);
+  const shop = await createEntity(pool, 'Product', { name: 'SHOP' }, actor);
+  const other = await createEntity(pool, 'Product', { name: 'OPERA' }, actor);
+  async function request(text: string, edit = selectedName) {
+    editModel(edit);
+    return send({
+      kind: 'message',
+      id: crypto.randomUUID(),
+      context: { section: '/products' },
+      text,
+    });
+  }
+  for (const edit of [
+    { ...selectedName, target: 'продукта OPERA' },
+    { ...selectedName, field: 'description' },
+    { ...selectedName, value: 'Best' },
+  ]) {
+    expect(await (await request(renameShop, edit)).json()).toMatchObject({
+      kind: 'clarification',
+    });
+  }
+  expect(
+    await (
+      await request(`${renameShop} или SHOP Next`, {
+        ...selectedName,
+        value: 'SHOP Best или SHOP Next',
+      })
+    ).json(),
+  ).toMatchObject({ kind: 'clarification' });
+  expect(
+    await (
+      await request('Измени название продукта SHOP на «Первое» или «Второе»', {
+        ...selectedName,
+        value: 'Первое» или «Второе',
+      })
+    ).json(),
+  ).toMatchObject({ kind: 'clarification' });
+
+  const duplicate = await createEntity(
+    pool,
+    'Product',
+    { name: 'SHOP', slug: 'shop-other' },
+    actor,
+  );
+  expect(await (await request(renameShop)).json()).toMatchObject({
+    kind: 'clarification',
+    text: expect.stringContaining(duplicate.slug),
+  });
+  ({ token } = await loginAs(pool, 'reader'));
+  expect((await request(renameShop)).status).toBe(403);
+  ({ token } = await loginAs(pool, 'editor'));
+  const text = `Переименуй продукт ${shop.id} в «SHOP Best»`;
+  const { proposal } = await (
+    await request(text, {
+      ...selectedName,
+      target: `продукт ${shop.id}`,
+      fieldText: '',
+    })
+  ).json();
+  expect(proposal).toBeDefined();
+  await updateEntity(
+    pool,
+    'Product',
+    shop.id,
+    {
+      name: 'SHOP',
+      slug: shop.slug,
+      description: 'Newer',
+      expected_revision: 1,
+    },
+    actor,
+  );
+  expect(
+    (await send({ kind: 'execute', id: proposal.id, proposal })).status,
+  ).toBe(409);
+  expect(await getEntity(pool, 'Product', shop.id)).toMatchObject({
+    name: 'SHOP',
+    description: 'Newer',
+    revision: 2,
+  });
+  expect((await getEntity(pool, 'Product', other.id)).revision).toBe(1);
+  expect((await getEntity(pool, 'Product', duplicate.id)).revision).toBe(1);
 });
 
 test('detects tampering and replays a conflict with fresh state', async () => {

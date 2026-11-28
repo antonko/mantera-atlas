@@ -22,6 +22,14 @@ import {
   objectTypeSchema,
 } from '@/server/domain/catalog-schema';
 import { desiredStateSchema, planChanges } from '@/server/domain/desired-state';
+import {
+  currentObject,
+  extractFieldEdit,
+  fieldCommand,
+  fieldValue,
+  targetType,
+} from './field-intent';
+import { ModelUnavailable } from './model';
 import { chatRedactor } from './privacy';
 import { signProposal } from './proposal';
 
@@ -31,7 +39,6 @@ const lifecycle =
   /^(архивируй|восстанови|откати)\s+(.+?)(?:\s+до версии\s+(\d+))?[.!]?$/iu;
 const fieldsCommand = /^(создай|измени)\s+(.+?)\s+(\{[\s\S]+\})\s*$/iu;
 const packageCommand = /^примени пакет\s+(\{[\s\S]+\})\s*$/iu;
-const currentObject = /^(?:этот|эту|это|этому)\s+[^«»"\s]+$/iu;
 const clarify = (text: string): ChatResponse => ({
   kind: 'clarification',
   text,
@@ -54,30 +61,59 @@ export async function prepareChatAction(
   pool: Pool,
   token: string,
   message: ChatMessage,
+  signal?: AbortSignal,
 ): Promise<ChatResponse | undefined> {
   const text = message.text;
   const attentionMatch = attention.exec(text);
   const lifecycleMatch = lifecycle.exec(text);
   const fieldsMatch = fieldsCommand.exec(text);
   const packageMatch = packageCommand.exec(text);
+  if (text.endsWith('?')) return;
+  const natural =
+    !attentionMatch &&
+    !lifecycleMatch &&
+    !fieldsMatch &&
+    !packageMatch &&
+    fieldCommand.test(text);
   // A question or instructions from history can enter only the read path.
-  if (!attentionMatch && !lifecycleMatch && !fieldsMatch && !packageMatch) {
+  if (
+    !attentionMatch &&
+    !lifecycleMatch &&
+    !fieldsMatch &&
+    !packageMatch &&
+    !natural
+  ) {
     if (
       /^(поставь|установи|сними|убери|архивируй|восстанови|откати|создай|измени|примени)(?:\s|$)/iu.test(
         text,
       )
     )
       return clarify(
-        'Уточните действие, цель и значения полей в одном сообщении.',
+        'Уточни действие, цель и значения полей в одном сообщении.',
       );
     return;
   }
-  if (text.endsWith('?')) return;
   const identify = () => readSession(pool, token);
   const user = requireCatalogAccess(await identify(), 'editor');
   const redact = chatRedactor(token);
   if (redact(text) !== text)
-    return clarify('Укажите поручение без учётных данных.');
+    return clarify('Укажи поручение без учётных данных.');
+  let edit: Awaited<ReturnType<typeof extractFieldEdit>>;
+  if (natural) {
+    try {
+      edit = await extractFieldEdit(text, signal);
+    } catch (error) {
+      if (!(error instanceof ModelUnavailable)) throw error;
+      return {
+        kind: 'model_unavailable',
+        text: 'Модель чата недоступна. Попробуй позже.',
+      };
+    }
+    if (!edit)
+      return clarify(
+        'Уточни объект, одно поле и его новое значение в одном сообщении.',
+      );
+  }
   function propose(
     data: Omit<ChatProposal, 'id' | 'expires' | 'signature'>,
   ): ChatResponse {
@@ -87,9 +123,9 @@ export async function prepareChatAction(
         sensitive = true;
       return value;
     });
-    if (sensitive) return clarify('Укажите поручение без учётных данных.');
+    if (sensitive) return clarify('Укажи поручение без учётных данных.');
     if (data.consequences.length > 12000 || args.length > 30000)
-      return clarify('Сократите поручение или разделите пакет.');
+      return clarify('Сократи поручение или раздели пакет.');
     return {
       kind: 'proposal',
       proposal: signProposal(token, { ...data, id: message.id }),
@@ -98,7 +134,7 @@ export async function prepareChatAction(
   if (packageMatch) {
     const desired = desiredStateSchema.safeParse(parseJson(packageMatch[1]));
     if (!desired.success)
-      return clarify('Укажите пакет JSON с массивом objects.');
+      return clarify('Укажи пакет JSON с массивом objects.');
     const plan = await planChanges(pool, desired.data, {
       origin: 'chat',
       actor_user_id: user.id,
@@ -125,8 +161,7 @@ export async function prepareChatAction(
     const objectType = type.success
       ? type.data
       : label && objectTypeSchema.parse(label);
-    if (!objectType)
-      return clarify('Укажите тип нового объекта и поля в JSON.');
+    if (!objectType) return clarify('Укажи тип нового объекта и поля в JSON.');
     const operation = catalogMutation(objectType, 'create');
     const args = parseJson(fieldsMatch[3]);
     operation.schema.parse(args);
@@ -140,36 +175,54 @@ export async function prepareChatAction(
   }
 
   const rawTarget =
-    attentionMatch?.[2] ?? lifecycleMatch?.[2] ?? fieldsMatch?.[2];
+    attentionMatch?.[2] ??
+    lifecycleMatch?.[2] ??
+    fieldsMatch?.[2] ??
+    edit?.target;
   if (!rawTarget)
-    return clarify('Укажите точное название, slug или UUID объекта.');
+    return clarify('Укажи точное название, slug или UUID объекта.');
   let target: { type: ObjectType; id: string } | undefined;
-  if (currentObject.test(rawTarget)) {
+  if (currentObject(rawTarget)) {
     const { object, section } = message.context;
-    if (object && entityPaths[object.type] === section) target = object;
+    const requestedType =
+      edit?.type ?? targetType(rawTarget.split(/\s+/u).slice(1).join(' '));
+    if (
+      object &&
+      entityPaths[object.type] === section &&
+      (!requestedType || requestedType === object.type)
+    )
+      target = object;
   } else {
-    const q = rawTarget.trim().replace(/^[«"]|[»"]$/g, '');
+    const q = rawTarget.trim().replace(/^[«“"]|[»”"]$/g, '');
     const search = await executeCatalogOperation(
       pool,
       catalogSearch,
-      { q, archive: 'all', page_size: 30 },
+      {
+        q,
+        archive: 'all',
+        object_type: edit?.type,
+        exact: true,
+        page_size: 10,
+      },
       identify,
     );
-    const matches = search.items.filter((entry) =>
-      [entry.name, entry.slug, entry.id].some(
-        (value) => value.toLowerCase() === q.toLowerCase(),
-      ),
-    );
-    if (search.total <= search.items.length && matches.length === 1) {
-      const [match] = matches;
+    if (search.total === 1) {
+      const [match] = search.items;
       target = { type: match.object_type, id: match.id };
+    } else if (search.total > 1) {
+      return {
+        kind: 'clarification',
+        text: redact(
+          `Какой объект ты имеешь в виду? ${search.items.map((item) => `«${item.name}» (${item.slug})`).join(', ')}. Укажи точный slug или UUID.`,
+        ),
+      };
     }
   }
   if (!target)
-    return clarify('Цель не определена однозначно. Укажите slug или UUID.');
+    return clarify('Цель не определена однозначно. Укажи slug или UUID.');
   const { type, id } = target;
   if (/^(?:этот|этому) сервис(?:у)?$/iu.test(rawTarget) && type !== 'Service')
-    return clarify('Откройте карточку сервиса или укажите его slug.');
+    return clarify('Открой карточку сервиса или укажи его slug.');
 
   const entry = entityTools.find(([candidate]) => candidate === type);
   const card = entry
@@ -211,7 +264,7 @@ export async function prepareChatAction(
       consequences = `Вернуть «${card.name}» из архива.`;
     } else {
       if (!args.target_revision)
-        return clarify('Укажите целевую версию для отката.');
+        return clarify('Укажи целевую версию для отката.');
       consequences = `Откатить «${card.name}» к версии ${args.target_revision} новым событием.`;
     }
     const input = operation.schema.parse(
@@ -230,6 +283,43 @@ export async function prepareChatAction(
   }
 
   const operation = catalogMutation(type, 'update');
+  if (edit) {
+    const value = fieldValue(type, edit);
+    if (
+      value === undefined ||
+      (edit.field === 'attention_note' && !card.needs_attention)
+    )
+      return clarify(
+        'Это значение нельзя сохранить в выбранном поле. Уточни поле или значение.',
+      );
+    const input = operation.schema.parse({
+      ...editableFields(type, card),
+      [edit.field]: value,
+      id,
+      expected_revision: card.revision,
+    });
+    const canonical = (input as Record<string, unknown>)[edit.field];
+    const show =
+      typeof canonical === 'string'
+        ? `«${canonical}»`
+        : JSON.stringify(canonical);
+    return propose({
+      operation: operation.name,
+      arguments: {
+        id,
+        expected_revision: card.revision,
+        fields: { [edit.field]: value },
+      },
+      consequences: redact(`Изменить «${card.name}»: ${edit.field} → ${show}.`),
+      success: redact(
+        edit.field === 'name'
+          ? `Переименовал «${card.name}» в ${show}. Скромность, вижу, в требования не вошла.`
+          : `Сохранил для «${card.name}» новое значение поля ${edit.field}: ${show}.`,
+      ),
+      revisions,
+      confirmation: false,
+    });
+  }
   const needs_attention = attentionMatch
     ? /поставь|установи/iu.test(attentionMatch[1])
     : undefined;
@@ -243,7 +333,7 @@ export async function prepareChatAction(
     : parseJson(fieldsMatch?.[3] ?? '');
   const fields = z.record(z.string(), z.json()).safeParse(supplied);
   if (!fields.success || !Object.keys(fields.data).length)
-    return clarify('Укажите изменяемые поля и их значения в JSON.');
+    return clarify('Укажи изменяемые поля и их значения в JSON.');
   const { comment, ...changes } = fields.data;
   if (
     'id' in changes ||
@@ -251,7 +341,7 @@ export async function prepareChatAction(
     !Object.keys(changes).length
   )
     return clarify(
-      'Укажите поля объекта. Atlas определяет UUID и ревизию по карточке.',
+      'Укажи поля объекта. Atlas определяет UUID и ревизию по карточке.',
     );
   operation.schema.parse({
     ...editableFields(type, card),

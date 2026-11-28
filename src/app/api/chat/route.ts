@@ -60,7 +60,12 @@ export async function POST(request: Request) {
       return respond({ kind: 'refused', text: 'Сеанс чата завершён.' }, 401);
     requireCatalogAccess(await readSession(pool, token), 'reader');
     if (parsed.data.kind === 'message') {
-      const proposal = await prepareChatAction(pool, token, parsed.data);
+      const proposal = await prepareChatAction(
+        pool,
+        token,
+        parsed.data,
+        request.signal,
+      );
       if (!proposal && request.headers.get('accept') === chatStreamType)
         return streamChatAnswer(pool, token, parsed.data, request.signal);
       const result =
@@ -74,11 +79,14 @@ export async function POST(request: Request) {
   } catch (error) {
     if (error instanceof SyntaxError)
       return respond({ kind: 'refused', text: 'Некорректный JSON.' }, 400);
-    if (error instanceof DomainError)
-      return respond(
-        { kind: 'refused', code: error.body.code, text: error.body.message },
-        error.status,
-      );
+    if (error instanceof DomainError) {
+      const { code, message } = error.body;
+      const text =
+        error.status === 403 && code === 'FORBIDDEN'
+          ? `${message} Можешь задать вопрос о каталоге или обратиться за доступом.`
+          : message;
+      return respond({ kind: 'refused', code, text }, error.status);
+    }
     const failure = publicError(error);
     if (failure.status === 400)
       return respond(
@@ -93,7 +101,7 @@ export async function POST(request: Request) {
     return respond(
       {
         kind: 'read_error',
-        text: 'Чат временно недоступен. Повторите запрос.',
+        text: 'Чат временно недоступен. Повтори запрос.',
       },
       503,
     );

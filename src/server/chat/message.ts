@@ -10,6 +10,7 @@ import {
   objectHistory,
   objectList,
   objectRelations,
+  productDependencies,
   requireCatalogAccess,
   serviceImpact,
 } from '@/server/domain/catalog-operations';
@@ -23,6 +24,16 @@ export function chatObjectHref(type: ObjectType, slug: string) {
   return `${entityPaths[type]}/${slugSchema.parse(slug)}`;
 }
 
+const lower = (value: string) => value.toLocaleLowerCase('ru');
+
+function literalIn(text: string, phrase: string) {
+  const words = (value: string) =>
+    ` ${lower(value)
+      .replace(/[^\p{L}\p{N}-]+/gu, ' ')
+      .trim()} `;
+  return !!phrase.trim() && words(text).includes(words(phrase));
+}
+
 export async function answerChatMessage(
   pool: Pool,
   token: string,
@@ -32,9 +43,27 @@ export async function answerChatMessage(
   const redact = chatRedactor(token);
   const identify = () => readSession(pool, token);
   const text = redact(message.text);
+  const context = message.context.object;
+  const opened =
+    context && entityPaths[context.type] === message.context.section
+      ? context
+      : undefined;
+  const history = message.history.map(({ role, text }) => ({
+    role,
+    text: redact(text),
+  }));
+  const priorMentions = (phrase: string) =>
+    history.some(({ text }) => literalIn(text, phrase));
   try {
     const model = chatModel();
-    const target = await model.select(text, stream?.signal);
+    const target = await model.select(
+      JSON.stringify({
+        text,
+        history,
+        page: { section: message.context.section, type: opened?.type },
+      }),
+      stream?.signal,
+    );
     const link = (type: ObjectType, slug: string, name: string) => {
       const href = chatObjectHref(type, slug);
       return redact(href) === href ? [{ label: redact(name), href }] : [];
@@ -42,9 +71,20 @@ export async function answerChatMessage(
     const quote = text.match(
       /(?:за|об|про|сервис|продукт|объект)\s+[«“"]([^»”"]+)[»”"]/iu,
     )?.[1];
+    function answer(
+      text: string,
+      links: { label: string; href: string }[] = [],
+    ): ChatResponse {
+      return {
+        kind: 'answer',
+        text: redact(text),
+        links: [...new Map(links.map((item) => [item.href, item])).values()],
+      };
+    }
     async function explain(
       facts: unknown,
       links: { label: string; href: string }[],
+      mode: 'catalog' | 'conversation' | 'infrastructure' = 'catalog',
     ): Promise<ChatResponse> {
       let previous = '';
       const answer = await model.answer(
@@ -52,11 +92,12 @@ export async function answerChatMessage(
           {
             text,
             facts,
-            history: message.history.slice(-4),
+            history,
           },
           (_, value: unknown) =>
             typeof value === 'string' ? redact(value) : value,
         ),
+        mode,
         stream && {
           signal: stream.signal,
           async preview(raw) {
@@ -70,22 +111,70 @@ export async function answerChatMessage(
         },
       );
       requireCatalogAccess(await identify(), 'reader');
+      const reply = redact(answer || 'Данных для ответа недостаточно.');
       return {
         kind: 'answer',
-        text: redact(answer || 'Данных для ответа недостаточно.'),
-        links,
+        text: reply,
+        links: links.filter(({ label }) => literalIn(reply, label)),
       };
     }
 
+    if (
+      target?.target === 'conversation' ||
+      target?.target === 'infrastructure'
+    )
+      return await explain(undefined, [], target.target);
+    if (target?.target === 'out_of_scope')
+      return answer(
+        'Я отвечаю про Atlas и ИТ-инфраструктуру. Спроси меня о чём-нибудь из этого.',
+      );
+
     if (target?.target === 'list' && target.type) {
       const type = target.type;
+      const placement = type === 'Service' ? target.placement : undefined;
+      const kind = type === 'DataResource' ? target.dataKind : undefined;
+      const filters = {
+        ...(placement && { placement }),
+        ...(kind && { kind }),
+        archive: target.archive ?? (placement ? 'active' : 'all'),
+        page_size: target.topic === 'count' ? 1 : placement ? 100 : 10,
+      };
+      const operation = objectList(type);
       const result = await executeCatalogOperation(
         pool,
-        objectList(type),
-        { page_size: 10 },
+        operation,
+        filters,
         identify,
       );
-      return explain(
+      if (target.topic === 'count')
+        return answer(
+          kind === 'postgres'
+            ? `Ресурсов PostgreSQL в каталоге: ${result.total}.`
+            : `Найдено объектов: ${result.total}.`,
+        );
+      if (placement) {
+        const items = [...result.items];
+        for (
+          let page = 2;
+          (page - 1) * result.page_size < result.total;
+          page++
+        ) {
+          const next = await executeCatalogOperation(
+            pool,
+            operation,
+            { ...filters, page },
+            identify,
+          );
+          items.push(...next.items);
+        }
+        return answer(
+          items.length
+            ? `Сервисы в Kubernetes (${items.length})\n${items.map(({ name }) => `• ${name}`).join('\n')}`
+            : 'В каталоге нет сервисов с таким размещением в Kubernetes.',
+          items.flatMap((item) => link(type, item.slug, item.name)),
+        );
+      }
+      return await explain(
         {
           type,
           total: result.total,
@@ -94,57 +183,90 @@ export async function answerChatMessage(
         result.items.flatMap((item) => link(type, item.slug, item.name)),
       );
     }
-    let object = message.context.object;
+    async function search(query: string, type?: ObjectType, exact = false) {
+      return executeCatalogOperation(
+        pool,
+        catalogSearch,
+        { q: query, object_type: type, exact, page_size: 10 },
+        identify,
+      );
+    }
+    function choose(
+      candidates: { name: string; slug: string; object_type: ObjectType }[],
+    ): ChatResponse {
+      return {
+        kind: 'clarification',
+        text: candidates.length
+          ? redact(
+              `Какой объект ты имеешь в виду? ${candidates.map(({ name }) => `«${name}»`).join(', ')}. Выбери карточку или укажи точный slug.`,
+            )
+          : 'Подходящих объектов нет. Уточни название или UUID.',
+        links: candidates.flatMap((item) =>
+          link(item.object_type, item.slug, item.name),
+        ),
+      };
+    }
+    let object = target?.target === 'context' ? opened : undefined;
     const query =
       quote ||
-      (target?.target === 'search' &&
-      target.query &&
-      text
-        .toLocaleLowerCase('ru')
-        .includes(target.query.toLocaleLowerCase('ru'))
+      (target?.query &&
+      (target.target === 'prior'
+        ? priorMentions(target.query)
+        : literalIn(text, target.query))
         ? target.query
         : undefined);
     if (query && query.length <= 200) {
-      const result = await executeCatalogOperation(
-        pool,
-        catalogSearch,
-        {
-          q: query,
-          archive: 'all',
-          object_type: target?.type,
-          page_size: 10,
-        },
-        identify,
-      );
-      const exact = result.items.filter(({ name, slug, id }) =>
-        [name, slug, id].some(
-          (value) => value.toLowerCase() === query.toLowerCase(),
-        ),
-      );
-      const candidates = exact.length ? exact : result.items;
-      if (result.total > result.items.length || candidates.length !== 1) {
-        return {
-          kind: 'clarification',
-          text: candidates.length
-            ? 'Найдено несколько объектов. Укажите точный slug или UUID.'
-            : 'Подходящих объектов не найдено. Уточните название или UUID.',
-          links: candidates.flatMap((item) =>
-            link(item.object_type, item.slug, item.name),
-          ),
-        };
+      const product = target?.target === 'member' && target.product;
+      let productId =
+        target?.target === 'member' && opened?.type === 'Product'
+          ? opened.id
+          : undefined;
+      if (product && (literalIn(text, product) || priorMentions(product))) {
+        const products = await search(product, 'Product', true);
+        if (products.total !== 1) return choose(products.items);
+        productId = products.items[0].id;
       }
-      const [item] = candidates;
-      object = { type: item.object_type, id: item.id };
-    } else if (
-      target?.target !== 'context' ||
-      !object ||
-      entityPaths[object.type] !== message.context.section
-    ) {
+      if (productId) {
+        const { nodes } = await executeCatalogOperation(
+          pool,
+          productDependencies,
+          { id: productId },
+          identify,
+        );
+        const members = nodes.filter(
+          (node) => node.member && node.kind === 'Service',
+        );
+        const exact = members.filter((node) =>
+          [node.id, node.slug, node.name].some(
+            (value) => lower(value) === lower(query),
+          ),
+        );
+        const candidates = exact.length
+          ? exact
+          : members.filter(
+              (node) =>
+                literalIn(node.name, query) ||
+                node.slug.split('-').includes(lower(query)),
+            );
+        if (candidates.length !== 1)
+          return choose(
+            candidates.map((node) => ({ ...node, object_type: 'Service' })),
+          );
+        object = { type: 'Service', id: candidates[0].id };
+      } else {
+        const type = target?.target === 'member' ? 'Service' : target?.type;
+        const exact = await search(query, type, true);
+        const result = exact.total ? exact : await search(query, type);
+        if (result.total !== 1) return choose(result.items);
+        const [item] = result.items;
+        object = { type: item.object_type, id: item.id };
+      }
+    }
+    if (!object)
       return {
         kind: 'clarification',
-        text: 'Укажите название или UUID объекта либо откройте его карточку.',
+        text: 'Укажи название или UUID объекта либо открой его карточку.',
       };
-    }
     const { type, id } = object;
     const operation = entityTools.find(([candidate]) => candidate === type);
     const card = operation
@@ -155,6 +277,43 @@ export async function answerChatMessage(
           identify,
         )
       : await executeCatalogOperation(pool, hostingCard, { id }, identify);
+    if (
+      (target?.topic === 'relations' || target?.topic === 'dependencies') &&
+      type === 'Product'
+    ) {
+      const { nodes, edges } = await executeCatalogOperation(
+        pool,
+        productDependencies,
+        { id },
+        identify,
+      );
+      const objects = new Map(nodes.map((node) => [node.id, node]));
+      const labels: Record<string, string> = {
+        depends_on: 'зависит от',
+        uses: 'использует',
+        integrates_with: 'интегрируется с',
+      };
+      const used = new Set<string>();
+      const lines = edges.flatMap((edge) => {
+        const source = objects.get(edge.source);
+        const target = objects.get(edge.target);
+        if (!source || !target) return [];
+        used.add(source.id);
+        used.add(target.id);
+        return [`• ${source.name} ${labels[edge.relation]} «${target.name}».`];
+      });
+      return answer(
+        lines.length
+          ? `Зависимости сервисов продукта «${card.name}»\n${lines.join('\n')}`
+          : `У сервисов продукта «${card.name}» нет записанных зависимостей.`,
+        [
+          ...link(type, card.slug, card.name),
+          ...nodes
+            .filter((node) => used.has(node.id))
+            .flatMap((node) => link(node.kind, node.slug, node.name)),
+        ],
+      );
+    }
     const related = await executeCatalogOperation(
       pool,
       objectRelations,
@@ -164,6 +323,27 @@ export async function answerChatMessage(
       },
       identify,
     );
+    if (target?.topic === 'dependencies' && type === 'Service') {
+      const labels: Record<string, string> = {
+        depends_on: 'Зависит от',
+        uses: 'Использует',
+        integrates_with: 'Интегрируется с',
+      };
+      const edges = related.outgoing.filter(
+        ({ relation_type }) => relation_type in labels,
+      );
+      return answer(
+        edges.length
+          ? `Зависимости сервиса «${card.name}»\n${edges.map((edge) => `• ${labels[edge.relation_type]} «${edge.target_name}».`).join('\n')}`
+          : `У сервиса «${card.name}» нет записанных зависимостей.`,
+        [
+          ...link(type, card.slug, card.name),
+          ...edges.flatMap((edge) =>
+            link(edge.target_type, edge.target_slug, edge.target_name),
+          ),
+        ],
+      );
+    }
     const { owner, inherited_from } = related.responsibility;
     const links = [
       ...link(type, card.slug, card.name),
@@ -183,7 +363,7 @@ export async function answerChatMessage(
         { id, limit: 8 },
         identify,
       );
-      return explain(
+      return await explain(
         {
           name: card.name,
           events: history.items.map((event) => ({
@@ -202,7 +382,7 @@ export async function answerChatMessage(
       if (type !== 'Service')
         return {
           kind: 'clarification',
-          text: 'Расчёт влияния доступен для сервисов.',
+          text: 'Расчёт влияния доступен для сервисов. Укажи нужный сервис.',
         };
       const impact = await executeCatalogOperation(
         pool,
@@ -210,7 +390,7 @@ export async function answerChatMessage(
         { object_type: type, id },
         identify,
       );
-      return explain(
+      return await explain(
         {
           source: impact.source.name,
           groups: impact.groups.slice(0, 8).map((group) => ({
@@ -241,6 +421,8 @@ export async function answerChatMessage(
       };
     }
 
+    const incoming = related.incoming.slice(0, 15);
+    const outgoing = related.outgoing.slice(0, 15);
     const facts = {
       object: {
         name: card.name,
@@ -250,14 +432,18 @@ export async function answerChatMessage(
         attention_note: card.attention_note,
       },
       responsibility: { owner: owner?.name, source: inherited_from?.name },
-      incoming: related.incoming
-        .slice(0, 15)
-        .map((edge) => [edge.relation_type, edge.source_name]),
-      outgoing: related.outgoing
-        .slice(0, 15)
-        .map((edge) => [edge.relation_type, edge.target_name]),
+      incoming: incoming.map((edge) => [edge.relation_type, edge.source_name]),
+      outgoing: outgoing.map((edge) => [edge.relation_type, edge.target_name]),
     };
-    return await explain(facts, links);
+    return await explain(facts, [
+      ...links,
+      ...incoming.flatMap((edge) =>
+        link(edge.source_type, edge.source_slug, edge.source_name),
+      ),
+      ...outgoing.flatMap((edge) =>
+        link(edge.target_type, edge.target_slug, edge.target_name),
+      ),
+    ]);
   } catch (error) {
     if (stream?.signal.aborted) throw error;
     if (
@@ -268,17 +454,17 @@ export async function answerChatMessage(
     if (error instanceof ModelUnavailable)
       return {
         kind: 'model_unavailable',
-        text: 'Модель чата недоступна. Попробуйте позже.',
+        text: 'Модель чата недоступна. Попробуй позже.',
       };
     if (error instanceof DomainError && error.status === 404)
       return {
         kind: 'clarification',
-        text: 'Объект недоступен. Укажите другую карточку.',
+        text: 'Объект недоступен. Укажи другую карточку.',
       };
     console.error('CHAT_CATALOG_READ_FAILED');
     return {
       kind: 'read_error',
-      text: 'Не удалось прочитать каталог. Повторите вопрос.',
+      text: 'Не удалось прочитать каталог. Повтори вопрос.',
     };
   }
 }

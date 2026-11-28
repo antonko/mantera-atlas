@@ -396,6 +396,7 @@ export const catalogSearchMaxLength = 2400;
 export const catalogSearchSchema = filters.extend({
   q: z.string().trim().min(1).max(catalogSearchMaxLength),
   object_type: objectTypeSchema.optional(),
+  exact: z.boolean().optional(),
 });
 export const entityQuerySchemas = {
   Hosting: filters,
@@ -407,6 +408,7 @@ export const entityQuerySchemas = {
   Service: infrastructureQuerySchema.omit({ hosting_id: true }).extend({
     product_id: uuidSchema.optional(),
     kind: z.enum(serviceKinds).optional(),
+    placement: z.literal('kubernetes').optional(),
   }),
   Host: hostQuerySchema,
   Repository: repositoryQuerySchema,

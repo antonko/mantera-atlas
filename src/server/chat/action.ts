@@ -93,7 +93,7 @@ export async function resolveChatAction(
       if (proposal.expires <= Date.now())
         throw new DomainError(409, {
           code: 'PROPOSAL_EXPIRED',
-          message: 'Срок предложения истёк. Повторите поручение.',
+          message: 'Срок предложения истёк. Повтори поручение.',
         });
       const user = requireCatalogAccess(
         await readSession(client, token, true),
@@ -130,8 +130,7 @@ export async function resolveChatAction(
               )
                 throw new DomainError(409, {
                   code: 'PROPOSAL_CHANGED',
-                  message:
-                    'Входящие связи изменились. Сформулируйте новое поручение.',
+                  message: 'Входящие связи изменились. Дай новое поручение.',
                 });
             }
 
