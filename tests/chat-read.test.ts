@@ -367,6 +367,99 @@ test('filters Kubernetes placement and counts PostgreSQL independently of the pa
   });
 });
 
+test('traces list and relation reads in development using only technical metadata', async () => {
+  const actor = await testEditor(pool);
+  const resource = await createEntity(
+    pool,
+    'DataResource',
+    { name: 'Trace PostgreSQL', kind: 'postgres' },
+    actor,
+  );
+  const service = await createEntity(
+    pool,
+    'Service',
+    {
+      name: 'Trace API',
+      data_resources: [{ data_resource_id: resource.id, required: true }],
+    },
+    actor,
+  );
+  const text = 'Какие сервисы зависят от Trace PostgreSQL?';
+  const message = question({ section: '/' }, text);
+  const log = vi.spyOn(console, 'info').mockImplementation(() => {});
+  model(
+    {
+      target: 'list',
+      topic: 'overview',
+      type: 'DataResource',
+      dataKind: 'postgres',
+    },
+    resource.name,
+  );
+  vi.stubEnv('ATLAS_CHAT_DEBUG', '1');
+  vi.stubEnv('APP_ENV', 'production');
+  expect(await (await send(message)).json()).toMatchObject({ kind: 'answer' });
+  expect(log).not.toHaveBeenCalled();
+
+  vi.stubEnv('APP_ENV', 'development');
+  vi.stubEnv('ATLAS_CHAT_DEBUG', '0');
+  expect(await (await send(message)).json()).toMatchObject({ kind: 'answer' });
+  expect(log).not.toHaveBeenCalled();
+
+  vi.stubEnv('ATLAS_CHAT_DEBUG', '1');
+  expect(await (await send(message)).json()).toMatchObject({ kind: 'answer' });
+  expect(log.mock.calls).toEqual([['ATLAS_CHAT_READ', expect.any(String)]]);
+  expect(JSON.parse(log.mock.calls[0][1])).toMatchObject({
+    section: '/',
+    duration_ms: expect.any(Number),
+    steps: [
+      {
+        stage: 'selection',
+        target: 'list',
+        topic: 'overview',
+        data_kind: 'postgres',
+      },
+      { stage: 'catalog', operation: 'list_data_resources', total: 1 },
+      { stage: 'answer', source: 'model', links: 1 },
+    ],
+  });
+
+  model(
+    {
+      target: 'search',
+      topic: 'relations',
+      type: 'DataResource',
+      query: resource.name,
+    },
+    service.name,
+  );
+  expect(await (await send(message)).json()).toMatchObject({ kind: 'answer' });
+  expect(JSON.parse(log.mock.calls[1][1])).toMatchObject({
+    steps: [
+      { stage: 'selection', target: 'search', topic: 'relations' },
+      { stage: 'catalog', operation: 'search_catalog', total: 1 },
+      { stage: 'catalog', operation: 'get_data_resource' },
+      {
+        stage: 'catalog',
+        operation: 'get_object_relations',
+        incoming: 1,
+        outgoing: 0,
+      },
+      { stage: 'answer', source: 'model', links: 1 },
+    ],
+  });
+  const logs = JSON.stringify(log.mock.calls);
+  for (const privateValue of [
+    text,
+    resource.name,
+    resource.id,
+    service.name,
+    service.id,
+    token,
+  ])
+    expect(logs).not.toContain(privateValue);
+});
+
 test('answers with inherited owner and current links, stripping credentials', async () => {
   const actor = await testEditor(pool);
   const team = await createEntity(

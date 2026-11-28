@@ -34,6 +34,12 @@ function literalIn(text: string, phrase: string) {
   return !!phrase.trim() && words(text).includes(words(phrase));
 }
 
+type CatalogRead<R> = Parameters<typeof executeCatalogOperation<R>>[1] & {
+  name: string;
+};
+
+const totalFound = ({ total }: { total: number }) => ({ total });
+
 export async function answerChatMessage(
   pool: Pool,
   token: string,
@@ -54,8 +60,50 @@ export async function answerChatMessage(
   }));
   const priorMentions = (phrase: string) =>
     history.some(({ text }) => literalIn(text, phrase));
+  const trace =
+    process.env.APP_ENV === 'development' &&
+    process.env.ATLAS_CHAT_DEBUG === '1'
+      ? { startedAt: performance.now(), steps: [] as object[] }
+      : undefined;
+  async function read<R>(
+    operation: CatalogRead<R>,
+    input: unknown,
+    summarize?: (result: R) => {
+      total?: number;
+      incoming?: number;
+      outgoing?: number;
+    },
+  ) {
+    if (!trace)
+      return executeCatalogOperation(pool, operation, input, identify);
+    const startedAt = performance.now();
+    try {
+      const result = await executeCatalogOperation(
+        pool,
+        operation,
+        input,
+        identify,
+      );
+      trace.steps.push({
+        stage: 'catalog',
+        operation: operation.name,
+        ...summarize?.(result),
+        duration_ms: Math.round(performance.now() - startedAt),
+      });
+      return result;
+    } catch (error) {
+      trace.steps.push({
+        stage: 'catalog',
+        operation: operation.name,
+        duration_ms: Math.round(performance.now() - startedAt),
+        failed: true,
+      });
+      throw error;
+    }
+  }
   try {
     const model = chatModel();
+    const selectionStartedAt = trace && performance.now();
     const target = await model.select(
       JSON.stringify({
         text,
@@ -64,6 +112,17 @@ export async function answerChatMessage(
       }),
       stream?.signal,
     );
+    if (trace && selectionStartedAt !== undefined)
+      trace.steps.push({
+        stage: 'selection',
+        target: target?.target ?? 'invalid',
+        topic: target?.topic,
+        type: target?.type,
+        data_kind: target?.dataKind,
+        placement: target?.placement,
+        archive: target?.archive,
+        duration_ms: Math.round(performance.now() - selectionStartedAt),
+      });
     const link = (type: ObjectType, slug: string, name: string) => {
       const href = chatObjectHref(type, slug);
       return redact(href) === href ? [{ label: redact(name), href }] : [];
@@ -75,10 +134,18 @@ export async function answerChatMessage(
       text: string,
       links: { label: string; href: string }[] = [],
     ): ChatResponse {
+      const uniqueLinks = [
+        ...new Map(links.map((item) => [item.href, item])).values(),
+      ];
+      trace?.steps.push({
+        stage: 'answer',
+        source: 'server',
+        links: uniqueLinks.length,
+      });
       return {
         kind: 'answer',
         text: redact(text),
-        links: [...new Map(links.map((item) => [item.href, item])).values()],
+        links: uniqueLinks,
       };
     }
     async function explain(
@@ -112,10 +179,17 @@ export async function answerChatMessage(
       );
       requireCatalogAccess(await identify(), 'reader');
       const reply = redact(answer || 'Данных для ответа недостаточно.');
+      const shownLinks = links.filter(({ label }) => literalIn(reply, label));
+      trace?.steps.push({
+        stage: 'answer',
+        source: 'model',
+        mode,
+        links: shownLinks.length,
+      });
       return {
         kind: 'answer',
         text: reply,
-        links: links.filter(({ label }) => literalIn(reply, label)),
+        links: shownLinks,
       };
     }
 
@@ -140,12 +214,7 @@ export async function answerChatMessage(
         page_size: target.topic === 'count' ? 1 : placement ? 100 : 10,
       };
       const operation = objectList(type);
-      const result = await executeCatalogOperation(
-        pool,
-        operation,
-        filters,
-        identify,
-      );
+      const result = await read(operation, filters, totalFound);
       if (target.topic === 'count')
         return answer(
           kind === 'postgres'
@@ -159,12 +228,7 @@ export async function answerChatMessage(
           (page - 1) * result.page_size < result.total;
           page++
         ) {
-          const next = await executeCatalogOperation(
-            pool,
-            operation,
-            { ...filters, page },
-            identify,
-          );
+          const next = await read(operation, { ...filters, page });
           items.push(...next.items);
         }
         return answer(
@@ -184,16 +248,19 @@ export async function answerChatMessage(
       );
     }
     async function search(query: string, type?: ObjectType, exact = false) {
-      return executeCatalogOperation(
-        pool,
+      return read(
         catalogSearch,
         { q: query, object_type: type, exact, page_size: 10 },
-        identify,
+        totalFound,
       );
     }
     function choose(
       candidates: { name: string; slug: string; object_type: ObjectType }[],
     ): ChatResponse {
+      trace?.steps.push({
+        stage: 'clarification',
+        candidates: candidates.length,
+      });
       return {
         kind: 'clarification',
         text: candidates.length
@@ -227,12 +294,7 @@ export async function answerChatMessage(
         productId = products.items[0].id;
       }
       if (productId) {
-        const { nodes } = await executeCatalogOperation(
-          pool,
-          productDependencies,
-          { id: productId },
-          identify,
-        );
+        const { nodes } = await read(productDependencies, { id: productId });
         const members = nodes.filter(
           (node) => node.member && node.kind === 'Service',
         );
@@ -262,31 +324,23 @@ export async function answerChatMessage(
         object = { type: item.object_type, id: item.id };
       }
     }
-    if (!object)
+    if (!object) {
+      trace?.steps.push({ stage: 'clarification', candidates: 0 });
       return {
         kind: 'clarification',
         text: 'Укажи название или UUID объекта либо открой его карточку.',
       };
+    }
     const { type, id } = object;
     const operation = entityTools.find(([candidate]) => candidate === type);
-    const card = operation
-      ? await executeCatalogOperation(
-          pool,
-          entityCard(operation),
-          { id },
-          identify,
-        )
-      : await executeCatalogOperation(pool, hostingCard, { id }, identify);
+    const card = await read(operation ? entityCard(operation) : hostingCard, {
+      id,
+    });
     if (
       (target?.topic === 'relations' || target?.topic === 'dependencies') &&
       type === 'Product'
     ) {
-      const { nodes, edges } = await executeCatalogOperation(
-        pool,
-        productDependencies,
-        { id },
-        identify,
-      );
+      const { nodes, edges } = await read(productDependencies, { id });
       const objects = new Map(nodes.map((node) => [node.id, node]));
       const labels: Record<string, string> = {
         depends_on: 'зависит от',
@@ -314,14 +368,13 @@ export async function answerChatMessage(
         ],
       );
     }
-    const related = await executeCatalogOperation(
-      pool,
+    const related = await read(
       objectRelations,
-      {
-        object_type: type,
-        id,
-      },
-      identify,
+      { object_type: type, id },
+      ({ incoming, outgoing }) => ({
+        incoming: incoming.length,
+        outgoing: outgoing.length,
+      }),
     );
     if (target?.topic === 'dependencies' && type === 'Service') {
       const labels: Record<string, string> = {
@@ -357,12 +410,7 @@ export async function answerChatMessage(
         : []),
     ];
     if (target?.topic === 'history') {
-      const history = await executeCatalogOperation(
-        pool,
-        objectHistory(type),
-        { id, limit: 8 },
-        identify,
-      );
+      const history = await read(objectHistory(type), { id, limit: 8 });
       return await explain(
         {
           name: card.name,
@@ -379,17 +427,14 @@ export async function answerChatMessage(
       );
     }
     if (target?.topic === 'impact') {
-      if (type !== 'Service')
+      if (type !== 'Service') {
+        trace?.steps.push({ stage: 'clarification', candidates: 0 });
         return {
           kind: 'clarification',
           text: 'Расчёт влияния доступен для сервисов. Укажи нужный сервис.',
         };
-      const impact = await executeCatalogOperation(
-        pool,
-        serviceImpact,
-        { object_type: type, id },
-        identify,
-      );
+      }
+      const impact = await read(serviceImpact, { object_type: type, id });
       return await explain(
         {
           source: impact.source.name,
@@ -412,6 +457,11 @@ export async function answerChatMessage(
       const source = inherited_from
         ? ` Команда унаследована от «${inherited_from.name}».`
         : '';
+      trace?.steps.push({
+        stage: 'answer',
+        source: 'server',
+        links: links.length,
+      });
       return {
         kind: 'answer',
         links,
@@ -445,6 +495,16 @@ export async function answerChatMessage(
       ),
     ]);
   } catch (error) {
+    trace?.steps.push({
+      stage: 'failure',
+      reason: stream?.signal.aborted
+        ? 'aborted'
+        : error instanceof ModelUnavailable
+          ? 'model_unavailable'
+          : error instanceof DomainError
+            ? error.status
+            : 'read_error',
+    });
     if (stream?.signal.aborted) throw error;
     if (
       error instanceof DomainError &&
@@ -466,5 +526,16 @@ export async function answerChatMessage(
       kind: 'read_error',
       text: 'Не удалось прочитать каталог. Повтори вопрос.',
     };
+  } finally {
+    if (trace)
+      console.info(
+        'ATLAS_CHAT_READ',
+        JSON.stringify({
+          section: message.context.section,
+          context_type: opened?.type,
+          duration_ms: Math.round(performance.now() - trace.startedAt),
+          steps: trace.steps,
+        }),
+      );
   }
 }
