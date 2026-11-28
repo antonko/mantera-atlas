@@ -102,6 +102,7 @@ export type WebContext = z.infer<typeof webContextSchema>;
 const contextSchema = z.discriminatedUnion('origin', [
   webContextSchema,
   webContextSchema.extend({ origin: z.literal('mcp') }),
+  webContextSchema.extend({ origin: z.literal('chat') }),
   z.strictObject({
     origin: z.literal('import'),
     actor_label: z.string().trim().max(200).nullable().optional(),
@@ -193,7 +194,21 @@ export async function readEntity(
   if (!row) throw missing();
   return parseEntityRow(type, row);
 }
-export async function getEntity(pool: Pool, type: ObjectType, id: unknown) {
+export function editableFields(type: ObjectType, entity: Entity) {
+  const shape = entityFieldsSchemas[type].shape;
+  return Object.fromEntries(
+    Object.entries(entity).filter(
+      ([key, value]) =>
+        key in shape && !(key === 'hosting_kind' && value === null),
+    ),
+  );
+}
+
+export async function getEntity(
+  pool: Connection,
+  type: ObjectType,
+  id: unknown,
+) {
   objectTypeSchema.parse(type);
   return readEntity(pool, type, uuidSchema.parse(id));
 }
@@ -878,7 +893,7 @@ export async function getEntityHistory(
 }
 
 export async function getRelations(
-  pool: Pool,
+  pool: Connection,
   rawType: unknown,
   rawId: unknown,
 ) {
@@ -889,7 +904,7 @@ export async function getRelations(
 }
 
 export async function getEntityRelations(
-  pool: Pool,
+  pool: Connection,
   type: ObjectType,
   object: Entity,
 ) {

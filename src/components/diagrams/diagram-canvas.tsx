@@ -16,7 +16,7 @@ import {
   type Viewport,
   ViewportPortal,
 } from '@xyflow/react';
-import { useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type {
   DiagramLayout,
   DiagramObject,
@@ -94,21 +94,43 @@ export function DiagramCanvas({
   ) => Promise<SaveResult>;
   arrange: (id: string) => Promise<Record<string, Point>>;
 }) {
-  const [nodes, setNodes] = useState<Card[]>(() =>
-    objects.map((data) => ({
-      id: data.id,
-      type: 'card',
-      data,
-      position: initial[data.id],
-      width,
-      height,
-      ariaLabel: data.placements?.length
-        ? `${data.name}, ${placementLabel(data.placements)}`
-        : data.name,
-    })),
+  const catalogNodes = useMemo<Card[]>(
+    () =>
+      objects.map((data) => ({
+        id: data.id,
+        type: 'card',
+        data,
+        position: initial[data.id],
+        width,
+        height,
+        ariaLabel: data.placements?.length
+          ? `${data.name}, ${placementLabel(data.placements)}`
+          : data.name,
+      })),
+    [objects, initial],
   );
+  const [nodes, setNodes] = useState(catalogNodes);
   const flow = useRef<ReactFlowInstance<Card, RoutedEdge> | null>(null);
   const positions = useRef(initial);
+  useLayoutEffect(() => {
+    const next = Object.fromEntries(
+      catalogNodes.map((node) => [
+        node.id,
+        positions.current[node.id] ?? node.position,
+      ]),
+    );
+    positions.current = next;
+    setNodes((previous) => {
+      const selection = new Map(
+        previous.map((node) => [node.id, node.selected]),
+      );
+      return catalogNodes.map((node) => ({
+        ...node,
+        position: next[node.id],
+        selected: selection.get(node.id),
+      }));
+    });
+  }, [catalogNodes]);
   const [arranging, setArranging] = useState(false);
   const scheme = useComputedColorScheme('light');
   const mounted = useMounted();
@@ -122,7 +144,10 @@ export function DiagramCanvas({
   }
   const selected = nodes.find((n) => n.selected)?.id;
   const geometry = useMemo(() => {
-    const locations = Object.fromEntries(nodes.map((n) => [n.id, n.position]));
+    const locations = {
+      ...initial,
+      ...Object.fromEntries(nodes.map((n) => [n.id, n.position])),
+    };
     const bounds = frames.map(({ key, label, members }) => ({
       key,
       label,
@@ -138,7 +163,7 @@ export function DiagramCanvas({
       frames: bounds,
       routes: routeRelations(locations, relations, headers),
     };
-  }, [nodes, relations, frames]);
+  }, [initial, nodes, relations, frames]);
   const names = useMemo(
     () => new Map(objects.map((n) => [n.id, n.name])),
     [objects],

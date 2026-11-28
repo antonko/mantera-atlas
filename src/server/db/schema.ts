@@ -17,6 +17,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import type { ObjectType } from '@/server/domain/catalog-schema';
 import {
   clusterManagementKinds,
   dataResourceKinds,
@@ -377,6 +378,27 @@ export const atlasSessions = pgTable(
       sql`${t.access_level} IN ('reader','editor')`,
     ),
   ],
+);
+
+type ReceiptObject = { type: ObjectType; id: string };
+
+export const chatReceipts = pgTable(
+  'chat_receipts',
+  {
+    session_hash: text()
+      .notNull()
+      .references(() => atlasSessions.token_hash, { onDelete: 'cascade' }),
+    request_id: uuid().notNull(),
+    fingerprint: text().notNull(),
+    state: text()
+      .$type<'pending' | 'saved' | 'cancelled' | 'conflict'>()
+      .notNull(),
+    code: text().$type<'REVISION_CONFLICT'>(),
+    transaction_id: uuid(),
+    objects: jsonb().$type<(ReceiptObject & { revision: number })[]>(),
+    conflicts: jsonb().$type<ReceiptObject[]>(),
+  },
+  (t) => [unique('chat_receipt_once').on(t.session_hash, t.request_id)],
 );
 
 export const oidcAttempts = pgTable('oidc_attempts', {

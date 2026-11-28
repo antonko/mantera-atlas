@@ -23,6 +23,7 @@
     "db:restore": "sh scripts/db-restore.sh"
   },
   "dependencies": {
+    "@ai-sdk/openai-compatible": "3.0.96",
     "@mantine/core": "9.8.1",
     "@mantine/form": "9.8.1",
     "@mantine/hooks": "9.8.1",
@@ -31,6 +32,7 @@
     "@modelcontextprotocol/server": "2.4.0",
     "@phosphor-icons/react": "2.1.10",
     "@xyflow/react": "12.12.1",
+    "ai": "7.0.184",
     "drizzle-orm": "0.45.4",
     "elkjs": "^0.12.1",
     "next": "16.4.6",

@@ -5,6 +5,10 @@ import { useDisclosure } from '@mantine/hooks';
 import { ListIcon } from '@phosphor-icons/react/dist/ssr/List';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
+import { useState } from 'react';
+import { chatSection, chatTabs } from '@/chat/contract';
+import { ChatPanel } from '@/components/chat/chat-panel';
+import { type ChatPage, ChatPageContext } from '@/components/chat/page-context';
 import type { UserSession } from '@/server/db/auth';
 import { ThemeToggle } from '@/theme/theme-toggle';
 import { CatalogSpotlight } from './catalog-spotlight';
@@ -22,10 +26,13 @@ function Brand() {
 export function AppShell({
   children,
   user,
+  session,
 }: {
   children: React.ReactNode;
   user: UserSession;
+  session: string;
 }) {
+  const [page, setPage] = useState<ChatPage>();
   const pathname = usePathname();
   const router = useRouter();
   const [opened, { open, close }] = useDisclosure(false);
@@ -38,6 +45,15 @@ export function AppShell({
             (item.href !== '/' && pathname.startsWith(`${item.href}/`)),
         );
 
+  const chatPage = page?.href === pathname ? page : undefined;
+  const chatSectionResult = chatSection.safeParse(section?.href);
+  const chatLocation = [
+    section?.label ?? 'Atlas',
+    chatPage?.name,
+    chatPage?.object.tab && chatTabs[chatPage.object.tab],
+  ]
+    .filter(Boolean)
+    .join(' · ');
   const renderLink = ({
     href,
     label,
@@ -96,7 +112,11 @@ export function AppShell({
           </Text>
         </Text>
       </div>
-      <form action="/auth/logout" method="post">
+      <form
+        action="/auth/logout"
+        method="post"
+        onSubmit={() => window.dispatchEvent(new Event('atlas:logout'))}
+      >
         <button type="submit" className={styles.accountAction}>
           Выйти
         </button>
@@ -152,11 +172,24 @@ export function AppShell({
                 if (window.dispatchEvent(event)) router.push(href);
               }}
             />
+            <ChatPanel
+              key={session}
+              session={session}
+              location={chatLocation}
+              context={{
+                section: chatSectionResult.success
+                  ? chatSectionResult.data
+                  : '/',
+                object: chatPage?.object,
+              }}
+            />
             <ThemeToggle />
           </div>
         </header>
         <main id="main" tabIndex={-1} className={styles.main}>
-          {children}
+          <ChatPageContext.Provider value={setPage}>
+            {children}
+          </ChatPageContext.Provider>
         </main>
         <footer className={styles.footer}>
           <span>© Mantera Digital</span>

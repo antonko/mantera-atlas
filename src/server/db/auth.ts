@@ -1,5 +1,5 @@
-import { createHash, randomBytes } from 'node:crypto';
-import type { Pool } from 'pg';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
+import type { Pool, PoolClient } from 'pg';
 import { saveMcpGrant } from './mcp-grants';
 
 export type AccessLevel = 'reader' | 'editor';
@@ -12,6 +12,14 @@ export type UserSession = {
 export const opaqueToken = () => randomBytes(32).toString('base64url');
 export const tokenHash = (token: string) =>
   createHash('sha256').update(token).digest('hex');
+export const isSessionToken = (token: string | undefined): token is string =>
+  typeof token === 'string' && /^[\w-]{43}$/.test(token);
+export const sessionMarker = (token: string) =>
+  createHmac('sha256', token)
+    .update('atlas/chat/session/v1')
+    .digest('base64url');
+export const sessionProposalKey = (token: string) =>
+  createHmac('sha256', token).update('atlas/chat/proposal/v1').digest();
 export type Attempt = {
   state: string;
   browser_hash: string;
@@ -64,12 +72,16 @@ export async function consumeAttempt(
   ).rows[0];
 }
 
-export async function readSession(pool: Pool, token: string) {
+export async function readSession(
+  db: Pool | PoolClient,
+  token: string,
+  lock = false,
+) {
   return (
-    await pool.query<UserSession>(
+    await db.query<UserSession>(
       `SELECT u.id,u.display_name,s.access_level FROM atlas_sessions s
     JOIN atlas_users u ON u.id=s.user_id WHERE token_hash=$1 AND clock_timestamp()<rights_valid_until
-    AND clock_timestamp()<expires_at`,
+    AND clock_timestamp()<expires_at${lock ? ' FOR SHARE OF s' : ''}`,
       [tokenHash(token)],
     )
   ).rows[0];

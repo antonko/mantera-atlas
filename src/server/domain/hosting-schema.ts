@@ -19,7 +19,7 @@ export const objectTypeSchema = z.enum(objectTypes);
 
 export const lifecycles = ['planned', 'active', 'deprecated'] as const;
 export const criticalities = ['low', 'medium', 'high', 'critical'] as const;
-export const origins = ['web', 'mcp', 'import'] as const;
+export const origins = ['web', 'mcp', 'import', 'chat'] as const;
 export const actions = [
   'create',
   'update',

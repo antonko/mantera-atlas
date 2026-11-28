@@ -15,14 +15,15 @@ export async function EntityHistory({
   type: ObjectType;
 }) {
   try {
-    const initial = await listChanges(getDatabasePool(), {
-      object_id: object.id,
-      scope: 'own',
-    });
+    const pool = getDatabasePool();
+    const [own, incoming] = await Promise.all([
+      listChanges(pool, { object_id: object.id, scope: 'own' }),
+      listChanges(pool, { object_id: object.id, scope: 'incoming' }),
+    ]);
     return (
       <CatalogHistory
         canEdit={canEdit}
-        initial={initial}
+        initial={{ own, incoming }}
         id={object.id}
         revision={object.revision}
         name={object.name}

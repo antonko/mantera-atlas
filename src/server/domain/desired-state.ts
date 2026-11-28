@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
+import { inTransaction } from '@/server/db/client';
 import {
+  editableFields,
   generatedSlug,
   readEntity,
   referenceTargets,
@@ -236,16 +238,6 @@ async function resolveReferences(
   return result;
 }
 
-function editableFields(type: ObjectType, entity: Entity) {
-  const shape = shapeOf(type);
-  return Object.fromEntries(
-    Object.entries(entity).filter(
-      ([key, value]) =>
-        key in shape && !(key === 'hosting_kind' && value === null),
-    ),
-  );
-}
-
 function toDesired(
   type: ObjectType,
   entity: Entity,
@@ -288,10 +280,11 @@ const isEmpty = (value: unknown) =>
   value === null || (Array.isArray(value) && value.length === 0);
 
 async function runDesiredState(
-  pool: Pool,
+  client: PoolClient,
   input: z.output<typeof desiredStateSchema>,
   context: WriteContext,
   planId: string | null,
+  transactionId: string,
 ) {
   const errors: {
     index: number;
@@ -336,156 +329,163 @@ async function runDesiredState(
       fail(object, index, error);
     }
   }
-  const transactionId = randomUUID();
   const records: {
     item: Item;
     action: 'create' | 'update' | 'unchanged';
     before: Entity | null;
     after: Entity;
   }[] = [];
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    for (const item of orderItems(items)) {
-      const type = item.object_type;
-      try {
-        const existing = await readEntity(
-          client,
-          type,
-          item.slug,
-          'slug',
-        ).catch((error) => {
+  await client.query('SAVEPOINT desired_state');
+  for (const item of orderItems(items)) {
+    const type = item.object_type;
+    try {
+      const existing = await readEntity(client, type, item.slug, 'slug').catch(
+        (error) => {
           if (error instanceof DomainError && error.status === 404) return null;
           throw error;
-        });
-        if (existing?.archived_at)
-          throw new DomainError(409, {
-            code: 'ARCHIVED_OBJECT',
-            message:
-              'Объект с этим slug в архиве. Восстановите его отдельным инструментом.',
-            existing: {
-              id: existing.id,
-              object_type: type,
-              slug: existing.slug,
-              archived_at: existing.archived_at,
-            },
-          });
-        const fields = await resolveReferences(client, type, item.fields);
-        await client.query('SAVEPOINT desired_object');
-        const { after, changed } = await writeObject(
-          client,
-          type,
-          existing?.id ?? null,
-          existing ? 'update' : 'create',
-          existing
-            ? {
-                ...editableFields(type, existing),
-                ...fields,
-                expected_revision: existing.revision,
-                comment: input.comment,
-              }
-            : { ...fields, slug: item.slug, comment: input.comment },
-          { ...context, transaction_id: transactionId },
-        );
-        const unchanged = existing !== null && changed.length === 0;
-        await client.query(
-          unchanged
-            ? 'ROLLBACK TO SAVEPOINT desired_object'
-            : 'RELEASE SAVEPOINT desired_object',
-        );
-        records.push({
-          item,
-          action: unchanged ? 'unchanged' : existing ? 'update' : 'create',
-          before: existing,
-          after: unchanged && existing ? existing : after,
-        });
-      } catch (error) {
-        fail(item, item.index, error);
-      }
-    }
-    const ids = records.flatMap(({ item, before, after }) => [
-      ...(before ? referencedIds(item.object_type, before) : []),
-      ...referencedIds(item.object_type, after),
-    ]);
-    const { rows } = await client.query<{ id: string; slug: string }>(
-      'SELECT id, slug FROM catalog_objects WHERE id=ANY($1::uuid[])',
-      [[...new Set(ids)]],
-    );
-    const slugs = new Map(rows.map(({ id, slug }) => [id, slug]));
-    const changes = records.map(({ item, action, before, after }) => {
-      const next = toDesired(item.object_type, after, slugs);
-      const previous = before ? toDesired(item.object_type, before, slugs) : {};
-      const fields = Object.fromEntries(
-        Object.entries(next)
-          .filter(([key, value]) =>
-            before
-              ? JSON.stringify(previous[key]) !== JSON.stringify(value)
-              : !isEmpty(value),
-          )
-          .map(([key, value]) => [
-            key,
-            { before: before ? previous[key] : null, after: value },
-          ]),
+        },
       );
-      return {
-        index: item.index,
+      if (existing?.archived_at)
+        throw new DomainError(409, {
+          code: 'ARCHIVED_OBJECT',
+          message:
+            'Объект с этим slug в архиве. Восстановите его отдельным инструментом.',
+          existing: {
+            id: existing.id,
+            object_type: type,
+            slug: existing.slug,
+            archived_at: existing.archived_at,
+          },
+        });
+      const fields = await resolveReferences(client, type, item.fields);
+      await client.query('SAVEPOINT desired_object');
+      const { after, changed } = await writeObject(
+        client,
+        type,
+        existing?.id ?? null,
+        existing ? 'update' : 'create',
+        existing
+          ? {
+              ...editableFields(type, existing),
+              ...fields,
+              expected_revision: existing.revision,
+              comment: input.comment,
+            }
+          : { ...fields, slug: item.slug, comment: input.comment },
+        { ...context, transaction_id: transactionId },
+      );
+      const unchanged = existing !== null && changed.length === 0;
+      await client.query(
+        unchanged
+          ? 'ROLLBACK TO SAVEPOINT desired_object'
+          : 'RELEASE SAVEPOINT desired_object',
+      );
+      records.push({
+        item,
+        action: unchanged ? 'unchanged' : existing ? 'update' : 'create',
+        before: existing,
+        after: unchanged && existing ? existing : after,
+      });
+    } catch (error) {
+      fail(item, item.index, error);
+    }
+  }
+  const ids = records.flatMap(({ item, before, after }) => [
+    ...(before ? referencedIds(item.object_type, before) : []),
+    ...referencedIds(item.object_type, after),
+  ]);
+  const { rows } = await client.query<{ id: string; slug: string }>(
+    'SELECT id, slug FROM catalog_objects WHERE id=ANY($1::uuid[])',
+    [[...new Set(ids)]],
+  );
+  const slugs = new Map(rows.map(({ id, slug }) => [id, slug]));
+  const changes = records.map(({ item, action, before, after }) => {
+    const next = toDesired(item.object_type, after, slugs);
+    const previous = before ? toDesired(item.object_type, before, slugs) : {};
+    const fields = Object.fromEntries(
+      Object.entries(next)
+        .filter(([key, value]) =>
+          before
+            ? JSON.stringify(previous[key]) !== JSON.stringify(value)
+            : !isEmpty(value),
+        )
+        .map(([key, value]) => [
+          key,
+          { before: before ? previous[key] : null, after: value },
+        ]),
+    );
+    return {
+      index: item.index,
+      object_type: item.object_type,
+      slug: item.slug,
+      action,
+      revision: before?.revision ?? null,
+      fields,
+    };
+  });
+  errors.sort((a, b) => a.index - b.index);
+  const count = (action: string) =>
+    changes.filter((change) => change.action === action).length;
+  const plan = {
+    plan_id: createHash('sha256')
+      .update(JSON.stringify({ changes, errors }))
+      .digest('hex'),
+    summary: {
+      create: count('create'),
+      update: count('update'),
+      unchanged: count('unchanged'),
+      errors: errors.length,
+    },
+    changes,
+    errors,
+  };
+  if (planId === null || errors.length || planId !== plan.plan_id) {
+    await client.query('ROLLBACK TO SAVEPOINT desired_state');
+    await client.query('RELEASE SAVEPOINT desired_state');
+    if (planId === null) return plan;
+    throw new DomainError(409, {
+      code: errors.length ? 'PLAN_HAS_ERRORS' : 'PLAN_CHANGED',
+      message: errors.length
+        ? 'В плане есть ошибки, изменения не записаны'
+        : 'Каталог изменился после построения плана. Подтвердите новый план.',
+      plan,
+    });
+  }
+  await client.query('RELEASE SAVEPOINT desired_state');
+  return {
+    ...plan,
+    applied: true,
+    objects: records
+      .filter(({ action }) => action !== 'unchanged')
+      .map(({ item, after }) => ({
         object_type: item.object_type,
         slug: item.slug,
-        action,
-        revision: before?.revision ?? null,
-        fields,
-      };
-    });
-    errors.sort((a, b) => a.index - b.index);
-    const count = (action: string) =>
-      changes.filter((change) => change.action === action).length;
-    const plan = {
-      plan_id: createHash('sha256')
-        .update(JSON.stringify({ changes, errors }))
-        .digest('hex'),
-      summary: {
-        create: count('create'),
-        update: count('update'),
-        unchanged: count('unchanged'),
-        errors: errors.length,
-      },
-      changes,
-      errors,
-    };
-    if (planId === null || errors.length || planId !== plan.plan_id) {
-      await client.query('ROLLBACK');
-      if (planId === null) return plan;
-      throw new DomainError(409, {
-        code: errors.length ? 'PLAN_HAS_ERRORS' : 'PLAN_CHANGED',
-        message: errors.length
-          ? 'В плане есть ошибки, изменения не записаны'
-          : 'Каталог изменился после построения плана. Подтвердите новый план.',
-        plan,
-      });
-    }
-    await client.query('COMMIT');
-    return {
-      ...plan,
-      applied: true,
-      objects: records
-        .filter(({ action }) => action !== 'unchanged')
-        .map(({ item, after }) => ({
-          object_type: item.object_type,
-          slug: item.slug,
-          id: after.id,
-          revision: after.revision,
-        })),
-    };
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
+        id: after.id,
+        revision: after.revision,
+      })),
+  };
 }
 
 export function planChanges(pool: Pool, input: unknown, context: WriteContext) {
-  return runDesiredState(pool, desiredStateSchema.parse(input), context, null);
+  const desired = desiredStateSchema.parse(input);
+  return inTransaction(pool, (client) =>
+    runDesiredState(client, desired, context, null, randomUUID()),
+  );
+}
+
+export function applyChangesOn(
+  client: PoolClient,
+  input: unknown,
+  { transaction_id, ...context }: WriteContext & { transaction_id: string },
+) {
+  const { plan_id, ...desired } = applyChangesSchema.parse(input);
+  return runDesiredState(
+    client,
+    desired,
+    context as WriteContext,
+    plan_id,
+    transaction_id,
+  );
 }
 
 export function applyChanges(
@@ -493,6 +493,7 @@ export function applyChanges(
   input: unknown,
   context: WriteContext,
 ) {
-  const { plan_id, ...desired } = applyChangesSchema.parse(input);
-  return runDesiredState(pool, desired, context, plan_id);
+  return inTransaction(pool, (client) =>
+    applyChangesOn(client, input, { ...context, transaction_id: randomUUID() }),
+  );
 }

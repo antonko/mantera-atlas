@@ -1,0 +1,415 @@
+'use client';
+
+import {
+  ActionIcon,
+  Alert,
+  Anchor,
+  Button,
+  Drawer,
+  Group,
+  Stack,
+  Text,
+  Textarea,
+} from '@mantine/core';
+import { useDisclosure, useReducedMotion } from '@mantine/hooks';
+import { ChatCircleTextIcon } from '@phosphor-icons/react/dist/ssr/ChatCircleText';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
+import {
+  type ChatContext,
+  type ChatProposal,
+  type ChatRequest,
+  type ChatResponse,
+  chatResponse,
+} from '@/chat/contract';
+import styles from './chat-panel.module.css';
+
+type Turn = {
+  id: string;
+  text: string;
+  location: string;
+  result?: ChatResponse;
+  pending?: { kind: 'execute' | 'cancel'; proposal: ChatProposal };
+  consequence?: string;
+};
+type Props = { session: string; context: ChatContext; location: string };
+
+export function ChatPanel({ session, context, location }: Props) {
+  const [opened, { open, close }] = useDisclosure(false);
+  const [text, setText] = useState('');
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [expired, setExpired] = useState(false);
+  const active = useRef<AbortController>(null);
+  const bottom = useRef<HTMLDivElement>(null);
+  const router = useRouter();
+  const reduced = useReducedMotion();
+
+  useEffect(() => {
+    function clear() {
+      active.current?.abort();
+      active.current = null;
+      setTurns([]);
+      setText('');
+    }
+    function restore(event: PageTransitionEvent) {
+      if (event.persisted) clear();
+    }
+    window.addEventListener('pagehide', clear);
+    window.addEventListener('pageshow', restore);
+    window.addEventListener('atlas:logout', clear);
+    return () => {
+      active.current?.abort();
+      window.removeEventListener('pagehide', clear);
+      window.removeEventListener('pageshow', restore);
+      window.removeEventListener('atlas:logout', clear);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (opened && turns.length)
+      bottom.current?.scrollIntoView({ block: 'nearest' });
+  }, [opened, turns]);
+
+  const busy = turns.some((turn) => !turn.result);
+  function update(id: string, patch: Partial<Turn>) {
+    setTurns((current) =>
+      current.map((turn) => (turn.id === id ? { ...turn, ...patch } : turn)),
+    );
+  }
+
+  async function request(
+    body: ChatRequest,
+    signal: AbortSignal,
+  ): Promise<ChatResponse> {
+    const response = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal,
+      cache: 'no-store',
+    });
+    signal.throwIfAborted();
+    if (response.status === 401) {
+      setExpired(true);
+      setTurns([]);
+      setText('');
+      active.current?.abort();
+      throw new Error('CHAT_SESSION_EXPIRED');
+    }
+    if (body.kind !== 'message' && response.status >= 500)
+      throw new Error('CHAT_RESULT_UNAVAILABLE');
+    return chatResponse.parse(await response.json());
+  }
+
+  async function reconcile(id: string, signal: AbortSignal) {
+    try {
+      return await request({ kind: 'status', id, session }, signal);
+    } catch {
+      return { kind: 'unknown' } as const;
+    }
+  }
+
+  async function decide(
+    id: string,
+    pending: NonNullable<Turn['pending']>,
+    controller: AbortController,
+    statusOnly = false,
+  ) {
+    const { signal } = controller;
+    update(id, {
+      pending,
+      result: undefined,
+      consequence: pending.proposal.consequences,
+    });
+    let result: ChatResponse;
+    try {
+      result = statusOnly
+        ? await reconcile(id, signal)
+        : await request({ id, session, ...pending }, signal);
+    } catch {
+      result = signal.aborted
+        ? { kind: 'unknown' }
+        : await reconcile(id, signal);
+    }
+    if (signal.aborted) return;
+    if (result.kind === 'saved') {
+      window.dispatchEvent(new Event('atlas:chat-saved'));
+      router.refresh();
+    }
+    update(id, {
+      result,
+      pending: result.kind === 'unknown' ? pending : undefined,
+    });
+  }
+
+  async function resolve(
+    id: string,
+    pending: NonNullable<Turn['pending']>,
+    statusOnly = false,
+  ) {
+    if (active.current || expired) return;
+    const controller = new AbortController();
+    active.current = controller;
+    try {
+      await decide(id, pending, controller, statusOnly);
+    } finally {
+      if (active.current === controller) active.current = null;
+    }
+  }
+
+  async function send(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!text.trim() || active.current || expired) return;
+    const id = crypto.randomUUID();
+    const controller = new AbortController();
+    active.current = controller;
+    const history = turns.slice(-3).flatMap((turn) =>
+      turn.result?.kind === 'answer'
+        ? [
+            { role: 'user' as const, text: turn.text },
+            {
+              role: 'assistant' as const,
+              text: turn.result.text.slice(0, 4000),
+            },
+          ]
+        : [],
+    );
+    setTurns((current) => [...current, { id, text: text.trim(), location }]);
+    setText('');
+    try {
+      const result = await request(
+        {
+          kind: 'message',
+          id,
+          session,
+          text,
+          context,
+          history,
+        },
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      if (result.kind === 'proposal' && !result.proposal.confirmation)
+        await decide(
+          id,
+          { kind: 'execute', proposal: result.proposal },
+          controller,
+        );
+      else update(id, { result });
+    } catch {
+      if (!controller.signal.aborted)
+        update(id, {
+          result: {
+            kind: 'read_error',
+            text: 'Связь с Atlas прервалась. Повторите вопрос.',
+          },
+        });
+    } finally {
+      if (active.current === controller) active.current = null;
+    }
+  }
+
+  return (
+    <>
+      <ActionIcon
+        aria-label="Открыть чат Atlas"
+        aria-expanded={opened}
+        variant="default"
+        className={styles.trigger}
+        onClick={open}
+      >
+        <ChatCircleTextIcon size={20} aria-hidden="true" />
+      </ActionIcon>
+      <Drawer
+        position="right"
+        opened={opened}
+        onClose={close}
+        title="Чат Atlas"
+        size="min(100vw, 31rem)"
+        transitionProps={reduced ? { duration: 0 } : undefined}
+        closeButtonProps={{
+          'aria-label': 'Закрыть чат Atlas',
+          className: styles.trigger,
+        }}
+        classNames={{ content: styles.content, body: styles.body }}
+      >
+        <div
+          role="log"
+          aria-label="Диалог"
+          aria-live="polite"
+          className={styles.dialogue}
+        >
+          <Stack gap="md">
+            {turns.map((turn) => (
+              <Stack key={turn.id} gap="xs">
+                <div className={styles.question}>
+                  <Text size="xs" c="dimmed">
+                    {turn.location}
+                  </Text>
+                  <Text className={styles.text}>{turn.text}</Text>
+                </div>
+                {!turn.result && (
+                  <Text size="sm" c="dimmed">
+                    Готовим ответ…
+                  </Text>
+                )}
+                {turn.result?.kind === 'proposal' && (
+                  <Stack gap="xs">
+                    <Text className={styles.text}>
+                      {turn.result.proposal.consequences}
+                    </Text>
+                    <Group>
+                      <Button
+                        disabled={busy}
+                        className={styles.trigger}
+                        onClick={() => {
+                          if (turn.result?.kind === 'proposal')
+                            return resolve(turn.id, {
+                              kind: 'execute',
+                              proposal: turn.result.proposal,
+                            });
+                        }}
+                      >
+                        Подтвердить
+                      </Button>
+                      <Button
+                        variant="default"
+                        disabled={busy}
+                        className={styles.trigger}
+                        onClick={() => {
+                          if (turn.result?.kind === 'proposal')
+                            return resolve(turn.id, {
+                              kind: 'cancel',
+                              proposal: turn.result.proposal,
+                            });
+                        }}
+                      >
+                        Отменить
+                      </Button>
+                    </Group>
+                  </Stack>
+                )}
+                {turn.result?.kind === 'saved' && (
+                  <Text>Изменение сохранено. {turn.consequence}</Text>
+                )}
+                {turn.result?.kind === 'cancelled' && (
+                  <Text>Действие отменено.</Text>
+                )}
+                {turn.result?.kind === 'unknown' && turn.pending && (
+                  <Stack gap="xs">
+                    <Text>Результат пока неизвестен.</Text>
+                    <Group>
+                      <Button
+                        variant="default"
+                        disabled={busy}
+                        className={styles.trigger}
+                        onClick={() => {
+                          if (turn.pending)
+                            return resolve(turn.id, turn.pending, true);
+                        }}
+                      >
+                        Узнать статус
+                      </Button>
+                      {turn.pending.kind === 'execute' && (
+                        <Button
+                          variant="default"
+                          disabled={busy}
+                          className={styles.trigger}
+                          onClick={() => {
+                            if (turn.pending)
+                              return resolve(turn.id, turn.pending);
+                          }}
+                        >
+                          Повторить исполнение
+                        </Button>
+                      )}
+                    </Group>
+                  </Stack>
+                )}
+                {turn.result?.kind === 'conflict' && (
+                  <Alert
+                    color="yellow"
+                    title="Объект изменился. Сформулируйте новое поручение."
+                  >
+                    {turn.result.objects.map((object, index) => (
+                      <Text
+                        key={object.state === 'available' ? object.id : index}
+                        size="sm"
+                      >
+                        {object.state === 'available'
+                          ? `${object.name} · версия ${object.revision}`
+                          : object.state === 'read_error'
+                            ? 'Не удалось прочитать актуальную версию.'
+                            : 'Объект недоступен.'}
+                      </Text>
+                    ))}
+                  </Alert>
+                )}
+                {turn.result && 'text' in turn.result && (
+                  <Text className={styles.text}>{turn.result.text}</Text>
+                )}
+                {turn.result &&
+                'links' in turn.result &&
+                turn.result.links?.length ? (
+                  <Group gap="xs">
+                    {turn.result.links.map(({ label, href }) => (
+                      <Anchor
+                        key={href}
+                        component={Link}
+                        href={href}
+                        className={styles.link}
+                        onNavigate={(event) => {
+                          event.preventDefault();
+                          close();
+                          if (
+                            window.dispatchEvent(
+                              new CustomEvent('atlas:navigate', {
+                                detail: { href },
+                                cancelable: true,
+                              }),
+                            )
+                          )
+                            router.push(href);
+                        }}
+                      >
+                        {label}
+                      </Anchor>
+                    ))}
+                  </Group>
+                ) : null}
+              </Stack>
+            ))}
+            <div ref={bottom} />
+          </Stack>
+        </div>
+        {expired ? (
+          <Alert color="yellow" role="status">
+            Сеанс чата завершён. Войдите снова.
+          </Alert>
+        ) : (
+          <form onSubmit={send} className={styles.form}>
+            <Textarea
+              data-autofocus
+              label="Сообщение"
+              description={location}
+              value={text}
+              maxLength={4000}
+              minRows={2}
+              maxRows={4}
+              autosize
+              onChange={(event) => setText(event.currentTarget.value)}
+            />
+            <Button
+              type="submit"
+              disabled={!text.trim() || busy}
+              className={styles.trigger}
+            >
+              Отправить
+            </Button>
+          </form>
+        )}
+      </Drawer>
+    </>
+  );
+}

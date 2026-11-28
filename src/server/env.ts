@@ -91,3 +91,24 @@ export function oidcConfig(env: Environment = process.env) {
     groupsClaim: required('OIDC_GROUPS_CLAIM'),
   };
 }
+
+export function chatConfig(env: Environment = process.env) {
+  const defaultUrl = 'https://api.openai.com/v1';
+  const url = new URL(env.ATLAS_CHAT_BASE_URL?.trim() || defaultUrl);
+  if (
+    !['http:', 'https:'].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  )
+    throw new Error('CHAT_CONFIG_INVALID');
+  const baseURL = url.href.replace(/\/+$/, '');
+  const model =
+    env.ATLAS_CHAT_MODEL?.trim() ||
+    (baseURL === defaultUrl ? 'gpt-5.4-mini-2026-03-17' : '');
+  const apiKey = env.ATLAS_CHAT_API_KEY?.trim() || undefined;
+  if (!model || (baseURL === defaultUrl && !apiKey))
+    throw new Error('CHAT_CONFIG_INVALID');
+  return { baseURL, model, apiKey };
+}

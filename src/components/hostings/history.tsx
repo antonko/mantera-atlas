@@ -37,9 +37,10 @@ const eventTime = new Intl.DateTimeFormat('ru-RU', {
   timeZone: 'Europe/Moscow',
 });
 
-const originLabels: Record<AuditEvent['origin'], string> = {
+export const originLabels: Record<AuditEvent['origin'], string> = {
   web: 'Веб',
   mcp: 'MCP',
+  chat: 'Чат',
   import: 'Импорт',
 };
 
@@ -475,7 +476,11 @@ export function CatalogHistory({
   revision,
   name,
   initial,
-}: HistoryObject & { canEdit: boolean; slug: string; initial: HistoryPage }) {
+}: HistoryObject & {
+  canEdit: boolean;
+  slug: string;
+  initial: Record<'own' | 'incoming', HistoryPage>;
+}) {
   const router = useRouter();
   const [savedRevision, setSavedRevision] = useState(revision);
   const currentRevision = Math.max(revision, savedRevision);
@@ -485,31 +490,15 @@ export function CatalogHistory({
     error?: string;
   }>();
   const [moreLoading, setMoreLoading] = useState(false);
-  const [selectedScope, setScope] = useState<'own' | 'incoming'>('own');
-  const page = pagination?.initial === initial ? pagination : undefined;
-  const data = page?.data ?? initial;
-  const scope = page ? selectedScope : 'own';
-
-  async function changeScope(next: 'own' | 'incoming') {
-    if (next === scope || moreLoading) return;
-    setMoreLoading(true);
-    try {
-      const result = await loadEntityHistory(type, id, { scope: next });
-      if (result.ok) {
-        setScope(next);
-        setPagination({ initial, data: result.value });
-      } else setPagination({ initial, data, error: result.error.message });
-    } catch {
-      setPagination({ initial, data, error: 'Не удалось загрузить историю' });
-    } finally {
-      setMoreLoading(false);
-    }
-  }
+  const [scope, setScope] = useState<'own' | 'incoming'>('own');
+  const first = initial[scope];
+  const page = pagination?.initial === first ? pagination : undefined;
+  const data = page?.data ?? first;
 
   async function loadMore() {
     if (!data.next_cursor || moreLoading) return;
     setMoreLoading(true);
-    setPagination({ initial, data });
+    setPagination({ initial: first, data });
     try {
       const result = await loadEntityHistory(type, id, {
         cursor: data.next_cursor,
@@ -517,16 +506,17 @@ export function CatalogHistory({
       });
       if (result.ok) {
         setPagination({
-          initial,
+          initial: first,
           data: {
             items: [...data.items, ...result.value.items],
             next_cursor: result.value.next_cursor,
           },
         });
-      } else setPagination({ initial, data, error: result.error.message });
+      } else
+        setPagination({ initial: first, data, error: result.error.message });
     } catch {
       setPagination({
-        initial,
+        initial: first,
         data,
         error: 'Не удалось загрузить следующие события',
       });
@@ -586,7 +576,10 @@ export function CatalogHistory({
         aria-label="Раздел истории"
         value={scope}
         disabled={moreLoading}
-        onChange={(value) => void changeScope(value as 'own' | 'incoming')}
+        onChange={(value) => {
+          setScope(value === 'incoming' ? 'incoming' : 'own');
+          setPagination(undefined);
+        }}
         data={[
           { value: 'own', label: 'Изменения объекта' },
           { value: 'incoming', label: 'Входящие связи' },

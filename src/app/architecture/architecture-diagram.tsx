@@ -15,7 +15,7 @@ import {
   type Viewport,
 } from '@xyflow/react';
 import Link from 'next/link';
-import { useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ObjectIcon } from '@/components/catalog/object-icon';
 import { DiagramCard } from '@/components/diagrams/diagram-card';
 import { DiagramPanel } from '@/components/diagrams/diagram-panel';
@@ -108,17 +108,37 @@ export function ArchitectureDiagram({
       ),
     [layout],
   );
-  const [initial] = useState(() =>
-    Object.fromEntries(
-      layout.nodes.map((n) => [
-        n.id,
-        saved?.positions[n.id] ?? automatic[n.id],
-      ]),
-    ),
+  const initial = useMemo(
+    () =>
+      Object.fromEntries(
+        layout.nodes.map((n) => [
+          n.id,
+          saved?.positions[n.id] ?? automatic[n.id],
+        ]),
+      ),
+    [layout, saved, automatic],
   );
   const positions = useRef<Record<string, Point>>(initial);
   const [nodes, setNodes] = useState(() => blocks(layout, initial));
   const current = useRef(nodes);
+  useLayoutEffect(() => {
+    const previous = new Map(current.current.map((node) => [node.id, node]));
+    const next = Object.fromEntries(
+      layout.nodes.map((node) => [
+        node.id,
+        previous.get(node.id)?.parentId === node.parentId
+          ? (positions.current[node.id] ?? initial[node.id])
+          : initial[node.id],
+      ]),
+    );
+    positions.current = next;
+    const reconciled = blocks(layout, next).map((node) => ({
+      ...node,
+      selected: previous.get(node.id)?.selected,
+    }));
+    current.current = reconciled;
+    setNodes(reconciled);
+  }, [initial, layout]);
   const flow = useRef<ReactFlowInstance<Block, Arrow>>(null);
   const saveState = useDiagramSave(canEdit, revision, saveArchitecture);
   const { persist, conflict } = saveState;

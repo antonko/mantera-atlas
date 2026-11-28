@@ -32,6 +32,7 @@ import {
 import presentation from '@/components/catalog/object.module.css';
 import { ObjectIcon } from '@/components/catalog/object-icon';
 import { RelationGroups, RelationsList } from '@/components/catalog/relations';
+import { PublishChatPage } from '@/components/chat/page-context';
 import type { Relations } from '@/server/domain/catalog';
 import {
   type Entity,
@@ -665,6 +666,13 @@ export function EntityDetails({
   );
   return (
     <>
+      <PublishChatPage
+        href={`${entityPaths[type]}/${entity.slug}`}
+        name={entity.name}
+        type={type}
+        id={entity.id}
+        tab={activeTab}
+      />
       <PageHeader title={entity.name} preserveCase />
       <Tabs
         className={presentation.detail}

@@ -8,7 +8,7 @@ import type { Metadata } from 'next';
 import localFont from 'next/font/local';
 import { headers } from 'next/headers';
 import { AppShell } from '@/components/shell/app-shell';
-import { currentSession } from '@/server/auth/session';
+import { currentSession, currentSessionMarker } from '@/server/auth/session';
 import { ThemeProvider } from '@/theme/provider';
 
 const halvar = localFont({
@@ -36,6 +36,7 @@ export default async function RootLayout({
 }) {
   const path = (await headers()).get('x-atlas-path')?.split('?')[0];
   const user = path === '/login' ? undefined : await currentSession();
+  const session = user ? await currentSessionMarker() : undefined;
   return (
     <html lang="ru" {...mantineHtmlProps} className={halvar.variable}>
       <head>
@@ -43,7 +44,13 @@ export default async function RootLayout({
       </head>
       <body>
         <ThemeProvider>
-          {user ? <AppShell user={user}>{children}</AppShell> : children}
+          {user && session ? (
+            <AppShell user={user} session={session}>
+              {children}
+            </AppShell>
+          ) : (
+            children
+          )}
         </ThemeProvider>
       </body>
     </html>

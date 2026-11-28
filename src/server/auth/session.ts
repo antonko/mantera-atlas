@@ -1,17 +1,30 @@
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { cache } from 'react';
-import { type AccessLevel, readSession, tokenHash } from '@/server/db/auth';
+import {
+  type AccessLevel,
+  isSessionToken,
+  readSession,
+  sessionMarker,
+  tokenHash,
+} from '@/server/db/auth';
 import { getDatabasePool } from '@/server/db/client';
 import { DomainError } from '@/server/domain/errors';
 
 export const sessionCookie = 'atlas_session';
-export const currentSession = cache(async () => {
+export async function currentSessionToken() {
   const token = (await cookies()).get(sessionCookie)?.value;
-  return token && /^[\w-]{43}$/.test(token)
-    ? await readSession(getDatabasePool(), token)
-    : undefined;
+  return isSessionToken(token) ? token : undefined;
+}
+export const currentSession = cache(async () => {
+  const token = await currentSessionToken();
+  return token && (await readSession(getDatabasePool(), token));
 });
+
+export async function currentSessionMarker() {
+  const token = await currentSessionToken();
+  return token && sessionMarker(token);
+}
 
 export async function requireAccess(level: AccessLevel = 'reader') {
   const user = await currentSession();

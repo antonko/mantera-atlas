@@ -78,6 +78,13 @@
       "when": 1795814731132,
       "tag": "0010_mcp_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795877386628,
+      "tag": "0011_chat-receipts",
+      "breakpoints": true
     }
   ]
 }

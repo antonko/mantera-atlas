@@ -8,13 +8,19 @@ import {
   TextInput,
 } from '@mantine/core';
 import { useDebouncedCallback } from '@mantine/hooks';
-import { Suspense, use, useRef, useState } from 'react';
+import {
+  Suspense,
+  use,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from 'react';
 import { loadChanges } from '@/app/catalog/actions';
 import { ContentState } from '@/components/ui/content-state';
 import type { CatalogEvent as AuditEvent } from '@/server/domain/catalog-schema';
 import { objectTypes } from '@/server/domain/catalog-schema';
-import { origins } from '@/server/domain/hosting-schema';
-import { EventList } from './history';
+import { EventList, originLabels } from './history';
 import styles from './hostings.module.css';
 import { actionLabels, options } from './labels';
 
@@ -65,6 +71,15 @@ export function ChangesList({ initial }: { initial: InitialChanges }) {
       if (request === requestId.current) setLoading(false);
     }
   }
+  const refresh = useEffectEvent(() => {
+    void load(activeFilters);
+  });
+  useEffect(() => {
+    const onSaved = () => refresh();
+    window.addEventListener('atlas:chat-saved', onSaved);
+    return () => window.removeEventListener('atlas:chat-saved', onSaved);
+  }, []);
+
   const search = useDebouncedCallback((values: Record<string, string>) => {
     void load(values);
   }, 350);
@@ -122,7 +137,7 @@ export function ChangesList({ initial }: { initial: InitialChanges }) {
         <Select
           label="Источник"
           placeholder="Все"
-          data={[...origins]}
+          data={options(originLabels)}
           clearable
           clearButtonProps={{ 'aria-label': 'Очистить фильтр' }}
           value={filters.origin ?? null}

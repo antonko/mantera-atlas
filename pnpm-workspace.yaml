@@ -5,5 +5,7 @@ minimumReleaseAgeExclude:
   - '@mantine/notifications@9.8.1'
   - '@mantine/spotlight@9.8.1'
   - '@mantine/store@9.8.1'
+  - '@ai-sdk/gateway@4.0.157'
+  - ai@7.0.184
 allowBuilds:
   esbuild: true
