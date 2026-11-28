@@ -1,16 +1,18 @@
 .content {
+  --chat-inline-padding: clamp(16px, 2.5vw, 24px);
   display: flex;
   flex-direction: column;
   height: 100dvh;
   overflow: hidden;
 }
 
-.body {
+.content .body {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  padding-top: 0;
+  padding-block: 0;
+  padding-inline: var(--chat-inline-padding);
 }
 
 .dialogue {
@@ -18,7 +20,10 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: var(--mantine-spacing-xs) 0;
+  margin-inline-end: calc(-1 * var(--chat-inline-padding));
+  padding-block: var(--mantine-spacing-xs);
+  padding-inline-end: var(--chat-inline-padding);
+  scrollbar-gutter: stable;
 }
 
 .question {
@@ -47,7 +52,63 @@
 
 .form {
   display: grid;
+  gap: 4px;
+  padding-block: 6px;
+}
+
+.content .header {
+  min-height: 0;
+  padding-block: 4px;
+  padding-inline: var(--chat-inline-padding);
+}
+
+.composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: end;
   gap: var(--mantine-spacing-xs);
-  border-top: 1px solid var(--mantine-color-default-border);
-  padding-top: var(--mantine-spacing-sm);
+  padding: 4px;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-lg);
+  background: var(--mantine-color-default);
+}
+
+.composer:focus-within {
+  border-color: var(--atlas-focus);
+  outline: 1px solid var(--atlas-focus);
+}
+
+.composer .input {
+  min-height: 44px;
+  padding: 10px 0 10px var(--mantine-spacing-xs);
+  border: 0;
+  background: transparent;
+  outline: none;
+}
+
+.shortcuts {
+  line-height: 1.2;
+}
+
+@media (max-height: 480px) {
+  .content .header {
+    padding-block: 0;
+  }
+
+  .dialogue {
+    padding-block: 4px;
+  }
+
+  .form {
+    padding-block: 4px;
+  }
+
+  .shortcuts {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }

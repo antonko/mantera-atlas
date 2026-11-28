@@ -1,9 +1,14 @@
 import { readRequestBody } from '@modelcontextprotocol/server';
-import { type ChatResponse, chatRequest } from '@/chat/contract';
+import {
+  type ChatResponse,
+  chatRequest,
+  chatStreamType,
+} from '@/chat/contract';
 import { currentSessionToken } from '@/server/auth/session';
 import { resolveChatAction } from '@/server/chat/action';
 import { prepareChatAction } from '@/server/chat/intent';
 import { answerChatMessage } from '@/server/chat/message';
+import { streamChatAnswer } from '@/server/chat/stream';
 import { readSession, sessionMarker } from '@/server/db/auth';
 import { getDatabasePool } from '@/server/db/client';
 import { requireCatalogAccess } from '@/server/domain/catalog-operations';
@@ -54,11 +59,16 @@ export async function POST(request: Request) {
     if (parsed.data.session !== sessionMarker(token))
       return respond({ kind: 'refused', text: 'Сеанс чата завершён.' }, 401);
     requireCatalogAccess(await readSession(pool, token), 'reader');
-    const response =
-      parsed.data.kind === 'message'
-        ? ((await prepareChatAction(pool, token, parsed.data)) ??
-          (await answerChatMessage(pool, token, parsed.data)))
-        : await resolveChatAction(pool, token, parsed.data);
+    if (parsed.data.kind === 'message') {
+      const proposal = await prepareChatAction(pool, token, parsed.data);
+      if (!proposal && request.headers.get('accept') === chatStreamType)
+        return streamChatAnswer(pool, token, parsed.data, request.signal);
+      const result =
+        proposal ?? (await answerChatMessage(pool, token, parsed.data));
+      requireCatalogAccess(await readSession(pool, token), 'reader');
+      return respond(result);
+    }
+    const response = await resolveChatAction(pool, token, parsed.data);
     requireCatalogAccess(await readSession(pool, token), 'reader');
     return respond(response, response.kind === 'conflict' ? 409 : 200);
   } catch (error) {

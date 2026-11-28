@@ -142,3 +142,11 @@ export const chatResponse = z.discriminatedUnion('kind', [
   }),
 ]);
 export type ChatResponse = z.infer<typeof chatResponse>;
+
+export const chatStreamType = 'application/x-ndjson';
+export const chatStreamFrame = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('preview'), text: z.string() }),
+  z.strictObject({ kind: z.literal('result'), result: chatResponse }),
+  z.strictObject({ kind: z.literal('expired') }),
+]);
+export type ChatStreamFrame = z.infer<typeof chatStreamFrame>;

@@ -1,5 +1,10 @@
 import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { type ChatContext, chatResponse } from '@/chat/contract';
+import {
+  type ChatContext,
+  chatResponse,
+  chatStreamFrame,
+  chatStreamType,
+} from '@/chat/contract';
 import { revokeSession, sessionMarker } from '@/server/db/auth';
 import { createPool, getDatabasePool } from '@/server/db/client';
 import { applyMigrations } from '@/server/db/migrate';
@@ -35,7 +40,10 @@ afterAll(async () => {
 
 async function send(
   body: unknown,
-  headers = { Origin: origin, 'Content-Type': 'application/json' },
+  headers: Record<string, string> = {
+    Origin: origin,
+    'Content-Type': 'application/json',
+  },
 ) {
   const { POST } = await import('@/app/api/chat/route');
   return POST(
@@ -354,3 +362,103 @@ test('uses OpenAI Luna Chat Completions with tools and reasoning disabled', asyn
   });
   expect(body).not.toHaveProperty('max_tokens');
 });
+
+test.each(['finish', 'revoke'] as const)(
+  'publishes redacted model text before completion with outcome %s',
+  async (outcome) => {
+    vi.stubEnv('OIDC_CLIENT_SECRET', 'split synthetic secret');
+    const service = await createEntity(
+      pool,
+      'Service',
+      { name: 'Поток' },
+      await testEditor(pool),
+    );
+    const provider = model({ target: 'context', topic: 'overview' });
+    const select = provider.getMockImplementation();
+    if (!select) throw new Error('MODEL_FIXTURE_MISSING');
+
+    const encoder = new TextEncoder();
+    let upstream: ReadableStreamDefaultController<Uint8Array> | undefined;
+    function chunk(text: string, finish: 'stop' | null = null) {
+      const payload = {
+        id: 'model-test',
+        created: 1,
+        model: 'compatible-model',
+        choices: [
+          { index: 0, delta: { content: text }, finish_reason: finish },
+        ],
+      };
+      upstream?.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
+    }
+    provider.mockImplementation(async (url, init) => {
+      const body = JSON.parse(String(init.body));
+      if (!body.stream) return select(url, init);
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            upstream = controller;
+            chunk('Первая часть ответа. split synthetic');
+          },
+        }),
+        { headers: { 'Content-Type': 'text/event-stream' } },
+      );
+    });
+
+    const response = await send(
+      question(
+        { section: '/services', object: { type: 'Service', id: service.id } },
+        'Расскажи о сервисе',
+      ),
+      {
+        Origin: origin,
+        'Content-Type': 'application/json',
+        Accept: chatStreamType,
+      },
+    );
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect(response.headers.get('content-type')).toContain(chatStreamType);
+    const reader = response.body
+      ?.pipeThrough(new TextDecoderStream())
+      .getReader();
+    if (!reader) throw new Error('CHAT_STREAM_MISSING');
+    try {
+      // The provider is still waiting on its next chunk.
+      const first = await reader.read();
+      expect(chatStreamFrame.parse(JSON.parse(first.value ?? ''))).toEqual({
+        kind: 'preview',
+        text: 'Первая часть ответа. ',
+      });
+      if (outcome === 'revoke') await revokeSession(pool, token);
+      chunk(' secret, затем sk-');
+      chunk('test000000000000000000 и конец.', 'stop');
+      upstream?.enqueue(encoder.encode('data: [DONE]\n\n'));
+      upstream?.close();
+
+      let rest = '';
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        rest += value;
+      }
+      const frames = rest
+        .trim()
+        .split('\n')
+        .map((line) => chatStreamFrame.parse(JSON.parse(line)));
+      expect(rest).not.toMatch(/split synthetic|sk-test0/);
+      if (outcome === 'revoke') {
+        expect(frames).toEqual([{ kind: 'expired' }]);
+      } else {
+        expect(frames.at(-1)).toMatchObject({
+          kind: 'result',
+          result: {
+            kind: 'answer',
+            text: 'Первая часть ответа. [скрыто], затем [скрыто] и конец.',
+            links: [{ label: service.name }],
+          },
+        });
+      }
+    } finally {
+      await reader.cancel();
+    }
+  },
+);

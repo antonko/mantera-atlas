@@ -27,13 +27,14 @@ export async function answerChatMessage(
   pool: Pool,
   token: string,
   message: ChatMessage,
+  stream?: { signal: AbortSignal; preview: (text: string) => void },
 ): Promise<ChatResponse> {
   const redact = chatRedactor(token);
   const identify = () => readSession(pool, token);
   const text = redact(message.text);
   try {
     const model = chatModel();
-    const target = await model.select(text);
+    const target = await model.select(text, stream?.signal);
     const link = (type: ObjectType, slug: string, name: string) => {
       const href = chatObjectHref(type, slug);
       return redact(href) === href ? [{ label: redact(name), href }] : [];
@@ -45,6 +46,7 @@ export async function answerChatMessage(
       facts: unknown,
       links: { label: string; href: string }[],
     ): Promise<ChatResponse> {
+      let previous = '';
       const answer = await model.answer(
         JSON.stringify(
           {
@@ -55,6 +57,17 @@ export async function answerChatMessage(
           (_, value: unknown) =>
             typeof value === 'string' ? redact(value) : value,
         ),
+        stream && {
+          signal: stream.signal,
+          async preview(raw) {
+            const safe = redact.preview(raw);
+            if (safe === previous) return;
+            requireCatalogAccess(await identify(), 'reader');
+            stream.signal.throwIfAborted();
+            stream.preview(safe);
+            previous = safe;
+          },
+        },
       );
       requireCatalogAccess(await identify(), 'reader');
       return {
@@ -246,6 +259,7 @@ export async function answerChatMessage(
     };
     return await explain(facts, links);
   } catch (error) {
+    if (stream?.signal.aborted) throw error;
     if (
       error instanceof DomainError &&
       (error.status === 401 || error.status === 403)

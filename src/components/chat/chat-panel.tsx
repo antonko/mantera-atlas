@@ -12,16 +12,26 @@ import {
   Textarea,
 } from '@mantine/core';
 import { useDisclosure, useReducedMotion } from '@mantine/hooks';
+import { ArrowUpIcon } from '@phosphor-icons/react/dist/ssr/ArrowUp';
 import { ChatCircleTextIcon } from '@phosphor-icons/react/dist/ssr/ChatCircleText';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { type FormEvent, useEffect, useRef, useState } from 'react';
+import {
+  type FormEvent,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   type ChatContext,
   type ChatProposal,
   type ChatRequest,
   type ChatResponse,
   chatResponse,
+  chatStreamFrame,
+  chatStreamType,
 } from '@/chat/contract';
 import styles from './chat-panel.module.css';
 
@@ -30,6 +40,7 @@ type Turn = {
   text: string;
   location: string;
   result?: ChatResponse;
+  preview?: string;
   pending?: { kind: 'execute' | 'cancel'; proposal: ChatProposal };
   consequence?: string;
 };
@@ -41,7 +52,7 @@ export function ChatPanel({ session, context, location }: Props) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [expired, setExpired] = useState(false);
   const active = useRef<AbortController>(null);
-  const bottom = useRef<HTMLDivElement>(null);
+  const dialogue = useRef<HTMLDivElement>(null);
   const router = useRouter();
   const reduced = useReducedMotion();
 
@@ -66,10 +77,20 @@ export function ChatPanel({ session, context, location }: Props) {
     };
   }, []);
 
-  useEffect(() => {
-    if (opened && turns.length)
-      bottom.current?.scrollIntoView({ block: 'nearest' });
-  }, [opened, turns]);
+  const scrollToEnd = useCallback(() => {
+    const element = dialogue.current;
+    if (element) element.scrollTop = element.scrollHeight;
+  }, []);
+  const attachDialogue = useCallback(
+    (element: HTMLDivElement | null) => {
+      dialogue.current = element;
+      scrollToEnd();
+    },
+    [scrollToEnd],
+  );
+  useLayoutEffect(() => {
+    if (opened && turns.length) scrollToEnd();
+  }, [opened, turns, scrollToEnd]);
 
   const busy = turns.some((turn) => !turn.result);
   function update(id: string, patch: Partial<Turn>) {
@@ -78,24 +99,58 @@ export function ChatPanel({ session, context, location }: Props) {
     );
   }
 
+  function expire(): never {
+    setExpired(true);
+    setTurns([]);
+    setText('');
+    active.current?.abort();
+    throw new Error('CHAT_SESSION_EXPIRED');
+  }
+
   async function request(
     body: ChatRequest,
     signal: AbortSignal,
+    preview?: (text: string) => void,
   ): Promise<ChatResponse> {
     const response = await fetch('/api/chat', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(preview && { Accept: chatStreamType }),
+      },
       body: JSON.stringify(body),
       signal,
       cache: 'no-store',
     });
     signal.throwIfAborted();
-    if (response.status === 401) {
-      setExpired(true);
-      setTurns([]);
-      setText('');
-      active.current?.abort();
-      throw new Error('CHAT_SESSION_EXPIRED');
+    if (response.status === 401) expire();
+    if (response.headers.get('content-type')?.startsWith(chatStreamType)) {
+      const reader = response.body
+        ?.pipeThrough(new TextDecoderStream())
+        .getReader();
+      if (!reader) throw new Error('CHAT_STREAM_MISSING');
+      let buffer = '';
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          signal.throwIfAborted();
+          if (done) throw new Error('CHAT_STREAM_INCOMPLETE');
+          buffer += value;
+          let end = buffer.indexOf('\n');
+          while (end >= 0) {
+            const frame = chatStreamFrame.parse(
+              JSON.parse(buffer.slice(0, end)),
+            );
+            buffer = buffer.slice(end + 1);
+            if (frame.kind === 'expired') expire();
+            if (frame.kind === 'result') return frame.result;
+            if (frame.kind === 'preview') preview?.(frame.text);
+            end = buffer.indexOf('\n');
+          }
+        }
+      } finally {
+        await reader.cancel().catch(() => {});
+      }
     }
     if (body.kind !== 'message' && response.status >= 500)
       throw new Error('CHAT_RESULT_UNAVAILABLE');
@@ -188,6 +243,7 @@ export function ChatPanel({ session, context, location }: Props) {
           history,
         },
         controller.signal,
+        (preview) => update(id, { preview }),
       );
       if (controller.signal.aborted) return;
       if (result.kind === 'proposal' && !result.proposal.confirmation)
@@ -196,10 +252,11 @@ export function ChatPanel({ session, context, location }: Props) {
           { kind: 'execute', proposal: result.proposal },
           controller,
         );
-      else update(id, { result });
+      else update(id, { result, preview: undefined });
     } catch {
       if (!controller.signal.aborted)
         update(id, {
+          preview: undefined,
           result: {
             kind: 'read_error',
             text: 'Связь с Atlas прервалась. Повторите вопрос.',
@@ -221,195 +278,243 @@ export function ChatPanel({ session, context, location }: Props) {
       >
         <ChatCircleTextIcon size={20} aria-hidden="true" />
       </ActionIcon>
-      <Drawer
+      <Drawer.Root
         position="right"
         opened={opened}
         onClose={close}
-        title="Чат Atlas"
-        size="min(100vw, 31rem)"
+        size="min(100vw, 37rem)"
         transitionProps={reduced ? { duration: 0 } : undefined}
-        closeButtonProps={{
-          'aria-label': 'Закрыть чат Atlas',
-          className: styles.trigger,
+        onEnterTransitionEnd={scrollToEnd}
+        classNames={{
+          content: styles.content,
+          header: styles.header,
+          body: styles.body,
         }}
-        classNames={{ content: styles.content, body: styles.body }}
       >
-        <div
-          role="log"
-          aria-label="Диалог"
-          aria-live="polite"
-          className={styles.dialogue}
-        >
-          <Stack gap="md">
-            {turns.map((turn) => (
-              <Stack key={turn.id} gap="xs">
-                <div className={styles.question}>
-                  <Text size="xs" c="dimmed">
-                    {turn.location}
-                  </Text>
-                  <Text className={styles.text}>{turn.text}</Text>
-                </div>
-                {!turn.result && (
-                  <Text size="sm" c="dimmed">
-                    Готовим ответ…
-                  </Text>
-                )}
-                {turn.result?.kind === 'proposal' && (
-                  <Stack gap="xs">
-                    <Text className={styles.text}>
-                      {turn.result.proposal.consequences}
-                    </Text>
-                    <Group>
-                      <Button
-                        disabled={busy}
-                        className={styles.trigger}
-                        onClick={() => {
-                          if (turn.result?.kind === 'proposal')
-                            return resolve(turn.id, {
-                              kind: 'execute',
-                              proposal: turn.result.proposal,
-                            });
-                        }}
-                      >
-                        Подтвердить
-                      </Button>
-                      <Button
-                        variant="default"
-                        disabled={busy}
-                        className={styles.trigger}
-                        onClick={() => {
-                          if (turn.result?.kind === 'proposal')
-                            return resolve(turn.id, {
-                              kind: 'cancel',
-                              proposal: turn.result.proposal,
-                            });
-                        }}
-                      >
-                        Отменить
-                      </Button>
-                    </Group>
-                  </Stack>
-                )}
-                {turn.result?.kind === 'saved' && (
-                  <Text>Изменение сохранено. {turn.consequence}</Text>
-                )}
-                {turn.result?.kind === 'cancelled' && (
-                  <Text>Действие отменено.</Text>
-                )}
-                {turn.result?.kind === 'unknown' && turn.pending && (
-                  <Stack gap="xs">
-                    <Text>Результат пока неизвестен.</Text>
-                    <Group>
-                      <Button
-                        variant="default"
-                        disabled={busy}
-                        className={styles.trigger}
-                        onClick={() => {
-                          if (turn.pending)
-                            return resolve(turn.id, turn.pending, true);
-                        }}
-                      >
-                        Узнать статус
-                      </Button>
-                      {turn.pending.kind === 'execute' && (
-                        <Button
-                          variant="default"
-                          disabled={busy}
-                          className={styles.trigger}
-                          onClick={() => {
-                            if (turn.pending)
-                              return resolve(turn.id, turn.pending);
-                          }}
-                        >
-                          Повторить исполнение
-                        </Button>
-                      )}
-                    </Group>
-                  </Stack>
-                )}
-                {turn.result?.kind === 'conflict' && (
-                  <Alert
-                    color="yellow"
-                    title="Объект изменился. Сформулируйте новое поручение."
-                  >
-                    {turn.result.objects.map((object, index) => (
-                      <Text
-                        key={object.state === 'available' ? object.id : index}
-                        size="sm"
-                      >
-                        {object.state === 'available'
-                          ? `${object.name} · версия ${object.revision}`
-                          : object.state === 'read_error'
-                            ? 'Не удалось прочитать актуальную версию.'
-                            : 'Объект недоступен.'}
-                      </Text>
-                    ))}
-                  </Alert>
-                )}
-                {turn.result && 'text' in turn.result && (
-                  <Text className={styles.text}>{turn.result.text}</Text>
-                )}
-                {turn.result &&
-                'links' in turn.result &&
-                turn.result.links?.length ? (
-                  <Group gap="xs">
-                    {turn.result.links.map(({ label, href }) => (
-                      <Anchor
-                        key={href}
-                        component={Link}
-                        href={href}
-                        className={styles.link}
-                        onNavigate={(event) => {
-                          event.preventDefault();
-                          close();
-                          if (
-                            window.dispatchEvent(
-                              new CustomEvent('atlas:navigate', {
-                                detail: { href },
-                                cancelable: true,
-                              }),
-                            )
-                          )
-                            router.push(href);
-                        }}
-                      >
-                        {label}
-                      </Anchor>
-                    ))}
-                  </Group>
-                ) : null}
-              </Stack>
-            ))}
-            <div ref={bottom} />
-          </Stack>
-        </div>
-        {expired ? (
-          <Alert color="yellow" role="status">
-            Сеанс чата завершён. Войдите снова.
-          </Alert>
-        ) : (
-          <form onSubmit={send} className={styles.form}>
-            <Textarea
-              data-autofocus
-              label="Сообщение"
-              description={location}
-              value={text}
-              maxLength={4000}
-              minRows={2}
-              maxRows={4}
-              autosize
-              onChange={(event) => setText(event.currentTarget.value)}
-            />
-            <Button
-              type="submit"
-              disabled={!text.trim() || busy}
+        <Drawer.Overlay />
+        <Drawer.Content p={0}>
+          <Drawer.Header>
+            <Drawer.Title>Чат Atlas</Drawer.Title>
+            <Drawer.CloseButton
+              aria-label="Закрыть чат Atlas"
               className={styles.trigger}
+            />
+          </Drawer.Header>
+          <Drawer.Body>
+            <div
+              role="log"
+              aria-label="Диалог"
+              aria-live="polite"
+              ref={attachDialogue}
+              className={styles.dialogue}
             >
-              Отправить
-            </Button>
-          </form>
-        )}
-      </Drawer>
+              <Stack gap="sm">
+                {turns.map((turn) => (
+                  <Stack key={turn.id} gap="xs">
+                    <div className={styles.question}>
+                      <Text size="xs" c="dimmed">
+                        {turn.location}
+                      </Text>
+                      <Text className={styles.text}>{turn.text}</Text>
+                    </div>
+                    {!turn.result && turn.preview && (
+                      <Text className={styles.text} aria-hidden="true">
+                        {turn.preview}
+                      </Text>
+                    )}
+                    {!turn.result && !turn.preview && (
+                      <Text size="sm" c="dimmed">
+                        Готовим ответ…
+                      </Text>
+                    )}
+                    {turn.result?.kind === 'proposal' && (
+                      <Stack gap="xs">
+                        <Text className={styles.text}>
+                          {turn.result.proposal.consequences}
+                        </Text>
+                        <Group>
+                          <Button
+                            disabled={busy}
+                            className={styles.trigger}
+                            onClick={() => {
+                              if (turn.result?.kind === 'proposal')
+                                return resolve(turn.id, {
+                                  kind: 'execute',
+                                  proposal: turn.result.proposal,
+                                });
+                            }}
+                          >
+                            Подтвердить
+                          </Button>
+                          <Button
+                            variant="default"
+                            disabled={busy}
+                            className={styles.trigger}
+                            onClick={() => {
+                              if (turn.result?.kind === 'proposal')
+                                return resolve(turn.id, {
+                                  kind: 'cancel',
+                                  proposal: turn.result.proposal,
+                                });
+                            }}
+                          >
+                            Отменить
+                          </Button>
+                        </Group>
+                      </Stack>
+                    )}
+                    {turn.result?.kind === 'saved' && (
+                      <Text>Изменение сохранено. {turn.consequence}</Text>
+                    )}
+                    {turn.result?.kind === 'cancelled' && (
+                      <Text>Действие отменено.</Text>
+                    )}
+                    {turn.result?.kind === 'unknown' && turn.pending && (
+                      <Stack gap="xs">
+                        <Text>Результат пока неизвестен.</Text>
+                        <Group>
+                          <Button
+                            variant="default"
+                            disabled={busy}
+                            className={styles.trigger}
+                            onClick={() => {
+                              if (turn.pending)
+                                return resolve(turn.id, turn.pending, true);
+                            }}
+                          >
+                            Узнать статус
+                          </Button>
+                          {turn.pending.kind === 'execute' && (
+                            <Button
+                              variant="default"
+                              disabled={busy}
+                              className={styles.trigger}
+                              onClick={() => {
+                                if (turn.pending)
+                                  return resolve(turn.id, turn.pending);
+                              }}
+                            >
+                              Повторить исполнение
+                            </Button>
+                          )}
+                        </Group>
+                      </Stack>
+                    )}
+                    {turn.result?.kind === 'conflict' && (
+                      <Alert
+                        color="yellow"
+                        title="Объект изменился. Сформулируйте новое поручение."
+                      >
+                        {turn.result.objects.map((object, index) => (
+                          <Text
+                            key={
+                              object.state === 'available' ? object.id : index
+                            }
+                            size="sm"
+                          >
+                            {object.state === 'available'
+                              ? `${object.name} · версия ${object.revision}`
+                              : object.state === 'read_error'
+                                ? 'Не удалось прочитать актуальную версию.'
+                                : 'Объект недоступен.'}
+                          </Text>
+                        ))}
+                      </Alert>
+                    )}
+                    {turn.result && 'text' in turn.result && (
+                      <Text className={styles.text}>{turn.result.text}</Text>
+                    )}
+                    {turn.result &&
+                    'links' in turn.result &&
+                    turn.result.links?.length ? (
+                      <Group gap="xs">
+                        {turn.result.links.map(({ label, href }) => (
+                          <Anchor
+                            key={href}
+                            component={Link}
+                            href={href}
+                            className={styles.link}
+                            onNavigate={(event) => {
+                              event.preventDefault();
+                              close();
+                              if (
+                                window.dispatchEvent(
+                                  new CustomEvent('atlas:navigate', {
+                                    detail: { href },
+                                    cancelable: true,
+                                  }),
+                                )
+                              )
+                                router.push(href);
+                            }}
+                          >
+                            {label}
+                          </Anchor>
+                        ))}
+                      </Group>
+                    ) : null}
+                  </Stack>
+                ))}
+              </Stack>
+            </div>
+            {expired ? (
+              <Alert color="yellow" role="status">
+                Сеанс чата завершён. Войдите снова.
+              </Alert>
+            ) : (
+              <form onSubmit={send} className={styles.form}>
+                <Text size="xs" c="dimmed" truncate title={location}>
+                  {location}
+                </Text>
+                <div className={styles.composer}>
+                  <Textarea
+                    data-autofocus
+                    aria-label="Сообщение"
+                    aria-describedby="atlas-chat-shortcuts"
+                    placeholder="Что хотите узнать о каталоге?"
+                    variant="unstyled"
+                    classNames={{ input: styles.input }}
+                    value={text}
+                    maxLength={4000}
+                    minRows={1}
+                    maxRows={4}
+                    autosize
+                    onChange={(event) => setText(event.currentTarget.value)}
+                    onKeyDown={(event) => {
+                      if (
+                        event.key !== 'Enter' ||
+                        event.shiftKey ||
+                        event.nativeEvent.isComposing
+                      )
+                        return;
+                      event.preventDefault();
+                      if (!event.repeat)
+                        event.currentTarget.form?.requestSubmit();
+                    }}
+                  />
+                  <ActionIcon
+                    type="submit"
+                    aria-label="Отправить"
+                    title="Отправить"
+                    disabled={!text.trim() || busy}
+                    className={styles.trigger}
+                  >
+                    <ArrowUpIcon size={21} weight="bold" aria-hidden="true" />
+                  </ActionIcon>
+                </div>
+                <Text
+                  id="atlas-chat-shortcuts"
+                  size="xs"
+                  c="dimmed"
+                  className={styles.shortcuts}
+                >
+                  Enter — отправить · Shift+Enter — новая строка
+                </Text>
+              </form>
+            )}
+          </Drawer.Body>
+        </Drawer.Content>
+      </Drawer.Root>
     </>
   );
 }
