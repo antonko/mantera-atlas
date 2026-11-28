@@ -108,7 +108,9 @@ Dockerfile/наборов mounts пересоберите app. В контейн
 - Для OpenAI задайте `ATLAS_CHAT_API_KEY`. Адрес по умолчанию —
   `https://api.openai.com/v1`, модель — `gpt-5.4-mini-2026-03-17`. Для GPT-6 Luna
   укажите `ATLAS_CHAT_MODEL=gpt-6-luna`. Atlas сам передаёт `reasoning_effort=none`
-  для инструментов Luna в Chat Completions.
+  для инструментов Luna в Chat Completions. Для GPT-6.1 Terra укажите
+  `ATLAS_CHAT_MODEL=gpt-6.1-terra`. При стандартном адресе OpenAI Atlas
+  подключает её через Responses API с `store: false`.
 - Для совместимого поставщика укажите `ATLAS_CHAT_BASE_URL` до ресурса
   `/chat/completions`, точный ID в `ATLAS_CHAT_MODEL` и ключ в
   `ATLAS_CHAT_API_KEY`, если он нужен. Модель должна возвращать вызовы
@@ -128,7 +130,7 @@ Dockerfile/наборов mounts пересоберите app. В контейн
 обычный аудит каталога. Текст, необходимый для ответа, передаётся поставщику
 модели. Срок хранения у поставщика определяется его условиями. При подключении
 прокси, APM или трассировки отключите захват тел и заголовков авторизации для
-`/api/chat` и исходящих запросов Chat Completions.
+`/api/chat` и исходящих запросов к модели.
 [Контракт чата](specs/032-catalog-agent-chat/contracts/chat.md).
 
 ## Подключение MCP

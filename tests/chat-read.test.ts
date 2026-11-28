@@ -462,3 +462,37 @@ test.each(['finish', 'revoke'] as const)(
     }
   },
 );
+
+test('uses stateless Responses API to resolve an Atlas tool call for GPT-6.1 Terra', async () => {
+  vi.stubEnv('ATLAS_CHAT_BASE_URL', 'https://api.openai.com/v1');
+  vi.stubEnv('ATLAS_CHAT_MODEL', 'gpt-6.1-terra');
+  vi.stubEnv('ATLAS_CHAT_API_KEY', 'synthetic-terra-test-key');
+  const provider = vi.fn(async (_url: unknown, _init: RequestInit) =>
+    Response.json({
+      id: 'resp_atlas_fixture',
+      model: 'gpt-6.1-terra',
+      output: [
+        {
+          type: 'function_call',
+          id: 'fc_fixture',
+          call_id: 'call_fixture',
+          name: 'select_target',
+          arguments: JSON.stringify({ target: 'unspecified', topic: 'owner' }),
+        },
+      ],
+      usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 },
+    }),
+  );
+  vi.stubGlobal('fetch', provider);
+
+  const response = await send(question());
+  expect(await response.json()).toMatchObject({ kind: 'clarification' });
+  const [[url, request]] = provider.mock.calls;
+  expect(String(url)).toBe('https://api.openai.com/v1/responses');
+  expect(JSON.parse(String(request.body))).toMatchObject({
+    model: 'gpt-6.1-terra',
+    store: false,
+    reasoning: { effort: 'none' },
+    tool_choice: { type: 'function', name: 'select_target' },
+  });
+});

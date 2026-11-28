@@ -1,3 +1,4 @@
+import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { generateText, stepCountIs, streamText, tool } from 'ai';
 import { z } from 'zod';
@@ -19,23 +20,27 @@ export function chatModel() {
     const { baseURL, apiKey, model } = chatConfig();
     const openAI = baseURL === 'https://api.openai.com/v1';
     const luna = openAI && /^gpt-6-luna(?:-|$)/.test(model);
-    const provider = createOpenAICompatible({
-      name: 'atlas-chat',
-      baseURL,
-      apiKey,
-      transformRequestBody: openAI
-        ? ({ max_tokens, ...body }) => ({
-            ...body,
-            max_completion_tokens: max_tokens,
-          })
-        : undefined,
-      fetch: (input, init) =>
-        fetch(input, { ...init, cache: 'no-store', redirect: 'error' }),
-    });
+    const terra = openAI && /^gpt-6\.1-terra(?:-|$)/.test(model);
+    const request: typeof fetch = (input, init) =>
+      fetch(input, { ...init, cache: 'no-store', redirect: 'error' });
+    const connection = { baseURL, apiKey, fetch: request };
+    const languageModel = terra
+      ? createOpenAI(connection).responses(model)
+      : createOpenAICompatible({
+          ...connection,
+          name: 'atlas-chat',
+          transformRequestBody: openAI
+            ? ({ max_tokens, ...body }) => ({
+                ...body,
+                max_completion_tokens: max_tokens,
+              })
+            : undefined,
+        }).chatModel(model);
     const options = {
-      model: provider.chatModel(model),
+      model: languageModel,
       maxRetries: 0,
-      reasoning: luna ? ('none' as const) : undefined,
+      reasoning: luna || terra ? ('none' as const) : undefined,
+      providerOptions: terra ? { openai: { store: false } } : undefined,
       timeout: 15_000,
       telemetry: {
         isEnabled: false,

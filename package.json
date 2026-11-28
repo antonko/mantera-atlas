@@ -23,6 +23,7 @@
     "db:restore": "sh scripts/db-restore.sh"
   },
   "dependencies": {
+    "@ai-sdk/openai": "4.0.125",
     "@ai-sdk/openai-compatible": "3.0.96",
     "@mantine/core": "9.8.1",
     "@mantine/form": "9.8.1",
