@@ -1,9 +1,14 @@
 name: Проверки Atlas
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   check:
     runs-on: ubuntu-24.04
@@ -13,14 +18,11 @@ jobs:
       NEXT_TELEMETRY_DISABLED: '1'
     steps:
       - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
-      - name: Установка pnpm
-        run: |
-          npm install -g pnpm@12.21.0 --no-audit --no-fund
-          npm install --prefix "$(npm root -g)/pnpm" --ignore-scripts --no-audit --no-fund "@pnpm/exe.linux-$(node -p 'process.arch')@12.21.0"
-          node "$(npm root -g)/pnpm/install.js"
+          cache: pnpm
       - name: Временные секреты и изолированные базы
         run: |
           node --input-type=module <<'JS'
@@ -35,18 +37,13 @@ jobs:
       - run: pnpm check
       - name: Сброс, сохранность, backup и restore
         run: node --env-file=.env scripts/verify-infrastructure.mjs
-      - name: Сборка без секретов БД и SSO
-        run: |
-          mv .env .env.saved
-          trap 'mv .env.saved .env' EXIT
-          pnpm build
-          docker build --target runner -t atlas:bootstrap .
+      # .dockerignore исключает .env*: pnpm build внутри образа идёт без секретов БД и SSO.
+      - name: Сборка production-образа
+        run: docker build --target runner -t atlas:bootstrap .
       - name: Миграции и запуск того же финального образа
         run: node --env-file=.env scripts/verify-runner.mjs
       - name: Проверка контейнерной разработки
-        run: |
-          docker compose up -d --build --wait app
-          docker compose exec -T app pnpm check
+        run: docker compose up -d --build --wait app
       - name: Остановка созданных контейнеров без удаления volumes
         if: always()
         run: docker compose stop

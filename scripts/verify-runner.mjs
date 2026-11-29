@@ -64,10 +64,9 @@ try {
   assert.equal(new URL(page.url).pathname, '/login');
   assert.ok(html.includes('Вход в Atlas'));
   for (const method of ['GET', 'POST', 'DELETE']) {
-    assert.equal(
-      (await fetch('http://127.0.0.1:3001/api/mcp', { method })).status,
-      403,
-    );
+    const mcp = await fetch('http://127.0.0.1:3001/api/mcp', { method });
+    assert.equal(mcp.status, 401);
+    assert.match(mcp.headers.get('www-authenticate') ?? '', /Bearer/);
   }
   const css = html.match(/href="([^"]+\.css[^"]*)"/);
   assert.ok(css);
