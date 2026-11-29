@@ -75,9 +75,14 @@
   outline-offset: -2px;
 }
 
-.trigger {
+.trigger,
+.clear {
   min-width: 44px;
   min-height: 44px;
+}
+
+.clear:disabled {
+  background: transparent;
 }
 
 .form {

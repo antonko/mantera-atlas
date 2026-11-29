@@ -15,6 +15,7 @@ import { useDisclosure, useReducedMotion } from '@mantine/hooks';
 import { ArrowUpIcon } from '@phosphor-icons/react/dist/ssr/ArrowUp';
 import { ArrowUpRightIcon } from '@phosphor-icons/react/dist/ssr/ArrowUpRight';
 import { ChatCircleTextIcon } from '@phosphor-icons/react/dist/ssr/ChatCircleText';
+import { TrashIcon } from '@phosphor-icons/react/dist/ssr/Trash';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -55,16 +56,18 @@ export function ChatPanel({ session, context, location }: Props) {
   const [expired, setExpired] = useState(false);
   const active = useRef<AbortController>(null);
   const dialogue = useRef<HTMLDivElement>(null);
+  const composer = useRef<HTMLTextAreaElement>(null);
   const router = useRouter();
   const reduced = useReducedMotion();
 
+  const clear = useCallback(() => {
+    active.current?.abort();
+    active.current = null;
+    setTurns([]);
+    setText('');
+  }, []);
+
   useEffect(() => {
-    function clear() {
-      active.current?.abort();
-      active.current = null;
-      setTurns([]);
-      setText('');
-    }
     function restore(event: PageTransitionEvent) {
       if (event.persisted) clear();
     }
@@ -77,7 +80,7 @@ export function ChatPanel({ session, context, location }: Props) {
       window.removeEventListener('pageshow', restore);
       window.removeEventListener('atlas:logout', clear);
     };
-  }, []);
+  }, [clear]);
 
   const scrollToEnd = useCallback(() => {
     const element = dialogue.current;
@@ -310,10 +313,27 @@ export function ChatPanel({ session, context, location }: Props) {
         <Drawer.Content p={0}>
           <Drawer.Header>
             <Drawer.Title>Чат Atlas</Drawer.Title>
-            <Drawer.CloseButton
-              aria-label="Закрыть чат Atlas"
-              className={styles.trigger}
-            />
+            <Group gap={0} ml="auto" wrap="nowrap">
+              <ActionIcon
+                aria-label="Очистить чат"
+                title="Очистить чат"
+                variant="subtle"
+                color="gray"
+                className={styles.clear}
+                disabled={busy || (!turns.length && !text)}
+                onClick={() => {
+                  if (active.current) return;
+                  clear();
+                  composer.current?.focus();
+                }}
+              >
+                <TrashIcon size={18} aria-hidden="true" />
+              </ActionIcon>
+              <Drawer.CloseButton
+                aria-label="Закрыть чат Atlas"
+                className={styles.trigger}
+              />
+            </Group>
           </Drawer.Header>
           <Drawer.Body>
             <div
@@ -510,6 +530,7 @@ export function ChatPanel({ session, context, location }: Props) {
                 </Text>
                 <div className={styles.composer}>
                   <Textarea
+                    ref={composer}
                     data-autofocus
                     aria-label="Сообщение"
                     aria-describedby="atlas-chat-shortcuts"
