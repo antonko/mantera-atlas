@@ -1,10 +1,9 @@
-import type { z } from 'zod';
+import { z } from 'zod';
 import {
   entityFieldsSchemas,
   type ObjectType,
   objectTypeSchema,
 } from '@/server/domain/catalog-schema';
-import { chatModel } from './model';
 
 const prefix = '(?:пожалуйста,?\\s+)?(?:можешь\\s+)?';
 const verbs =
@@ -48,14 +47,6 @@ const aliases: Record<string, string> = {
 const fieldKeys = new Set(
   Object.values(entityFieldsSchemas).flatMap(({ shape }) => Object.keys(shape)),
 );
-const fieldHints = [...fieldKeys]
-  .map((key) => {
-    const labels = Object.entries(aliases)
-      .filter(([, field]) => field === key)
-      .map(([label]) => label);
-    return labels.length ? `${key} (${labels.join(', ')})` : key;
-  })
-  .join('; ');
 export function targetType(label: string) {
   const canonical = objectTypeSchema.safeParse(label);
   return canonical.success
@@ -81,9 +72,18 @@ function parseTarget(raw: string) {
   return { target: raw, type: undefined };
 }
 
-export async function extractFieldEdit(text: string, signal?: AbortSignal) {
-  const selected = await chatModel().selectField(text, fieldHints, signal);
-  if (!selected) return;
+export function extractFieldEdit(text: string, candidate: unknown) {
+  const parsed = z
+    .object({
+      action: z.literal('update'),
+      target: z.string().min(1).max(250),
+      field: z.string(),
+      fieldText: z.string(),
+      value: z.string().min(1).max(4000),
+    })
+    .safeParse(candidate);
+  if (!parsed.success) return;
+  const selected = parsed.data;
   const { target, field, fieldText, value } = selected;
   if (
     !fieldKeys.has(field) ||

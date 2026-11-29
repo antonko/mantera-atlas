@@ -45,6 +45,16 @@ const requestFields = {
   id: z.uuid(),
   session: z.string().regex(/^[\w-]{43}$/),
 };
+export const chatDraft = z.strictObject({
+  id: z.uuid(),
+  action: z.literal('create'),
+  type: objectTypeSchema,
+  fields: z.record(z.string(), z.string()),
+  missing: z.array(z.string()).min(1),
+  expires: z.number().int(),
+  signature: requestFields.session,
+});
+export type ChatDraft = z.infer<typeof chatDraft>;
 const revision = z.strictObject({
   type: objectTypeSchema,
   id: z.uuid(),
@@ -58,6 +68,18 @@ export const chatProposal = z.strictObject({
   consequences: z.string().max(12000),
   success: z.string().max(12000).optional(),
   confirmation: z.boolean(),
+  batch: z
+    .strictObject({
+      creates: z.array(z.string()).max(200),
+      selection: z
+        .strictObject({
+          text: messageText,
+          candidate: z.record(z.string(), z.json()),
+          productId: z.uuid().optional(),
+        })
+        .optional(),
+    })
+    .optional(),
   evidence: z
     .string()
     .regex(/^[0-9a-f]{64}$/)
@@ -73,6 +95,7 @@ export const chatRequest = z.discriminatedUnion('kind', [
     ...requestFields,
     context: chatContext,
     text: messageText,
+    draft: chatDraft.optional(),
     history: z
       .array(
         z.strictObject({
@@ -111,6 +134,7 @@ export const chatResponse = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('proposal'), proposal: chatProposal }),
   z.strictObject({
     kind: z.literal('saved'),
+    links: z.array(link).optional(),
     objects: z.array(revision),
     transaction_id: z.uuid().nullable(),
   }),
@@ -139,6 +163,7 @@ export const chatResponse = z.discriminatedUnion('kind', [
     ]),
     text: z.string(),
     code: z.string().optional(),
+    draft: chatDraft.optional(),
     links: z.array(link).optional(),
   }),
 ]);

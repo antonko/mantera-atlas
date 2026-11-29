@@ -33,6 +33,13 @@
   overflow-wrap: anywhere;
 }
 
+.plan {
+  padding: var(--mantine-spacing-sm);
+  border-inline-start: 2px solid var(--atlas-accent);
+  background: var(--atlas-well);
+}
+
+.plan,
 .text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

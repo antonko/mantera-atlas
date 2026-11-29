@@ -25,16 +25,22 @@ export function streamChatAnswer(
           controller.enqueue(encoder.encode(`${JSON.stringify(frame)}\n`));
       }
       try {
-        const result = await answerChatMessage(pool, token, message, {
-          signal,
-          preview: (text) => send({ kind: 'preview', text }),
-        });
+        const result = await answerChatMessage(pool, token, message, signal);
         requireCatalogAccess(await readSession(pool, token), 'reader');
         send({ kind: 'result', result });
       } catch (error) {
         if (signal.aborted) return;
         if (error instanceof DomainError && error.status === 401) {
           send({ kind: 'expired' });
+        } else if (error instanceof DomainError && error.status === 403) {
+          send({
+            kind: 'result',
+            result: {
+              kind: 'refused',
+              code: error.body.code,
+              text: error.body.message,
+            },
+          });
         } else {
           console.error('CHAT_STREAM_FAILED');
           send({

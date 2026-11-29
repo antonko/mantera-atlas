@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import type { ChatRequest, ChatResponse } from '@/chat/contract';
-import { readSession, tokenHash } from '@/server/db/auth';
+import { readSession, sessionMarker, tokenHash } from '@/server/db/auth';
 import {
   type ChatReceipt,
   findChatReceipt,
@@ -16,8 +16,8 @@ import {
   requireCatalogAccess,
 } from '@/server/domain/catalog-operations';
 import { DomainError } from '@/server/domain/errors';
-import { archiveConsequenceHash } from './intent';
 import { chatObjectHref } from './message';
+import { archiveConsequenceHash, prepareChange } from './prepare';
 import { chatRedactor } from './privacy';
 import { matchesProposal } from './proposal';
 
@@ -28,13 +28,28 @@ async function responseForReceipt(
 ): Promise<ChatResponse> {
   if (!receipt || receipt.state === 'pending') return { kind: 'unknown' };
   if (receipt.state === 'cancelled') return { kind: 'cancelled' };
-  if (receipt.state === 'saved')
+  if (receipt.state === 'saved') {
+    const links = [];
+    const redact = chatRedactor(token);
+    for (const { type, id, revision } of receipt.objects ?? []) {
+      if (revision !== 1) continue;
+      requireCatalogAccess(await readSession(pool, token), 'reader');
+      try {
+        const card = await getEntity(pool, type, id);
+        const href = chatObjectHref(type, card.slug);
+        if (redact(href) === href)
+          links.push({ href, label: redact(card.name) });
+      } catch {
+        console.error('CHAT_SAVED_LINK_UNAVAILABLE');
+      }
+    }
     return {
+      ...(links.length ? { links } : {}),
       kind: 'saved',
       transaction_id: receipt.transaction_id,
       objects: receipt.objects ?? [],
     };
-
+  }
   const redact = chatRedactor(token);
   const objects = [];
   for (const { type, id } of receipt.conflicts ?? []) {
@@ -86,19 +101,19 @@ export async function resolveChatAction(
 
   const client = await pool.connect();
   let receipt: ChatReceipt | undefined;
+  let changed: DomainError | undefined;
   try {
     await client.query('BEGIN');
-    requireCatalogAccess(await readSession(client, token, true), 'reader');
+    const user = requireCatalogAccess(
+      await readSession(client, token, true),
+      'editor',
+    );
     if (await reserveChatReceipt(client, session, id, proposal.signature)) {
       if (proposal.expires <= Date.now())
         throw new DomainError(409, {
           code: 'PROPOSAL_EXPIRED',
           message: 'Срок предложения истёк. Повтори поручение.',
         });
-      const user = requireCatalogAccess(
-        await readSession(client, token, true),
-        'editor',
-      );
       let result: Parameters<typeof finishChatReceipt>[3] = {
         state: 'cancelled',
       };
@@ -155,6 +170,21 @@ export async function resolveChatAction(
               ],
             };
           } else {
+            if (proposal.batch?.selection?.productId) {
+              const members = await client.query<{ id: string }>(
+                'SELECT id FROM services WHERE product_id=$1 AND archived_at IS NULL ORDER BY id LIMIT 201',
+                [proposal.batch.selection.productId],
+              );
+              const reviewed = new Set(proposal.revisions.map((r) => r.id));
+              if (
+                members.rows.length !== reviewed.size ||
+                members.rows.some((row) => !reviewed.has(row.id))
+              )
+                throw new DomainError(409, {
+                  code: 'PLAN_CHANGED',
+                  message: 'Состав группы изменился.',
+                });
+            }
             const applied = await applyCatalogChanges.write(
               client,
               proposal.arguments,
@@ -174,17 +204,25 @@ export async function resolveChatAction(
             };
           }
         } catch (error) {
+          if (!(error instanceof DomainError)) throw error;
           if (
-            !(error instanceof DomainError) ||
-            error.body.code !== 'REVISION_CONFLICT'
-          )
-            throw error;
-          await client.query('ROLLBACK TO SAVEPOINT chat_write');
-          result = {
-            state: 'conflict',
-            code: 'REVISION_CONFLICT',
-            conflicts: proposal.revisions.map(({ type, id }) => ({ type, id })),
-          };
+            batch &&
+            ['PLAN_CHANGED', 'PLAN_HAS_ERRORS'].includes(error.body.code)
+          ) {
+            await client.query('ROLLBACK TO SAVEPOINT chat_write');
+            changed = error;
+          } else {
+            if (error.body.code !== 'REVISION_CONFLICT') throw error;
+            await client.query('ROLLBACK TO SAVEPOINT chat_write');
+            result = {
+              state: 'conflict',
+              code: 'REVISION_CONFLICT',
+              conflicts: proposal.revisions.map(({ type, id }) => ({
+                type,
+                id,
+              })),
+            };
+          }
         }
         await client.query('RELEASE SAVEPOINT chat_write');
       }
@@ -204,6 +242,53 @@ export async function resolveChatAction(
     throw error;
   } finally {
     client.release();
+  }
+  if (changed) {
+    requireCatalogAccess(await readSession(pool, token), 'editor');
+    if (changed.body.code === 'PLAN_HAS_ERRORS') {
+      const errors = changed.body.plan?.errors;
+      return {
+        kind: 'refused',
+        code: 'PLAN_HAS_ERRORS',
+        text: chatRedactor(token)(
+          Array.isArray(errors)
+            ? errors.map((item) => item.error.message).join('\n')
+            : changed.body.message,
+        ),
+      };
+    }
+    const selection = proposal.batch?.selection;
+    const { plan_id: _oldPlan, ...desired } = proposal.arguments;
+    const fresh = await prepareChange(
+      pool,
+      token,
+      {
+        kind: 'message',
+        id: randomUUID(),
+        session: sessionMarker(token),
+        text: selection?.text ?? `Примени пакет ${JSON.stringify(desired)}`,
+        context: { section: '/' },
+        history: [],
+      },
+      selection?.candidate ?? {},
+      AbortSignal.timeout(60_000),
+      () => {},
+    );
+    if (
+      fresh?.kind === 'proposal' &&
+      JSON.stringify(fresh.proposal.batch?.creates) ===
+        JSON.stringify(proposal.batch?.creates)
+    ) {
+      return fresh;
+    }
+    return {
+      kind: 'refused',
+      code: 'PLAN_CHANGED',
+      text:
+        fresh && 'text' in fresh
+          ? fresh.text
+          : 'Состав действий изменился. Проверь объекты и дай новое поручение.',
+    };
   }
   return responseForReceipt(pool, token, receipt);
 }

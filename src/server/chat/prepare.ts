@@ -7,6 +7,7 @@ import { editableFields } from '@/server/domain/catalog';
 import {
   applyCatalogChanges,
   catalogMutation,
+  catalogPlan,
   catalogSearch,
   entityCard,
   entityTools,
@@ -21,7 +22,12 @@ import {
   type ObjectType,
   objectTypeSchema,
 } from '@/server/domain/catalog-schema';
-import { desiredStateSchema, planChanges } from '@/server/domain/desired-state';
+import { desiredStateSchema } from '@/server/domain/desired-state';
+import {
+  type ChatCatalogRead,
+  formatPlan,
+  prepareStructuredChange,
+} from './changes';
 import {
   currentObject,
   extractFieldEdit,
@@ -29,7 +35,6 @@ import {
   fieldValue,
   targetType,
 } from './field-intent';
-import { ModelUnavailable } from './model';
 import { chatRedactor } from './privacy';
 import { signProposal } from './proposal';
 
@@ -57,11 +62,13 @@ function parseJson(text: string): unknown {
   }
 }
 
-export async function prepareChatAction(
+export async function prepareChange(
   pool: Pool,
   token: string,
   message: ChatMessage,
-  signal?: AbortSignal,
+  candidate: unknown,
+  signal: AbortSignal,
+  trace: (name: string) => void,
 ): Promise<ChatResponse | undefined> {
   const text = message.text;
   const attentionMatch = attention.exec(text);
@@ -75,45 +82,22 @@ export async function prepareChatAction(
     !fieldsMatch &&
     !packageMatch &&
     fieldCommand.test(text);
-  // A question or instructions from history can enter only the read path.
-  if (
-    !attentionMatch &&
-    !lifecycleMatch &&
-    !fieldsMatch &&
-    !packageMatch &&
-    !natural
-  ) {
-    if (
-      /^(поставь|установи|сними|убери|архивируй|восстанови|откати|создай|измени|примени)(?:\s|$)/iu.test(
-        text,
-      )
-    )
-      return clarify(
-        'Уточни действие, цель и значения полей в одном сообщении.',
-      );
-    return;
-  }
-  const identify = () => readSession(pool, token);
-  const user = requireCatalogAccess(await identify(), 'editor');
+  const identify = async () => {
+    signal.throwIfAborted();
+    const user = await readSession(pool, token);
+    signal.throwIfAborted();
+    return user;
+  };
+  requireCatalogAccess(await identify(), 'editor');
+  const read: ChatCatalogRead = (op, args) =>
+    executeCatalogOperation(pool, op, args, async () => {
+      const user = requireCatalogAccess(await identify(), 'editor');
+      trace(op.name);
+      return user;
+    });
   const redact = chatRedactor(token);
   if (redact(text) !== text)
     return clarify('Укажи поручение без учётных данных.');
-  let edit: Awaited<ReturnType<typeof extractFieldEdit>>;
-  if (natural) {
-    try {
-      edit = await extractFieldEdit(text, signal);
-    } catch (error) {
-      if (!(error instanceof ModelUnavailable)) throw error;
-      return {
-        kind: 'model_unavailable',
-        text: 'Модель чата недоступна. Попробуй позже.',
-      };
-    }
-    if (!edit)
-      return clarify(
-        'Уточни объект, одно поле и его новое значение в одном сообщении.',
-      );
-  }
   function propose(
     data: Omit<ChatProposal, 'id' | 'expires' | 'signature'>,
   ): ChatResponse {
@@ -123,32 +107,63 @@ export async function prepareChatAction(
         sensitive = true;
       return value;
     });
-    if (sensitive) return clarify('Укажи поручение без учётных данных.');
+    if (sensitive || redact(data.consequences) !== data.consequences)
+      return clarify('Укажи поручение без учётных данных.');
     if (data.consequences.length > 12000 || args.length > 30000)
       return clarify('Сократи поручение или раздели пакет.');
-    return {
-      kind: 'proposal',
-      proposal: signProposal(token, { ...data, id: message.id }),
-    };
+    const proposal = signProposal(token, { ...data, id: message.id });
+    if (
+      Buffer.byteLength(
+        JSON.stringify({
+          kind: 'execute',
+          session: message.session,
+          id: message.id,
+          proposal,
+        }),
+      ) >
+      64 * 1024
+    )
+      return clarify('Сократи поручение или раздели пакет.');
+    return { kind: 'proposal', proposal };
+  }
+  if (!fieldsMatch && !packageMatch && !attentionMatch && !lifecycleMatch) {
+    const result = await prepareStructuredChange(
+      token,
+      message,
+      candidate,
+      read,
+      propose,
+    );
+    if (result) return result;
+    if (message.draft) return clarify('Начни новое поручение.');
+  }
+  let edit: Awaited<ReturnType<typeof extractFieldEdit>>;
+  if (natural) {
+    edit = extractFieldEdit(text, candidate);
+    if (!edit)
+      return clarify(
+        'Уточни объект, одно поле и его новое значение в одном сообщении.',
+      );
   }
   if (packageMatch) {
     const desired = desiredStateSchema.safeParse(parseJson(packageMatch[1]));
     if (!desired.success)
       return clarify('Укажи пакет JSON с массивом objects.');
-    const plan = await planChanges(pool, desired.data, {
-      origin: 'chat',
-      actor_user_id: user.id,
-      actor_label: user.display_name,
-    });
+    const plan = await read(catalogPlan, desired.data);
     if (plan.errors.length)
       return clarify(redact(JSON.stringify(plan.errors, null, 2)));
     return propose({
       operation: applyCatalogChanges.name,
+      batch: {
+        creates: plan.changes
+          .filter((c) => c.action === 'create')
+          .map((c) => `${c.object_type}/${c.slug}`),
+      },
       arguments: z
         .record(z.string(), z.json())
         .parse({ ...desired.data, plan_id: plan.plan_id }),
       revisions: [],
-      consequences: redact(JSON.stringify(plan.changes, null, 2)),
+      consequences: formatPlan(plan.changes),
       confirmation: true,
     });
   }
@@ -164,7 +179,16 @@ export async function prepareChatAction(
     if (!objectType) return clarify('Укажи тип нового объекта и поля в JSON.');
     const operation = catalogMutation(objectType, 'create');
     const args = parseJson(fieldsMatch[3]);
-    operation.schema.parse(args);
+    const fields = operation.schema.parse(args);
+    if (!('name' in fields)) return clarify('Укажи название нового объекта.');
+    const found = await read(catalogSearch, {
+      q: fields.name,
+      object_type: objectType,
+      exact: true,
+      archive: 'all',
+      page_size: 1,
+    });
+    if (found.total) return clarify('Объект с таким названием уже существует.');
     return propose({
       operation: operation.name,
       arguments: z.record(z.string(), z.json()).parse(args),
@@ -194,18 +218,13 @@ export async function prepareChatAction(
       target = object;
   } else {
     const q = rawTarget.trim().replace(/^[«“"]|[»”"]$/g, '');
-    const search = await executeCatalogOperation(
-      pool,
-      catalogSearch,
-      {
-        q,
-        archive: 'all',
-        object_type: edit?.type,
-        exact: true,
-        page_size: 10,
-      },
-      identify,
-    );
+    const search = await read(catalogSearch, {
+      q,
+      archive: 'all',
+      object_type: edit?.type,
+      exact: true,
+      page_size: 10,
+    });
     if (search.total === 1) {
       const [match] = search.items;
       target = { type: match.object_type, id: match.id };
@@ -226,8 +245,8 @@ export async function prepareChatAction(
 
   const entry = entityTools.find(([candidate]) => candidate === type);
   const card = entry
-    ? await executeCatalogOperation(pool, entityCard(entry), { id }, identify)
-    : await executeCatalogOperation(pool, hostingCard, { id }, identify);
+    ? await read(entityCard(entry), { id })
+    : await read(hostingCard, { id });
   const revisions = [{ type, id, revision: card.revision }];
 
   if (lifecycleMatch) {
@@ -249,12 +268,7 @@ export async function prepareChatAction(
         : undefined,
     };
     if (action === 'archive') {
-      const relations = await executeCatalogOperation(
-        pool,
-        objectRelations,
-        { id, object_type: type },
-        identify,
-      );
+      const relations = await read(objectRelations, { id, object_type: type });
       evidence = archiveConsequenceHash(relations);
       const incoming = relations.incoming.map(
         (edge) => `${edge.source_name} (${edge.relation_type})`,

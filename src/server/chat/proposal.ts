@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import type { ChatProposal } from '@/chat/contract';
+import type { ChatDraft, ChatProposal } from '@/chat/contract';
 import { sessionProposalKey } from '@/server/db/auth';
 
 function canonical(value: unknown): unknown {
@@ -37,5 +37,28 @@ export function matchesProposal(
   return (
     id === proposal.id &&
     timingSafeEqual(Buffer.from(proof), Buffer.from(signature(token, proposal)))
+  );
+}
+
+function draftSignature(token: string, draft: Omit<ChatDraft, 'signature'>) {
+  return createHmac('sha256', sessionProposalKey(token))
+    .update('atlas/chat/draft/v1')
+    .update(JSON.stringify(canonical(draft)))
+    .digest('base64url');
+}
+export function signDraft(
+  token: string,
+  data: Omit<ChatDraft, 'expires' | 'signature'>,
+): ChatDraft {
+  const draft = { ...data, expires: Date.now() + 300_000 };
+  return { ...draft, signature: draftSignature(token, draft) };
+}
+export function validDraft(token: string, { signature, ...draft }: ChatDraft) {
+  return (
+    draft.expires > Date.now() &&
+    timingSafeEqual(
+      Buffer.from(signature),
+      Buffer.from(draftSignature(token, draft)),
+    )
   );
 }

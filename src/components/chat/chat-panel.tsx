@@ -43,6 +43,7 @@ type Turn = {
   preview?: string;
   pending?: { kind: 'execute' | 'cancel'; proposal: ChatProposal };
   consequence?: string;
+  changedPlan?: boolean;
 };
 type Props = { session: string; context: ChatContext; location: string };
 
@@ -182,12 +183,15 @@ export function ChatPanel({ session, context, location }: Props) {
     let result: ChatResponse;
     try {
       result = statusOnly
-        ? await reconcile(id, signal)
-        : await request({ id, session, ...pending }, signal);
+        ? await reconcile(pending.proposal.id, signal)
+        : await request(
+            { id: pending.proposal.id, session, ...pending },
+            signal,
+          );
     } catch {
       result = signal.aborted
         ? { kind: 'unknown' }
-        : await reconcile(id, signal);
+        : await reconcile(pending.proposal.id, signal);
     }
     if (signal.aborted) return;
     if (result.kind === 'saved') {
@@ -196,6 +200,7 @@ export function ChatPanel({ session, context, location }: Props) {
     }
     update(id, {
       result,
+      changedPlan: result.kind === 'proposal',
       pending: result.kind === 'unknown' ? pending : undefined,
     });
   }
@@ -221,6 +226,9 @@ export function ChatPanel({ session, context, location }: Props) {
     const id = crypto.randomUUID();
     const controller = new AbortController();
     active.current = controller;
+    const last = turns.at(-1);
+    const draft =
+      last?.result?.kind === 'clarification' ? last.result.draft : undefined;
     const history = turns.slice(-3).flatMap((turn) => {
       const reply =
         turn.result && 'text' in turn.result
@@ -246,6 +254,7 @@ export function ChatPanel({ session, context, location }: Props) {
           text,
           context,
           history,
+          ...(draft && draft.expires > Date.now() && { draft }),
         },
         controller.signal,
         (preview) => update(id, { preview }),
@@ -334,7 +343,18 @@ export function ChatPanel({ session, context, location }: Props) {
                     )}
                     {turn.result?.kind === 'proposal' && (
                       <Stack gap="xs">
-                        <Text className={styles.text}>
+                        {turn.changedPlan && (
+                          <Alert color="yellow">
+                            Каталог изменился. Проверь обновлённый план.
+                          </Alert>
+                        )}
+                        <Text
+                          className={
+                            turn.result.proposal.operation === 'apply_changes'
+                              ? styles.plan
+                              : styles.text
+                          }
+                        >
                           {turn.result.proposal.consequences}
                         </Text>
                         <Group>
@@ -426,6 +446,19 @@ export function ChatPanel({ session, context, location }: Props) {
                         ))}
                       </Alert>
                     )}
+                    {turn === turns.at(-1) &&
+                      turn.result?.kind === 'clarification' &&
+                      turn.result.draft && (
+                        <Button
+                          variant="default"
+                          className={styles.trigger}
+                          onClick={() =>
+                            update(turn.id, { result: { kind: 'cancelled' } })
+                          }
+                        >
+                          Отменить создание
+                        </Button>
+                      )}
                     {turn.result && 'text' in turn.result && (
                       <Text className={styles.text}>{turn.result.text}</Text>
                     )}

@@ -17,7 +17,7 @@ export function chatRedactor(token: string) {
   const exact = [...new Set([token, ...credentials])]
     .filter((value): value is string => !!value && value.length >= 4)
     .sort((a, b) => b.length - a.length);
-  const redact = (text: string) => {
+  return (text: string) => {
     for (const secret of exact) text = text.replaceAll(secret, '[скрыто]');
     return text
       .replace(
@@ -35,38 +35,4 @@ export function chatRedactor(token: string) {
       .replace(/\bBearer\s+[\w.+/=-]+/gi, 'Bearer [скрыто]')
       .replace(/(\w+:\/\/)[^\s/@]+:[^\s/@]+@/g, '$1[скрыто]@');
   };
-
-  function preview(text: string) {
-    // The last word can grow into a key or URL. A known secret may span words.
-    const trailingWord = /\S*\s*$/u.exec(text)?.index ?? 0;
-    let end = trailingWord;
-    for (const secret of exact) {
-      for (
-        let length = Math.min(text.length, secret.length - 1);
-        length > 0;
-        length--
-      ) {
-        if (text.endsWith(secret.slice(0, length))) {
-          end = Math.min(end, text.length - length);
-          break;
-        }
-      }
-    }
-    const pemStart = text.lastIndexOf('-----BEGIN');
-    if (pemStart >= 0 && !text.slice(pemStart).includes('-----END'))
-      end = Math.min(end, pemStart);
-    // A withheld suffix can start in another complete secret.
-    let previousEnd: number;
-    do {
-      previousEnd = end;
-      for (const secret of exact) {
-        const first = Math.max(0, end - secret.length + 1);
-        const crossing = text.indexOf(secret, first);
-        if (crossing >= 0 && crossing < end) end = crossing;
-      }
-    } while (end !== previousEnd);
-    return redact(text.slice(0, end));
-  }
-
-  return Object.assign(redact, { preview });
 }

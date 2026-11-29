@@ -6,7 +6,6 @@ import {
 } from '@/chat/contract';
 import { currentSessionToken } from '@/server/auth/session';
 import { resolveChatAction } from '@/server/chat/action';
-import { prepareChatAction } from '@/server/chat/intent';
 import { answerChatMessage } from '@/server/chat/message';
 import { streamChatAnswer } from '@/server/chat/stream';
 import { readSession, sessionMarker } from '@/server/db/auth';
@@ -60,16 +59,15 @@ export async function POST(request: Request) {
       return respond({ kind: 'refused', text: 'Сеанс чата завершён.' }, 401);
     requireCatalogAccess(await readSession(pool, token), 'reader');
     if (parsed.data.kind === 'message') {
-      const proposal = await prepareChatAction(
+      if (request.headers.get('accept') === chatStreamType)
+        return streamChatAnswer(pool, token, parsed.data, request.signal);
+      const result = await answerChatMessage(
         pool,
         token,
         parsed.data,
         request.signal,
       );
-      if (!proposal && request.headers.get('accept') === chatStreamType)
-        return streamChatAnswer(pool, token, parsed.data, request.signal);
-      const result =
-        proposal ?? (await answerChatMessage(pool, token, parsed.data));
+      request.signal.throwIfAborted();
       requireCatalogAccess(await readSession(pool, token), 'reader');
       return respond(result);
     }

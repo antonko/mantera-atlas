@@ -7,6 +7,7 @@ import { applyMigrations } from '@/server/db/migrate';
 import { createEntity, getEntity, updateEntity } from '@/server/domain/catalog';
 import { loginAs, setTestCookie } from './auth-fixtures';
 import { callTool, clearCatalog, testEditor } from './catalog-fixtures';
+import { chatProvider } from './chat-provider';
 
 const pool = createPool('TEST_DATABASE_URL');
 const origin = 'https://atlas.test';
@@ -43,6 +44,7 @@ async function send(
   );
 }
 async function prepare() {
+  chatProvider({ name: 'prepare_change', input: { candidate: '{}' } });
   const actor = await testEditor(pool);
   const object = await createEntity(
     pool,
@@ -120,35 +122,10 @@ const selectedName = {
 };
 
 function editModel(edit = selectedName) {
-  vi.stubEnv('ATLAS_CHAT_BASE_URL', 'https://model.test/v1');
-  vi.stubEnv('ATLAS_CHAT_MODEL', 'compatible-model');
-  const fetch = vi.fn(async (_url: unknown, _init: RequestInit) =>
-    Response.json({
-      model: 'compatible-model',
-      choices: [
-        {
-          index: 0,
-          finish_reason: 'tool_calls',
-          message: {
-            role: 'assistant',
-            content: null,
-            tool_calls: [
-              {
-                id: 'edit',
-                type: 'function',
-                function: {
-                  name: 'select_field',
-                  arguments: JSON.stringify(edit),
-                },
-              },
-            ],
-          },
-        },
-      ],
-    }),
-  );
-  vi.stubGlobal('fetch', fetch);
-  return fetch;
+  return chatProvider({
+    name: 'prepare_change',
+    input: { candidate: JSON.stringify(edit) },
+  });
 }
 
 test('renames the explicitly named product from a sentence and only patches the requested field', async () => {
@@ -187,8 +164,7 @@ test('renames the explicitly named product from a sentence and only patches the 
     },
   });
   const modelBody = JSON.parse(String(fetch.mock.calls[0][1].body));
-  expect(modelBody.messages.at(-1).content).toBe(renameShop);
-  expect(JSON.stringify(modelBody)).not.toContain('Предыдущие реплики');
+  expect(JSON.parse(modelBody.messages.at(-1).content).text).toBe(renameShop);
   expect(
     await (await send({ kind: 'execute', id, proposal })).json(),
   ).toMatchObject({
@@ -371,6 +347,7 @@ test('cancel protects against a later execute and another session cannot use the
 });
 
 async function propose(text: string, id: string, object?: { id: string }) {
+  chatProvider({ name: 'prepare_change', input: { candidate: '{}' } });
   const response = await send({
     id,
     kind: 'message',
@@ -450,10 +427,16 @@ test('applies a package atomically, reports a stale plan and records an unchange
     id: staleId,
     proposal: stale,
   });
-  expect(conflict.status).toBe(409);
-  expect(await conflict.json()).toMatchObject({
-    kind: 'refused',
-    code: 'PLAN_CHANGED',
+  expect(conflict.status).toBe(200);
+  const refreshed = await conflict.json();
+  expect(refreshed).toMatchObject({
+    kind: 'proposal',
+    proposal: { confirmation: true },
+  });
+  expect(refreshed.proposal.id).not.toBe(staleId);
+  expect(refreshed.proposal.consequences).toContain('Из формы');
+  expect(await (await send({ kind: 'status', id: staleId })).json()).toEqual({
+    kind: 'cancelled',
   });
   expect(
     (await pool.query("SELECT 1 FROM teams WHERE slug='batch-owner'")).rowCount,
@@ -564,4 +547,509 @@ test('MCP and chat preserve the same domain validation for invalid links', async
     revision: 1,
     dependencies: [],
   });
+});
+
+test('creates in the explicitly named product and adds a relation with one revision', async () => {
+  const actor = await testEditor(pool);
+  const shop = await createEntity(pool, 'Product', { name: 'SHOP' }, actor);
+  const other = await createEntity(pool, 'Service', { name: 'Other' }, actor);
+  const db = await createEntity(
+    pool,
+    'DataResource',
+    { name: 'SHOP PostgreSQL', kind: 'postgres' },
+    actor,
+  );
+  const previous = await createEntity(
+    pool,
+    'DataResource',
+    { name: 'Earlier', kind: 'redis' },
+    actor,
+  );
+  async function instruction(
+    text: string,
+    candidate: unknown,
+    target = other.id,
+  ) {
+    chatProvider({
+      name: 'prepare_change',
+      input: { candidate: JSON.stringify(candidate) },
+    });
+    const id = crypto.randomUUID();
+    const response = await send({
+      kind: 'message',
+      id,
+      text,
+      context: {
+        section: '/services',
+        object: { type: 'Service', id: target },
+      },
+    });
+    return { id, ...(await response.json()) };
+  }
+  const candidate = {
+    action: 'create',
+    type: 'Service',
+    fields: { name: 'SHOP Reports', kind: 'worker', product_id: 'SHOP' },
+  };
+  const cmd = 'Создай в продукте SHOP сервис SHOP Reports типа worker';
+  const made = await instruction(cmd, candidate);
+  expect(made.kind).toBe('proposal');
+  const saved = await (
+    await send({ kind: 'execute', id: made.id, proposal: made.proposal })
+  ).json();
+  expect(saved).toMatchObject({
+    kind: 'saved',
+    links: [{ label: 'SHOP Reports', href: '/services/shop-reports' }],
+  });
+  expect(await (await send({ kind: 'status', id: made.id })).json()).toEqual(
+    saved,
+  );
+  const id = saved.objects[0].id;
+  const svc = await getEntity(pool, 'Service', id);
+  expect(svc).toMatchObject({ product_id: shop.id, kind: 'worker' });
+  expect((await instruction(cmd, candidate)).kind).toBe('clarification');
+  await updateEntity(
+    pool,
+    'Service',
+    id,
+    {
+      name: svc.name,
+      slug: svc.slug,
+      kind: 'worker',
+      product_id: shop.id,
+      expected_revision: svc.revision,
+      data_resources: [
+        { data_resource_id: previous.id, required: false, purpose: 'cache' },
+      ],
+    },
+    actor,
+  );
+  const edit = await instruction(
+    'Укажи описание «Отчёты о заказах» и добавь этому сервису обязательную связь с SHOP PostgreSQL',
+    {
+      action: 'patch',
+      type: 'Service',
+      target: 'этому сервису',
+      fields: { description: 'Отчёты о заказах' },
+      relation: {
+        field: 'data_resources',
+        target: 'SHOP PostgreSQL',
+        required: true,
+      },
+    },
+    id,
+  );
+  expect(edit.kind).toBe('proposal');
+  await send({ kind: 'execute', id: edit.id, proposal: edit.proposal });
+  expect(await getEntity(pool, 'Service', id)).toMatchObject({
+    description: 'Отчёты о заказах',
+    revision: 3,
+    data_resources: expect.arrayContaining([
+      expect.objectContaining({
+        data_resource_id: previous.id,
+        required: false,
+        purpose: 'cache',
+      }),
+      expect.objectContaining({ data_resource_id: db.id, required: true }),
+    ]),
+  });
+});
+
+test('signed clarification accepts only the missing creation fields and requires confirmation', async () => {
+  const candidate = { action: 'create', type: 'DataResource', fields: {} };
+  chatProvider({
+    name: 'prepare_change',
+    input: { candidate: JSON.stringify(candidate) },
+  });
+  const id = crypto.randomUUID();
+  const request = {
+    kind: 'message' as const,
+    id,
+    text: 'Создай ресурс данных для отчётов',
+    context: { section: '/data' as const },
+  };
+  const { draft } = await (await send(request)).json();
+  expect(draft).toMatchObject({
+    id,
+    action: 'create',
+    type: 'DataResource',
+    missing: expect.arrayContaining(['name', 'kind']),
+  });
+  async function complete(d: typeof draft) {
+    chatProvider({
+      name: 'prepare_change',
+      input: {
+        candidate: JSON.stringify({
+          ...candidate,
+          fields: { name: 'Reports DB', kind: 'PostgreSQL' },
+        }),
+      },
+    });
+    return (
+      await send({
+        ...request,
+        id: crypto.randomUUID(),
+        text: 'Reports DB, PostgreSQL',
+        draft: d,
+      })
+    ).json();
+  }
+  expect((await complete({ ...draft, expires: Date.now() - 1 })).kind).toBe(
+    'clarification',
+  );
+  const { proposal } = await complete(draft);
+  expect(proposal).toMatchObject({
+    confirmation: true,
+    arguments: { name: 'Reports DB', kind: 'postgres' },
+  });
+  expect((await pool.query('SELECT 1 FROM data_resources')).rowCount).toBe(0);
+  await send({ kind: 'cancel', id: proposal.id, proposal });
+  expect((await pool.query('SELECT 1 FROM data_resources')).rowCount).toBe(0);
+  const again = (await complete(draft)).proposal;
+  expect(
+    await (
+      await send({ kind: 'execute', id: again.id, proposal: again })
+    ).json(),
+  ).toMatchObject({ kind: 'saved' });
+  expect((await pool.query('SELECT 1 FROM data_resources')).rowCount).toBe(1);
+});
+
+test.each([false, true])(
+  'materializes exactly both named services and applies one transaction, create team=%s',
+  async (mixed) => {
+    const actor = await testEditor(pool);
+    const product = await createEntity(
+      pool,
+      'Product',
+      { name: 'SHOP' },
+      actor,
+    );
+    const one = await createEntity(
+      pool,
+      'Service',
+      { name: 'SHOP API', product_id: product.id },
+      actor,
+    );
+    const two = await createEntity(
+      pool,
+      'Service',
+      { name: 'SHOP Reports', product_id: product.id },
+      actor,
+    );
+    const other = await createEntity(pool, 'Service', { name: 'Other' }, actor);
+    const team = mixed ? 'Отчётность' : 'сопровождения';
+    if (!mixed) await createEntity(pool, 'Team', { name: team }, actor);
+    const candidate = {
+      action: 'assign_owner',
+      team,
+      ...(mixed
+        ? { createTeam: true, services: [two.name, one.name] }
+        : { product: product.name }),
+    };
+    const text = mixed
+      ? 'Создай команду “Отчётность” и назначь её владельцем SHOP Reports и SHOP API'
+      : 'Назначь команду сопровождения всем сервисам продукта SHOP';
+    chatProvider({
+      name: 'prepare_change',
+      input: { candidate: JSON.stringify(candidate) },
+    });
+    const id = crypto.randomUUID();
+    const { proposal } = await (
+      await send({
+        kind: 'message',
+        id,
+        text,
+        context: { section: '/services' },
+      })
+    ).json();
+    expect(proposal).toMatchObject({
+      confirmation: true,
+      operation: 'apply_changes',
+    });
+    expect(proposal.arguments.objects).toHaveLength(mixed ? 3 : 2);
+    for (const service of [one, two])
+      expect(proposal.consequences).toContain(service.slug);
+    expect((await getEntity(pool, 'Service', one.id)).revision).toBe(1);
+    const vote = { kind: 'execute' as const, id, proposal };
+    const result = await (await send(vote)).json();
+    expect(result.kind).toBe('saved');
+    expect(await (await send(vote)).json()).toEqual(result);
+    expect(await (await send({ kind: 'status', id })).json()).toEqual(result);
+    expect(
+      (
+        await pool.query(
+          "SELECT 1 FROM audit_events WHERE origin='chat' AND transaction_id=$1",
+          [result.transaction_id],
+        )
+      ).rowCount,
+    ).toBe(mixed ? 3 : 2);
+    expect(await getEntity(pool, 'Service', other.id)).toMatchObject({
+      revision: 1,
+      owner_team_id: null,
+    });
+  },
+);
+
+test('a new incoming edge invalidates archive preparation without changing the target', async () => {
+  const actor = await testEditor(pool);
+  const svc = await createEntity(pool, 'Service', { name: 'Архив' }, actor);
+  const id = crypto.randomUUID();
+  const proposal = await propose('Архивируй этот сервис', id, svc);
+  await createEntity(
+    pool,
+    'Service',
+    { name: 'Новый клиент', dependencies: [{ depends_on_service_id: svc.id }] },
+    actor,
+  );
+  expect(
+    await (await send({ kind: 'execute', proposal, id })).json(),
+  ).toMatchObject({ code: 'PROPOSAL_CHANGED' });
+  expect(await getEntity(pool, 'Service', svc.id)).toMatchObject({
+    revision: 1,
+    archived_at: null,
+  });
+  expect(
+    (await pool.query("SELECT 1 FROM audit_events WHERE origin='chat'"))
+      .rowCount,
+  ).toBe(0);
+});
+
+test('group selection refuses an empty or oversized set and requests a fresh review after membership changes', async () => {
+  const actor = await testEditor(pool);
+  const product = await createEntity(pool, 'Product', { name: 'SHOP' }, actor);
+  await createEntity(pool, 'Team', { name: 'Platform' }, actor);
+  const cmd = 'Назначь команду Platform всем сервисам продукта SHOP';
+  async function prepareGroup() {
+    chatProvider({
+      name: 'prepare_change',
+      input: {
+        candidate: JSON.stringify({
+          action: 'assign_owner',
+          team: 'Platform',
+          product: 'SHOP',
+        }),
+      },
+    });
+    return (
+      await send({
+        kind: 'message',
+        id: crypto.randomUUID(),
+        text: cmd,
+        context: { section: '/services' },
+      })
+    ).json();
+  }
+  expect((await prepareGroup()).kind).toBe('clarification');
+  await createEntity(
+    pool,
+    'Service',
+    { name: 'First', product_id: product.id },
+    actor,
+  );
+  const { proposal } = await prepareGroup();
+  await createEntity(
+    pool,
+    'Service',
+    { name: 'Second', product_id: product.id },
+    actor,
+  );
+  const fresh = await (
+    await send({ kind: 'execute', proposal, id: proposal.id })
+  ).json();
+  expect(fresh).toMatchObject({
+    kind: 'proposal',
+    proposal: { confirmation: true },
+  });
+  expect(fresh.proposal.arguments.objects).toHaveLength(2);
+  expect(fresh.proposal.id).not.toBe(proposal.id);
+  await send({
+    kind: 'cancel',
+    id: fresh.proposal.id,
+    proposal: fresh.proposal,
+  });
+  const revoked = (await prepareGroup()).proposal;
+  await revokeSession(pool, token);
+  expect(
+    (await send({ kind: 'execute', id: revoked.id, proposal: revoked })).status,
+  ).toBe(401);
+  ({ token } = await loginAs(pool));
+  await pool.query(
+    "INSERT INTO services(name,slug,product_id) SELECT 'Unit '||n,'unit-'||n,$1 FROM generate_series(1,199) n",
+    [product.id],
+  );
+  expect((await prepareGroup()).kind).toBe('clarification');
+  expect(
+    (await pool.query("SELECT 1 FROM audit_events WHERE origin='chat'"))
+      .rowCount,
+  ).toBe(0);
+});
+
+test('a failed final assignment rolls back the new team, both owners and chat audit', async () => {
+  const actor = await testEditor(pool);
+  const one = await createEntity(pool, 'Service', { name: 'Alpha' }, actor);
+  const two = await createEntity(pool, 'Service', { name: 'Beta' }, actor);
+  chatProvider({
+    name: 'prepare_change',
+    input: {
+      candidate: JSON.stringify({
+        action: 'assign_owner',
+        team: 'Новая',
+        createTeam: true,
+        services: [one.name, two.name],
+      }),
+    },
+  });
+  const id = crypto.randomUUID();
+  const { proposal } = await (
+    await send({
+      id,
+      kind: 'message',
+      text: 'Создай команду «Новая» и назначь её владельцем Alpha и Beta',
+      context: { section: '/services' },
+    })
+  ).json();
+  expect(proposal).toBeDefined();
+  await pool.query(
+    `ALTER TABLE services ADD CONSTRAINT chat_test_owner_rejected CHECK (slug <> 'beta' OR owner_team_id IS NULL)`,
+  );
+  try {
+    expect(
+      (await (await send({ id, kind: 'execute', proposal })).json()).kind,
+    ).not.toBe('saved');
+    expect((await pool.query('SELECT 1 FROM teams')).rowCount).toBe(0);
+    expect(
+      (
+        await pool.query(
+          'SELECT 1 FROM services WHERE owner_team_id IS NOT NULL OR revision<>1',
+        )
+      ).rowCount,
+    ).toBe(0);
+    expect(
+      (await pool.query("SELECT 1 FROM audit_events WHERE origin='chat'"))
+        .rowCount,
+    ).toBe(0);
+  } finally {
+    await pool.query(
+      'ALTER TABLE services DROP CONSTRAINT chat_test_owner_rejected',
+    );
+  }
+});
+
+test('concurrent creation proposals keep one object and one audit event', async () => {
+  async function createProposal() {
+    chatProvider({
+      name: 'prepare_change',
+      input: {
+        candidate: JSON.stringify({
+          action: 'create',
+          type: 'Service',
+          fields: { name: 'Race' },
+        }),
+      },
+    });
+    const id = crypto.randomUUID();
+    const { proposal } = await (
+      await send({
+        kind: 'message',
+        id,
+        text: 'Создай сервис Race',
+        context: { section: '/services' },
+      })
+    ).json();
+    return { kind: 'execute' as const, proposal, id };
+  }
+  const first = await createProposal(),
+    second = await createProposal();
+  const responses = await Promise.all([send(first), send(second)]);
+  expect(responses.map((r) => r.status).sort()).toEqual([200, 409]);
+  expect(
+    (await pool.query("SELECT 1 FROM services WHERE name='Race'")).rowCount,
+  ).toBe(1);
+  expect(
+    (await pool.query("SELECT 1 FROM audit_events WHERE origin='chat'"))
+      .rowCount,
+  ).toBe(1);
+});
+
+test('loss of access on a later membership page never signs a partial batch', async () => {
+  const actor = await testEditor(pool);
+  const product = await createEntity(pool, 'Product', { name: 'SHOP' }, actor);
+  await createEntity(pool, 'Team', { name: 'Platform' }, actor);
+  await pool.query(
+    "INSERT INTO services(name,slug,product_id) SELECT 'Unit '||n,'unit-'||n,$1 FROM generate_series(1,51) n",
+    [product.id],
+  );
+  const { prepareStructuredChange } = await import('@/server/chat/changes');
+  const { executeCatalogOperation } = await import(
+    '@/server/domain/catalog-operations'
+  );
+  const sign = vi.fn();
+  const seen: string[] = [];
+  await expect(
+    prepareStructuredChange(
+      token,
+      {
+        kind: 'message',
+        id: crypto.randomUUID(),
+        session: sessionMarker(token),
+        history: [],
+        context: { section: '/services' },
+        text: 'Назначь команду Platform всем сервисам продукта SHOP',
+      },
+      { action: 'assign_owner', team: 'Platform', product: 'SHOP' },
+      async (op, input) => {
+        const result = await executeCatalogOperation(pool, op, input, () =>
+          readSession(pool, token),
+        );
+        seen.push(op.name);
+        if (op.name === 'list_services') await revokeSession(pool, token);
+        return result;
+      },
+      sign,
+    ),
+  ).rejects.toMatchObject({ status: 401 });
+  expect(seen.filter((op) => op === 'list_services')).toHaveLength(1);
+  expect(sign).not.toHaveBeenCalled();
+  expect(seen).not.toContain('plan_changes');
+  expect(
+    (await pool.query("SELECT 1 FROM audit_events WHERE origin='chat'"))
+      .rowCount,
+  ).toBe(0);
+});
+
+test('ordinary group instructions can update a scalar on an explicit list of another type', async () => {
+  const actor = await testEditor(pool);
+  const teams = [];
+  for (const name of ['Alpha', 'Beta', 'Other'])
+    teams.push(await createEntity(pool, 'Team', { name }, actor));
+  const candidate = {
+    action: 'batch_patch',
+    type: 'Team',
+    targets: ['Alpha', 'Beta'],
+    fields: { description: 'Поддержка' },
+  };
+  chatProvider({
+    name: 'prepare_change',
+    input: { candidate: JSON.stringify(candidate) },
+  });
+  const id = crypto.randomUUID();
+  const { proposal } = await (
+    await send({
+      kind: 'message',
+      id,
+      text: 'Укажи описание «Поддержка» у команд Alpha и Beta',
+      context: { section: '/teams' },
+    })
+  ).json();
+  expect(proposal).toMatchObject({
+    confirmation: true,
+    operation: 'apply_changes',
+  });
+  const result = await (await send({ kind: 'execute', proposal, id })).json();
+  expect(result.kind).toBe('saved');
+  expect(result.objects).toHaveLength(2);
+  for (const [index, team] of teams.entries())
+    expect((await getEntity(pool, 'Team', team.id)).description).toBe(
+      index < 2 ? 'Поддержка' : null,
+    );
 });
