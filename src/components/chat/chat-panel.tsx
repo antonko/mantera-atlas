@@ -180,9 +180,7 @@ export function ChatPanel({ session, context, location }: Props) {
     update(id, {
       pending,
       result: undefined,
-      consequence:
-        pending.proposal.success ??
-        `Изменение сохранено. ${pending.proposal.consequences}`,
+      consequence: `Изменение сохранено. ${pending.proposal.consequences}`,
     });
     let result: ChatResponse;
     try {

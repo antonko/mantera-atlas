@@ -263,18 +263,23 @@ export async function answerChatMessage(
         try {
           await authorize();
           operations.push({ name: 'prepare_change' });
-          terminal = (await prepareChange(
+          let parameters: unknown;
+          try {
+            parameters = JSON.parse(candidate);
+          } catch {
+            return 'Передай корректный JSON параметров подготовки.';
+          }
+          terminal = await prepareChange(
             pool,
             token,
             message,
-            JSON.parse(candidate),
+            parameters,
             signal,
             (name) => operations.push({ name }),
-          )) ?? {
-            kind: 'clarification',
-            text: 'Уточни действие, цель и значения.',
-          };
-          return 'ok';
+          );
+          return terminal
+            ? 'ok'
+            : 'Неподдерживаемые параметры подготовки. Проверь схему инструмента, исправь вызов или объясни ограничение пользователю.';
         } catch (error) {
           failure = error;
           throw error;

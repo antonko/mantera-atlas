@@ -95,7 +95,17 @@ test('checks the current session before preparation and again after it', async (
       object: { type: 'Service', id: object.id },
     },
   };
-  const call = { name: 'prepare_change', input: { candidate: '{}' } };
+  const call = {
+    name: 'prepare_change',
+    input: {
+      candidate: JSON.stringify({
+        action: 'patch',
+        type: 'Service',
+        target: 'current',
+        fields: { needs_attention: true },
+      }),
+    },
+  };
   chatProvider(call);
   const prepared = await send(token, message);
   expect(prepared.status).toBe(200);

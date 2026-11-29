@@ -3,7 +3,6 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 import type { ChatMessage, ChatProposal, ChatResponse } from '@/chat/contract';
 import { readSession } from '@/server/db/auth';
-import { editableFields } from '@/server/domain/catalog';
 import {
   applyCatalogChanges,
   catalogMutation,
@@ -16,33 +15,26 @@ import {
   objectRelations,
   requireCatalogAccess,
 } from '@/server/domain/catalog-operations';
-import {
-  entityLabels,
-  entityPaths,
-  type ObjectType,
-  objectTypeSchema,
-} from '@/server/domain/catalog-schema';
+import { entityPaths, objectTypeSchema } from '@/server/domain/catalog-schema';
 import { desiredStateSchema } from '@/server/domain/desired-state';
 import {
   type ChatCatalogRead,
   formatPlan,
   prepareStructuredChange,
 } from './changes';
-import {
-  currentObject,
-  extractFieldEdit,
-  fieldValue,
-  targetType,
-} from './field-intent';
 import { chatRedactor } from './privacy';
 import { signProposal } from './proposal';
 
-const attention =
-  /^(поставь|установи|сними|убери)\s+(?:(этому сервису|этому объекту|«[^»]+»)\s+)?отметку\s+[«“"]?требует внимания[»”"]?(?:\s+с причиной\s+(?:«([^»]+)»|[“"]([^”"]+)[”"]))?[.!]?$/iu;
-const lifecycle =
-  /^(архивируй|восстанови|откати)\s+(.+?)(?:\s+до версии\s+(\d+))?[.!]?$/iu;
-const fieldsCommand = /^(создай|измени)\s+(.+?)\s+(\{[\s\S]+\})\s*$/iu;
-const packageCommand = /^примени пакет\s+(\{[\s\S]+\})\s*$/iu;
+const lifecycle = z.strictObject({
+  action: z.enum(['archive', 'restore', 'revert']),
+  type: objectTypeSchema,
+  target: z.string().min(1),
+  target_revision: z.number().int().positive().optional(),
+});
+const batch = z.strictObject({
+  action: z.literal('apply_changes'),
+  desired: desiredStateSchema,
+});
 const clarify = (text: string): ChatResponse => ({
   kind: 'clarification',
   text,
@@ -53,14 +45,6 @@ export const archiveConsequenceHash = (
 ) =>
   createHash('sha256').update(JSON.stringify(relations.incoming)).digest('hex');
 
-function parseJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-}
-
 export async function prepareChange(
   pool: Pool,
   token: string,
@@ -69,11 +53,6 @@ export async function prepareChange(
   signal: AbortSignal,
   trace: (name: string) => void,
 ): Promise<ChatResponse | undefined> {
-  const text = message.text;
-  const attentionMatch = attention.exec(text);
-  const lifecycleMatch = lifecycle.exec(text);
-  const fieldsMatch = fieldsCommand.exec(text);
-  const packageMatch = packageCommand.exec(text);
   const identify = async () => {
     signal.throwIfAborted();
     const user = await readSession(pool, token);
@@ -88,7 +67,7 @@ export async function prepareChange(
       return user;
     });
   const redact = chatRedactor(token);
-  if (redact(text) !== text)
+  if (redact(message.text) !== message.text)
     return clarify('Укажи поручение без учётных данных.');
   function propose(
     data: Omit<ChatProposal, 'id' | 'expires' | 'signature' | 'confirmation'>,
@@ -122,26 +101,19 @@ export async function prepareChange(
       return clarify('Сократи поручение или раздели пакет.');
     return { kind: 'proposal', proposal };
   }
-  if (!fieldsMatch && !packageMatch && !attentionMatch && !lifecycleMatch) {
-    const result = await prepareStructuredChange(
-      token,
-      message,
-      candidate,
-      read,
-      propose,
-    );
-    if (result) return result;
-    if (message.draft) return clarify('Начни новое поручение.');
-  }
-  const edit =
-    !attentionMatch && !lifecycleMatch && !fieldsMatch && !packageMatch
-      ? extractFieldEdit(candidate)
-      : undefined;
-  if (packageMatch) {
-    const desired = desiredStateSchema.safeParse(parseJson(packageMatch[1]));
-    if (!desired.success)
-      return clarify('Укажи пакет JSON с массивом objects.');
-    const plan = await read(catalogPlan, desired.data);
+  const result = await prepareStructuredChange(
+    token,
+    message,
+    candidate,
+    read,
+    propose,
+  );
+  if (result) return result;
+  if (message.draft) return clarify('Начни новое поручение.');
+
+  const desired = batch.safeParse(candidate);
+  if (desired.success) {
+    const plan = await read(catalogPlan, desired.data.desired);
     if (plan.errors.length)
       return clarify(redact(JSON.stringify(plan.errors, null, 2)));
     return propose({
@@ -153,85 +125,39 @@ export async function prepareChange(
       },
       arguments: z
         .record(z.string(), z.json())
-        .parse({ ...desired.data, plan_id: plan.plan_id }),
+        .parse({ ...desired.data.desired, plan_id: plan.plan_id }),
       revisions: [],
       consequences: formatPlan(plan.changes),
     });
   }
 
-  if (fieldsMatch?.[1].toLowerCase() === 'создай') {
-    const type = objectTypeSchema.safeParse(fieldsMatch[2]);
-    const label = Object.entries(entityLabels).find(
-      ([, value]) => value.toLowerCase() === fieldsMatch[2].toLowerCase(),
-    )?.[0];
-    const objectType = type.success
-      ? type.data
-      : label && objectTypeSchema.parse(label);
-    if (!objectType) return clarify('Укажи тип нового объекта и поля в JSON.');
-    const operation = catalogMutation(objectType, 'create');
-    const args = parseJson(fieldsMatch[3]);
-    const fields = operation.schema.parse(args);
-    if (!('name' in fields)) return clarify('Укажи название нового объекта.');
-    const found = await read(catalogSearch, {
-      q: fields.name,
-      object_type: objectType,
-      exact: true,
-      archive: 'all',
-      page_size: 1,
-    });
-    if (found.total) return clarify('Объект с таким названием уже существует.');
-    return propose({
-      operation: operation.name,
-      arguments: z.record(z.string(), z.json()).parse(args),
-      revisions: [],
-      consequences: `Создание объекта ${entityLabels[objectType].toLowerCase()}: ${fieldsMatch[3]}`,
-    });
-  }
-
-  const rawTarget =
-    attentionMatch?.[2] ??
-    lifecycleMatch?.[2] ??
-    fieldsMatch?.[2] ??
-    edit?.target;
-  if (!rawTarget)
-    return clarify('Укажи точное название, slug или UUID объекта.');
-  let target: { type: ObjectType; id: string } | undefined;
-  if (rawTarget === 'current' || currentObject(rawTarget)) {
+  const parsed = lifecycle.safeParse(candidate);
+  if (!parsed.success) return;
+  const { action, type, target, target_revision } = parsed.data;
+  let id: string;
+  if (target === 'current') {
     const { object, section } = message.context;
-    const requestedType =
-      edit?.type ?? targetType(rawTarget.split(/\s+/u).slice(1).join(' '));
-    if (
-      object &&
-      entityPaths[object.type] === section &&
-      (!requestedType || requestedType === object.type)
-    )
-      target = object;
+    if (object?.type !== type || entityPaths[type] !== section)
+      return clarify(
+        'Открой карточку нужного объекта или выбери его в каталоге.',
+      );
+    id = object.id;
   } else {
-    const q = rawTarget.trim().replace(/^[«“"]|[»”"]$/g, '');
-    const search = await read(catalogSearch, {
-      q,
-      archive: 'all',
-      object_type: edit?.type,
+    const found = await read(catalogSearch, {
+      q: target,
+      object_type: type,
       exact: true,
+      archive: 'all',
       page_size: 10,
     });
-    if (search.total === 1) {
-      const [match] = search.items;
-      target = { type: match.object_type, id: match.id };
-    } else if (search.total > 1) {
-      return {
-        kind: 'clarification',
-        text: redact(
-          `Какой объект ты имеешь в виду? ${search.items.map((item) => `«${item.name}» (${item.slug})`).join(', ')}. Укажи точный slug или UUID.`,
-        ),
-      };
-    }
+    if (found.total !== 1)
+      return clarify(
+        found.total
+          ? `Какой объект выбрать? ${found.items.map((item) => `«${item.name}» (${item.slug})`).join(', ')}.`
+          : `Не найден объект «${target}».`,
+      );
+    id = found.items[0].id;
   }
-  if (!target)
-    return clarify('Цель не определена однозначно. Укажи slug или UUID.');
-  const { type, id } = target;
-  if (/^(?:этот|этому) сервис(?:у)?$/iu.test(rawTarget) && type !== 'Service')
-    return clarify('Открой карточку сервиса или укажи его slug.');
 
   const entry = entityTools.find(([candidate]) => candidate === type);
   const card = entry
@@ -239,137 +165,31 @@ export async function prepareChange(
     : await read(hostingCard, { id });
   const revisions = [{ type, id, revision: card.revision }];
 
-  if (lifecycleMatch) {
-    const verb = lifecycleMatch[1].toLowerCase();
-    const action =
-      verb === 'архивируй'
-        ? 'archive'
-        : verb === 'восстанови'
-          ? 'restore'
-          : 'revert';
-    const operation = catalogMutation(type, action);
-    let consequences = '';
-    let evidence: string | undefined;
-    const args = {
-      id,
-      expected_revision: card.revision,
-      target_revision: lifecycleMatch[3]
-        ? Number(lifecycleMatch[3])
-        : undefined,
-    };
-    if (action === 'archive') {
-      const relations = await read(objectRelations, { id, object_type: type });
-      evidence = archiveConsequenceHash(relations);
-      const incoming = relations.incoming.map(
-        (edge) => `${edge.source_name} (${edge.relation_type})`,
-      );
-      consequences = `Архивировать «${card.name}». Входящие связи: ${incoming.join(', ') || 'отсутствуют'}.`;
-    } else if (action === 'restore') {
-      consequences = `Вернуть «${card.name}» из архива.`;
-    } else {
-      if (!args.target_revision)
-        return clarify('Укажи целевую версию для отката.');
-      consequences = `Откатить «${card.name}» к версии ${args.target_revision} новым событием.`;
-    }
-    const input = operation.schema.parse(
-      args.target_revision === undefined
-        ? { id, expected_revision: card.revision }
-        : args,
+  const operation = catalogMutation(type, action);
+  let consequences: string;
+  let evidence: string | undefined;
+  const args = { id, expected_revision: card.revision };
+  if (action === 'archive') {
+    const relations = await read(objectRelations, { id, object_type: type });
+    evidence = archiveConsequenceHash(relations);
+    const incoming = relations.incoming.map(
+      (edge) => `${edge.source_name} (${edge.relation_type})`,
     );
-    return propose({
-      operation: operation.name,
-      arguments: z.record(z.string(), z.json()).parse(input),
-      revisions,
-      consequences: redact(consequences),
-      ...(evidence && { evidence }),
-    });
+    consequences = `Архивировать «${card.name}». Входящие связи: ${incoming.join(', ') || 'отсутствуют'}.`;
+  } else if (action === 'restore') {
+    consequences = `Вернуть «${card.name}» из архива.`;
+  } else {
+    if (!target_revision) return clarify('Укажи целевую версию для отката.');
+    consequences = `Откатить «${card.name}» к версии ${target_revision} новым событием.`;
   }
-
-  const operation = catalogMutation(type, 'update');
-  if (edit) {
-    const value = fieldValue(type, edit);
-    if (
-      value === undefined ||
-      (edit.field === 'attention_note' && !card.needs_attention)
-    )
-      return clarify(
-        'Это значение нельзя сохранить в выбранном поле. Уточни поле или значение.',
-      );
-    const input = operation.schema.parse({
-      ...editableFields(type, card),
-      [edit.field]: value,
-      id,
-      expected_revision: card.revision,
-    });
-    const canonical = (input as Record<string, unknown>)[edit.field];
-    const show =
-      typeof canonical === 'string'
-        ? `«${canonical}»`
-        : JSON.stringify(canonical);
-    return propose({
-      operation: operation.name,
-      arguments: {
-        id,
-        expected_revision: card.revision,
-        fields: { [edit.field]: value },
-      },
-      consequences: redact(
-        `Изменить «${card.name}» (${card.slug}): ${edit.field === 'name' ? 'Название' : edit.field} ${JSON.stringify((editableFields(type, card) as Record<string, unknown>)[edit.field])} → ${show}.`,
-      ),
-      success: redact(
-        edit.field === 'name'
-          ? `Переименовал «${card.name}» в ${show}. Скромность, вижу, в требования не вошла.`
-          : `Сохранил для «${card.name}» новое значение поля ${edit.field}: ${show}.`,
-      ),
-      revisions,
-    });
-  }
-  const needs_attention = attentionMatch
-    ? /поставь|установи/iu.test(attentionMatch[1])
-    : undefined;
-  const supplied = attentionMatch
-    ? {
-        needs_attention,
-        attention_note: needs_attention
-          ? (attentionMatch[3] ?? attentionMatch[4] ?? null)
-          : null,
-      }
-    : parseJson(fieldsMatch?.[3] ?? '');
-  const fields = z.record(z.string(), z.json()).safeParse(supplied);
-  if (!fields.success || !Object.keys(fields.data).length)
-    return clarify('Укажи изменяемые поля и их значения в JSON.');
-  const { comment, ...changes } = fields.data;
-  if (
-    'id' in changes ||
-    'expected_revision' in changes ||
-    !Object.keys(changes).length
-  )
-    return clarify(
-      'Укажи поля объекта. Atlas определяет UUID и ревизию по карточке.',
-    );
-  operation.schema.parse({
-    ...editableFields(type, card),
-    ...changes,
-    id,
-    expected_revision: card.revision,
-    comment,
-  });
-
+  const input = operation.schema.parse(
+    target_revision === undefined ? args : { ...args, target_revision },
+  );
   return propose({
     operation: operation.name,
-    arguments: {
-      id,
-      expected_revision: card.revision,
-      fields: changes,
-      ...(typeof comment === 'string' && { comment }),
-    },
-    consequences: redact(
-      attentionMatch
-        ? needs_attention
-          ? `Установить отметку «Требует внимания» для «${card.name}».`
-          : `Снять отметку «Требует внимания» для «${card.name}».`
-        : `Изменить «${card.name}»: ${JSON.stringify(changes)}`,
-    ),
+    arguments: z.record(z.string(), z.json()).parse(input),
     revisions,
+    consequences: redact(consequences),
+    ...(evidence && { evidence }),
   });
 }

@@ -49,7 +49,7 @@ export const chatDraft = z.strictObject({
   id: z.uuid(),
   action: z.literal('create'),
   type: objectTypeSchema,
-  fields: z.record(z.string(), z.string()),
+  fields: z.record(z.string(), z.json()),
   missing: z.array(z.string()).min(1),
   expires: z.number().int(),
   signature: requestFields.session,
@@ -66,14 +66,12 @@ export const chatProposal = z.strictObject({
   arguments: z.record(z.string(), z.json()),
   revisions: z.array(revision),
   consequences: z.string().max(12000),
-  success: z.string().max(12000).optional(),
   confirmation: z.literal(true),
   batch: z
     .strictObject({
       creates: z.array(z.string()).max(200),
       selection: z
         .strictObject({
-          text: messageText,
           candidate: z.record(z.string(), z.json()),
           productId: z.uuid().optional(),
         })

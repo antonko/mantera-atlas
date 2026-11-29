@@ -266,11 +266,11 @@ export async function resolveChatAction(
         kind: 'message',
         id: randomUUID(),
         session: sessionMarker(token),
-        text: selection?.text ?? `Примени пакет ${JSON.stringify(desired)}`,
+        text: 'Повторная подготовка пакета',
         context: { section: '/' },
         history: [],
       },
-      selection?.candidate ?? {},
+      selection?.candidate ?? { action: 'apply_changes', desired },
       AbortSignal.timeout(60_000),
       () => {},
     );

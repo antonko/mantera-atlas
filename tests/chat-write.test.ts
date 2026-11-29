@@ -44,7 +44,12 @@ async function send(
   );
 }
 async function prepare() {
-  chatProvider({ name: 'prepare_change', input: { candidate: '{}' } });
+  editModel({
+    action: 'patch',
+    type: 'Service',
+    target: 'current',
+    fields: { needs_attention: true, attention_note: 'Проверить владельца' },
+  });
   const actor = await testEditor(pool);
   const object = await createEntity(
     pool,
@@ -114,14 +119,13 @@ test('writes once with confirmed audit and keeps the original receipt after deli
 
 const renameShop = 'Измени название продукта SHOP, пустьбудет SHOP Best';
 const selectedName = {
-  action: 'update',
-  target: 'продукта SHOP',
-  field: 'name',
-  fieldText: 'название',
-  value: 'SHOP Best',
+  action: 'patch',
+  type: 'Product',
+  target: 'SHOP',
+  fields: { name: 'SHOP Best' },
 };
 
-function editModel(edit = selectedName) {
+function editModel(edit: unknown = selectedName) {
   return chatProvider({
     name: 'prepare_change',
     input: { candidate: JSON.stringify(edit) },
@@ -156,7 +160,7 @@ test('renames the explicitly named product from a sentence and only patches the 
   expect(proposal).toMatchObject({
     operation: 'update_product',
     confirmation: true,
-    success: expect.stringContaining('SHOP Best'),
+    consequences: expect.stringContaining('SHOP Best'),
     arguments: {
       id: shop.id,
       expected_revision: 1,
@@ -271,8 +275,7 @@ test('rejects ambiguous targets and enforces current write access and revision',
   const { proposal } = await (
     await request(text, {
       ...selectedName,
-      target: `продукт ${shop.id}`,
-      fieldText: '',
+      target: shop.id,
     })
   ).json();
   expect(proposal).toBeDefined();
@@ -374,8 +377,13 @@ test('cancel protects against a later execute and another session cannot use the
   expect((await getEntity(pool, 'Service', object.id)).revision).toBe(1);
 });
 
-async function propose(text: string, id: string, object?: { id: string }) {
-  chatProvider({ name: 'prepare_change', input: { candidate: '{}' } });
+async function propose(
+  text: string,
+  id: string,
+  candidate: unknown,
+  object?: { id: string },
+) {
+  editModel(candidate);
   const response = await send({
     id,
     kind: 'message',
@@ -392,6 +400,40 @@ async function propose(text: string, id: string, object?: { id: string }) {
   expect(body.kind).toBe('proposal');
   return body.proposal as ChatProposal;
 }
+
+test('returns an unsupported deletion attempt to the model for explanation', async () => {
+  const actor = await testEditor(pool);
+  const host = await createEntity(pool, 'Host', { name: 'SHOP API' }, actor);
+  const answer =
+    'Физическое удаление недоступно. Могу предложить снять связи и затем архивировать сервер.';
+  const provider = chatProvider(
+    {
+      name: 'prepare_change',
+      input: {
+        candidate: JSON.stringify({
+          action: 'delete',
+          type: 'Host',
+          target: 'current',
+        }),
+      },
+    },
+    answer,
+  );
+  const response = await send({
+    kind: 'message',
+    id: crypto.randomUUID(),
+    text: 'Удали этот сервер вообще, а всё, что от него зависит, оставь без связи с сервером',
+    context: { section: '/hosts', object: { type: 'Host', id: host.id } },
+  });
+  expect(await response.json()).toMatchObject({ kind: 'answer', text: answer });
+  expect(String(provider.mock.calls[1][1].body)).toContain(
+    'Неподдерживаемые параметры',
+  );
+  expect(await getEntity(pool, 'Host', host.id)).toMatchObject({
+    revision: 1,
+    archived_at: null,
+  });
+});
 
 test('archives, restores and rolls back only signed proposals', async () => {
   const actor = await testEditor(pool);
@@ -412,13 +454,32 @@ test('archives, restores and rolls back only signed proposals', async () => {
     },
     actor,
   );
-  for (const [text, expected] of [
-    ['Архивируй этот сервис', { archived_at: expect.any(String), revision: 3 }],
-    ['Восстанови этот сервис', { archived_at: null, revision: 4 }],
-    ['Откати этот сервис до версии 1', { name: object.name, revision: 5 }],
+  for (const [text, action, expected, targetRevision] of [
+    [
+      'Архивируй этот сервис',
+      'archive',
+      { archived_at: expect.any(String), revision: 3 },
+    ],
+    ['Восстанови этот сервис', 'restore', { archived_at: null, revision: 4 }],
+    [
+      'Верни как было в первой версии',
+      'revert',
+      { name: object.name, revision: 5 },
+      1,
+    ],
   ] as const) {
     const id = crypto.randomUUID();
-    const proposal = await propose(text, id, object);
+    const proposal = await propose(
+      text,
+      id,
+      {
+        action,
+        type: 'Service',
+        target: 'current',
+        target_revision: targetRevision,
+      },
+      object,
+    );
     expect(proposal.confirmation).toBe(true);
     const response = await send({ kind: 'execute', id, proposal });
     expect(await response.json()).toMatchObject({ kind: 'saved' });
@@ -434,10 +495,24 @@ test('applies a package atomically, reports a stale plan and records an unchange
     { name: 'Пакет', slug: 'batch-existing' },
     actor,
   );
-  const text =
-    'Примени пакет {"objects":[{"object_type":"Service","slug":"batch-existing","fields":{"description":"Из пакета"}},{"object_type":"Team","slug":"batch-owner","fields":{"name":"Команда пакета"}}]}';
+  const desired = {
+    objects: [
+      {
+        object_type: 'Service',
+        slug: 'batch-existing',
+        fields: { description: 'Из пакета' },
+      },
+      {
+        object_type: 'Team',
+        slug: 'batch-owner',
+        fields: { name: 'Команда пакета' },
+      },
+    ],
+  };
+  const text = 'Примени пакет изменений';
+  const candidate = { action: 'apply_changes', desired };
   const staleId = crypto.randomUUID();
-  const stale = await propose(text, staleId);
+  const stale = await propose(text, staleId, candidate);
   await updateEntity(
     pool,
     'Service',
@@ -471,7 +546,7 @@ test('applies a package atomically, reports a stale plan and records an unchange
   ).toBe(0);
 
   const id = crypto.randomUUID();
-  const proposal = await propose(text, id);
+  const proposal = await propose(text, id, candidate);
   expect(proposal.confirmation).toBe(true);
   const response = await send({ kind: 'execute', id, proposal });
   const receipt = await response.json();
@@ -486,7 +561,7 @@ test('applies a package atomically, reports a stale plan and records an unchange
   expect(audit.rows).toEqual([{ origin: 'chat' }, { origin: 'chat' }]);
 
   const unchangedId = crypto.randomUUID();
-  const unchanged = await propose(text, unchangedId);
+  const unchanged = await propose(text, unchangedId, candidate);
   const noop = await send({
     kind: 'execute',
     id: unchangedId,
@@ -564,6 +639,12 @@ test('MCP and chat preserve the same domain validation for invalid links', async
   const proposal = await propose(
     `Измени «${object.slug}» ${JSON.stringify({ dependencies })}`,
     id,
+    {
+      action: 'patch',
+      type: 'Service',
+      target: object.id,
+      fields: { dependencies },
+    },
   );
   const response = await send({ kind: 'execute', id, proposal });
   expect(response.status).toBe(400);
@@ -657,7 +738,7 @@ test('creates in the explicitly named product and adds a relation with one revis
     {
       action: 'patch',
       type: 'Service',
-      target: 'этому сервису',
+      target: 'current',
       fields: { description: 'Отчёты о заказах' },
       relation: {
         field: 'data_resources',
@@ -822,7 +903,12 @@ test('a new incoming edge invalidates archive preparation without changing the t
   const actor = await testEditor(pool);
   const svc = await createEntity(pool, 'Service', { name: 'Архив' }, actor);
   const id = crypto.randomUUID();
-  const proposal = await propose('Архивируй этот сервис', id, svc);
+  const proposal = await propose(
+    'Убери текущий объект в архив',
+    id,
+    { action: 'archive', type: 'Service', target: 'current' },
+    svc,
+  );
   await createEntity(
     pool,
     'Service',

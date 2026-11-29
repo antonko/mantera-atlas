@@ -23,10 +23,9 @@ import {
   objectTypeSchema,
   serviceRelations,
 } from '@/server/domain/catalog-schema';
-import { currentObject, targetType } from './field-intent';
 import { signDraft, validDraft } from './proposal';
 
-const fieldsSchema = z.record(z.string(), z.string().min(1).max(4000));
+const fieldsSchema = z.record(z.string(), z.json());
 const single = z.strictObject({
   action: z.enum(['create', 'patch']),
   type: objectTypeSchema,
@@ -53,10 +52,10 @@ const groupPatch = z.strictObject({
   type: objectTypeSchema,
   targets: z.array(z.string().min(1)).min(1).max(200).optional(),
   product: z.string().min(1).optional(),
-  fields: fieldsSchema,
+  fields: z.record(z.string(), z.string().min(1).max(4000)),
 });
 export const changeInstructions =
-  'Для create или patch передай {action,type,target?,fields,relation?}. type — тип Atlas, target — UUID, точное имя, slug или current для открытой карточки, fields — строки с ключами полей модели данных. Для полей *_id укажи UUID, slug или точное имя цели, для kind — дословное название типа или движка. relation={field,target,required?,purpose?}, field — имя массива связей сервиса. Значения могут быть вычислены по запросу и прочитанным данным. При неполном создании передай известные поля. Продолжая подписанный черновик, передай только недостающие значения. Для одинаковой правки нескольких объектов передай {action:"batch_patch",type,targets? или product?,fields}, в targets перечисли дословные имена, product обозначает все сервисы продукта. Для пакетного назначения команды передай {action:"assign_owner",team,product? или services?,createTeam?}, цели бери из запроса, контекста и проверенных чтений. Для одиночного скалярного изменения допустим {action:"update",target,field,value}. Для явных операций архивации, восстановления, отката, отметки и JSON достаточно {}.';
+  'Подготовить предложение на подтверждение. Для создания или правки передай {action:"create"|"patch",type, target?, fields, relation?}. type — тип Atlas, target для patch — UUID, slug, точное имя или current для открытой карточки. fields — ключи доменной схемы с JSON-значениями, для ссылок *_id допустимо также точное имя или slug. relation={field,target,required?,purpose?} добавляет или меняет связь сервиса. Для снятия связей передай итоговое значение поля, прочитав текущие связи и сохранив остальные. Для черновика создания передай только недостающие поля. Для групп доступны {action:"batch_patch",type,targets? или product?,fields}, {action:"assign_owner",team,product? или services?,createTeam?} и {action:"apply_changes",desired:{objects:[...]}} в формате plan_changes. Для архивации, возврата и отката передай {action:"archive"|"restore"|"revert",type,target,target_revision?}, для revert обязательна целевая версия. Физическое удаление недоступно. Объясни это и предложи архивирование, если пользователь просит удалить объект навсегда. Архивация сохраняет связи. Если пользователь просит ещё и снять связи, прочитай их и предложи отдельно согласовать правки исходных объектов перед архивированием.';
 type Propose = (
   data: Omit<ChatProposal, 'id' | 'expires' | 'signature' | 'confirmation'>,
 ) => ChatResponse;
@@ -239,7 +238,6 @@ export async function prepareStructuredChange(
           .filter((c) => c.action === 'create')
           .map((c) => `${c.object_type}/${c.slug}`),
         selection: {
-          text: message.text,
           candidate: z.record(z.string(), z.json()).parse(change),
           productId: product?.id,
         },
@@ -281,16 +279,20 @@ export async function prepareStructuredChange(
       Object.assign(fields, supplied);
     }
     if (relation && (type !== 'Service' || action !== 'patch')) clarify();
-    const confirmed = z.record(z.string(), z.string()).parse(fields);
+    const confirmed = fieldsSchema.parse(fields);
     for (const [key, value] of Object.entries(confirmed)) {
-      if (Object.hasOwn(referenceTargets, key))
+      if (typeof value === 'string' && Object.hasOwn(referenceTargets, key))
         fields[key] = (
           await exact(
             referenceTargets[key as keyof typeof referenceTargets],
             value,
           )
         ).id;
-      if (key === 'kind' && value.toLowerCase() === 'postgresql')
+      if (
+        key === 'kind' &&
+        typeof value === 'string' &&
+        value.toLowerCase() === 'postgresql'
+      )
         fields[key] = 'postgres';
     }
     const op = catalogMutation(type, action === 'create' ? 'create' : 'update');
@@ -333,13 +335,11 @@ export async function prepareStructuredChange(
     }
     if (!target) clarify();
     const opened = message.context.object;
-    const requestedType = targetType(target.split(' ').slice(1).join(' '));
     const object =
-      target === 'current' || currentObject(target)
+      target === 'current'
         ? opened &&
           opened.type === type &&
-          entityPaths[type] === message.context.section &&
-          (!requestedType || requestedType === type)
+          entityPaths[type] === message.context.section
           ? opened
           : undefined
         : await exact(type, target);
