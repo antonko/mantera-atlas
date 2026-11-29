@@ -13,6 +13,7 @@ import {
 } from '@mantine/core';
 import { useDisclosure, useReducedMotion } from '@mantine/hooks';
 import { ArrowUpIcon } from '@phosphor-icons/react/dist/ssr/ArrowUp';
+import { ArrowUpRightIcon } from '@phosphor-icons/react/dist/ssr/ArrowUpRight';
 import { ChatCircleTextIcon } from '@phosphor-icons/react/dist/ssr/ChatCircleText';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -465,31 +466,34 @@ export function ChatPanel({ session, context, location }: Props) {
                     {turn.result &&
                     'links' in turn.result &&
                     turn.result.links?.length ? (
-                      <Group gap="xs">
+                      <ul className={styles.links}>
                         {turn.result.links.map(({ label, href }) => (
-                          <Anchor
-                            key={href}
-                            component={Link}
-                            href={href}
-                            className={styles.link}
-                            onNavigate={(event) => {
-                              event.preventDefault();
-                              close();
-                              if (
-                                window.dispatchEvent(
-                                  new CustomEvent('atlas:navigate', {
-                                    detail: { href },
-                                    cancelable: true,
-                                  }),
+                          <li key={href}>
+                            <Anchor
+                              component={Link}
+                              href={href}
+                              underline="never"
+                              className={styles.link}
+                              onNavigate={(event) => {
+                                event.preventDefault();
+                                close();
+                                if (
+                                  window.dispatchEvent(
+                                    new CustomEvent('atlas:navigate', {
+                                      detail: { href },
+                                      cancelable: true,
+                                    }),
+                                  )
                                 )
-                              )
-                                router.push(href);
-                            }}
-                          >
-                            {label}
-                          </Anchor>
+                                  router.push(href);
+                              }}
+                            >
+                              <span>{label}</span>
+                              <ArrowUpRightIcon size={16} aria-hidden="true" />
+                            </Anchor>
+                          </li>
                         ))}
-                      </Group>
+                      </ul>
                     ) : null}
                   </Stack>
                 ))}
