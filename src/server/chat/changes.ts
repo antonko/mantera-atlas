@@ -56,9 +56,9 @@ const groupPatch = z.strictObject({
   fields: fieldsSchema,
 });
 export const changeInstructions =
-  'Для create или patch передай {action,type,target?,fields,relation?}. type — тип Atlas, target — дословное имя или «этому сервису», fields — строки с ключами полей модели данных. Для полей *_id укажи дословное имя цели, для kind — дословное название типа или движка. relation={field,target,required?,purpose?}, field — имя массива связей сервиса. При неполном создании передай известные поля. Продолжая подписанный черновик, передай только недостающие значения. Для одинаковой правки нескольких объектов передай {action:"batch_patch",type,targets? или product?,fields}, в targets перечисли дословные имена, product обозначает все сервисы продукта. Для пакетного назначения команды передай {action:"assign_owner",team,product? или services?,createTeam?}, все имена дословно из поручения. Для одиночного скалярного изменения допустим {action:"update",target,field,fieldText,value}. Для явных операций архивации, восстановления, отката, отметки и JSON достаточно {}.';
+  'Для create или patch передай {action,type,target?,fields,relation?}. type — тип Atlas, target — UUID, точное имя, slug или current для открытой карточки, fields — строки с ключами полей модели данных. Для полей *_id укажи UUID, slug или точное имя цели, для kind — дословное название типа или движка. relation={field,target,required?,purpose?}, field — имя массива связей сервиса. Значения могут быть вычислены по запросу и прочитанным данным. При неполном создании передай известные поля. Продолжая подписанный черновик, передай только недостающие значения. Для одинаковой правки нескольких объектов передай {action:"batch_patch",type,targets? или product?,fields}, в targets перечисли дословные имена, product обозначает все сервисы продукта. Для пакетного назначения команды передай {action:"assign_owner",team,product? или services?,createTeam?}, цели бери из запроса, контекста и проверенных чтений. Для одиночного скалярного изменения допустим {action:"update",target,field,value}. Для явных операций архивации, восстановления, отката, отметки и JSON достаточно {}.';
 type Propose = (
-  data: Omit<ChatProposal, 'id' | 'expires' | 'signature'>,
+  data: Omit<ChatProposal, 'id' | 'expires' | 'signature' | 'confirmation'>,
 ) => ChatResponse;
 export type ChatCatalogRead = <R>(
   operation: Parameters<typeof executeCatalogOperation<R>>[1] & {
@@ -68,45 +68,9 @@ export type ChatCatalogRead = <R>(
 ) => Promise<R>;
 class Clarification extends Error {}
 function clarify(
-  message = 'Уточни действие, цель и значения в одном поручении.',
+  message = 'Не удалось подготовить изменение. Уточни цель или параметры правки.',
 ): never {
   throw new Clarification(message);
-}
-const typeWords: Record<ObjectType, string> = {
-  Service: 'сервис(?:а|у)?',
-  Product: 'продукт(?:а|е)?',
-  Team: 'команд[ауы]',
-  DataResource: 'ресурс(?:а)? данных',
-  Host: '(?:хост|сервер)',
-  Repository: 'репозиторий',
-  Hosting: 'площадк[ау]',
-  KubernetesCluster: '(?:kubernetes-)?кластер',
-  ExternalSystem: 'внешн(?:яя|юю) систем[ау]',
-  Organization: 'организаци[яю]',
-};
-const labels: Record<string, string> = {
-  name: '(?:название|имя|под названием)',
-  description: 'описание',
-  kind: '(?:тип[а]?|вид[а]?|движ(?:ок|ке|ка)|с движком)',
-  product_id: '(?:в продукте|продукт[ае]?)',
-  owner_team_id: '(?:команд[ауые]|владелец)',
-  contact: 'контакт',
-  slug: 'slug',
-  purpose: 'назначение',
-};
-function literal(value: string) {
-  if (!value.trim() || /[\n«»“”"]/u.test(value)) clarify();
-  return `[«“"]?${RegExp.escape(value)}[»”"]?`;
-}
-// Consume each grounded field with its label. Any unexplained condition or extra target blocks signing.
-function take(text: string, pattern: string) {
-  const re = new RegExp(`(?<![^\\s,])(?:${pattern})(?=[\\s,.!]|$)`, 'iu');
-  if (!re.test(text)) clarify();
-  return text.replace(re, ' ').trim();
-}
-function complete(text: string) {
-  if (text.replace(/(?:^|\s)(?:и|у|для|в)(?=\s|$)|[\s,.!]/giu, '') !== '')
-    clarify();
 }
 export async function prepareStructuredChange(
   token: string,
@@ -130,8 +94,8 @@ export async function prepareStructuredChange(
       page_size: 10,
     });
   }
-  async function exact(type: ObjectType, q: string, typed = true) {
-    const found = await search(typed ? type : undefined, q);
+  async function exact(type: ObjectType, q: string) {
+    const found = await search(type, q);
     if (found.total !== 1)
       clarify(
         found.total
@@ -144,7 +108,6 @@ export async function prepareStructuredChange(
   }
   async function prepareBatch(
     change: z.infer<typeof ownership> | z.infer<typeof groupPatch>,
-    rest: string,
   ) {
     const assignment = change.action === 'assign_owner' ? change : undefined;
     const type = change.action === 'batch_patch' ? change.type : 'Service';
@@ -159,36 +122,19 @@ export async function prepareStructuredChange(
       clarify();
     const desiredFields: Record<string, string> = {};
     if (assignment) {
-      if (newTeam) {
-        rest = take(
-          rest,
-          `^создай\\s+команду\\s+${literal(newTeam)}\\s+и\\s+назначь\\s+(?:её|ее)\\s+(?:владельцем|командой)`,
-        );
-      } else {
-        rest = take(
-          rest,
-          `^назначь\\s+(?:команду\\s+)?${literal(assignment.team)}`,
-        );
-      }
       desiredFields.owner_team = newTeam
         ? generatedSlug(newTeam)
         : (await exact('Team', assignment.team)).slug;
       if (newTeam && (await search('Team', newTeam)).total)
         clarify('Такая команда уже существует.');
     } else if (change.action === 'batch_patch') {
-      const command = /^(?:укажи|измени|обнови|задай|установи)\s+/iu;
-      if (!command.test(rest) || !Object.keys(change.fields).length) clarify();
-      rest = rest.replace(command, '');
+      if (!Object.keys(change.fields).length) clarify();
       for (const [key, value] of Object.entries(change.fields)) {
         if (
           key === 'slug' ||
           !Object.hasOwn(entityFieldsSchemas[type].shape, key)
         )
           clarify();
-        rest = take(
-          rest,
-          `(?:${labels[key] ?? RegExp.escape(key)}|${RegExp.escape(key)})\\s+(?:на\\s+)?${literal(value)}`,
-        );
         if (Object.hasOwn(referenceTargets, key)) {
           desiredFields[key.slice(0, -3)] = (
             await exact(
@@ -200,34 +146,6 @@ export async function prepareStructuredChange(
       }
     }
     const targets: { slug: string; id: string }[] = [];
-    let explicitType = false;
-    if (change.product) {
-      rest = take(
-        rest,
-        `(?:всем\\s+сервисам|(?:у\\s+|для\\s+|владельцем\\s+)?всех\\s+сервисов)\\s+продукта\\s+${literal(change.product)}`,
-      );
-    } else {
-      for (const name of named ?? []) rest = take(rest, literal(name));
-      const plural: Record<ObjectType, string> = {
-        Service: 'сервис(?:ам|ов|ы)',
-        Host: '(?:сервер|хост)(?:ам|ов|ы)',
-        Team: 'команд(?:ам|ы)?',
-        Organization: 'организаци(?:ям|й|и)',
-        Product: 'продукт(?:ам|ов|ы)',
-        Repository: 'репозитори(?:ям|ев|и)',
-        Hosting: 'площад(?:кам|ок|ки)',
-        KubernetesCluster: '(?:kubernetes-)?кластер(?:ам|ов|ы)',
-        DataResource: 'ресурс(?:ам|ов|ы) данных',
-        ExternalSystem: 'внешн(?:им|их|ие) систем(?:ам|ы)?',
-      };
-      const typePhrase = new RegExp(
-        `(?:^|\\s)(?:${plural[type]})(?=\\s|$)`,
-        'iu',
-      );
-      explicitType = typePhrase.test(rest);
-      rest = rest.replace(typePhrase, ' ');
-    }
-    complete(rest);
     async function members(productId: string) {
       const rows: { slug: string; id: string }[] = [];
       let total: number | undefined;
@@ -263,9 +181,7 @@ export async function prepareStructuredChange(
       ? await exact('Product', change.product)
       : undefined;
     if (product) targets.push(...(await members(product.id)));
-    else
-      for (const name of named ?? [])
-        targets.push(await exact(type, name, explicitType));
+    else for (const name of named ?? []) targets.push(await exact(type, name));
     if (
       new Set(targets.map((x) => x.id)).size !== targets.length ||
       targets.length + (newTeam ? 1 : 0) > 200
@@ -338,14 +254,10 @@ export async function prepareStructuredChange(
         return [{ type: c.object_type, id: target.id, revision: c.revision }];
       }),
       consequences: formatPlan(plan.changes),
-      confirmation: true,
     });
   }
   try {
-    let rest = message.text.trim().replace(/^(?:пожалуйста,?\s+)/iu, '');
-    if (/[?;\n]|(?:^|\s)(?:не|или|если|кроме|без|либо)(?=\s|$)/iu.test(rest))
-      clarify();
-    if (batch.success) return await prepareBatch(batch.data, rest);
+    if (batch.success) return await prepareBatch(batch.data);
     if (!parsed.success) return;
     const { action, type, target, relation } = parsed.data;
     const fields: Record<string, unknown> = {};
@@ -362,67 +274,13 @@ export async function prepareStructuredChange(
         clarify(
           'Уточнение больше не относится к этому поручению. Начни создание заново.',
         );
-      for (const [key, value] of Object.entries(supplied)) {
-        rest = take(rest, literal(value));
-        fields[key] = value;
-      }
-      Object.assign(fields, draft.fields);
+      Object.assign(fields, draft.fields, supplied);
     } else {
-      const verb =
-        action === 'create'
-          ? /^(?:создай|добавь|заведи)\s+/iu
-          : /^(?:укажи|измени|обнови|добавь|установи)\s+/iu;
-      if (!verb.test(rest)) clarify();
-      rest = rest.replace(verb, '');
-      if (action === 'create') {
-        if (target || relation) clarify();
-        if (supplied.name) {
-          rest = take(
-            rest,
-            `(?:${typeWords[type]}|${type})\\s+(?:под названием\\s+)?${literal(supplied.name)}`,
-          );
-          fields.name = supplied.name;
-          delete supplied.name;
-        } else rest = take(rest, `(?:${typeWords[type]}|${type})`);
-      } else {
-        if (!target) clarify();
-        rest = take(rest, literal(target));
-      }
-      for (const [key, value] of Object.entries(supplied)) {
-        rest = take(
-          rest,
-          `(?:${labels[key] ?? RegExp.escape(key)}|${RegExp.escape(key)})\\s+${literal(value)}`,
-        );
-        fields[key] = value;
-      }
-      if (relation) {
-        if (type !== 'Service' || action !== 'patch') clarify();
-        const attr =
-          relation.required === undefined
-            ? ''
-            : relation.required
-              ? 'обязательную\\s+'
-              : 'необязательную\\s+';
-        rest = take(
-          rest,
-          `(?:добавь\\s+)?${attr}связь\\s+с\\s+${literal(relation.target)}`,
-        );
-        if (relation.purpose)
-          rest = take(
-            rest,
-            `(?:для|назначение)\\s+${literal(relation.purpose)}`,
-          );
-      }
+      if (action === 'create' && (target || relation)) clarify();
+      if (action === 'patch' && !target) clarify('Укажи объект для изменения.');
+      Object.assign(fields, supplied);
     }
-    // Unspecified purpose in an incomplete creation is never persisted as a field.
-    if (
-      action === 'create' &&
-      !fields.name &&
-      !draft &&
-      /^для\s+[\p{L}\p{N} -]{1,100}$/iu.test(rest)
-    )
-      rest = '';
-    complete(rest);
+    if (relation && (type !== 'Service' || action !== 'patch')) clarify();
     const confirmed = z.record(z.string(), z.string()).parse(fields);
     for (const [key, value] of Object.entries(confirmed)) {
       if (Object.hasOwn(referenceTargets, key))
@@ -471,26 +329,27 @@ export async function prepareStructuredChange(
         arguments: z.record(z.string(), z.json()).parse(fields),
         revisions: [],
         consequences: `Создать ${entityLabels[type]}: ${JSON.stringify(confirmed)}.`,
-        confirmation: !!draft,
       });
     }
     if (!target) clarify();
     const opened = message.context.object;
     const requestedType = targetType(target.split(' ').slice(1).join(' '));
-    const object = currentObject(target)
-      ? opened &&
-        opened.type === type &&
-        entityPaths[type] === message.context.section &&
-        (!requestedType || requestedType === type)
-        ? opened
-        : undefined
-      : await exact(type, target, false);
+    const object =
+      target === 'current' || currentObject(target)
+        ? opened &&
+          opened.type === type &&
+          entityPaths[type] === message.context.section &&
+          (!requestedType || requestedType === type)
+          ? opened
+          : undefined
+        : await exact(type, target);
     if (!object) clarify();
     const entry = entityTools.find((x) => x[0] === type);
     const card = entry
       ? await read(entityCard(entry), { id: object.id })
       : await read(hostingCard, { id: object.id });
     const previous = editableFields(type, card);
+    let relationSummary = '';
     if (relation) {
       const def =
         serviceRelations[relation.field as keyof typeof serviceRelations];
@@ -506,6 +365,7 @@ export async function prepareStructuredChange(
         .array(z.record(z.string(), z.json()))
         .parse(previous[relation.field]);
       const old = rows.find((row) => row[def.key] === item.id);
+      relationSummary = `\n${relation.field}: «${item.name}» (${item.slug}), ${JSON.stringify({ required: relation.required, purpose: relation.purpose })}`;
       const next = {
         ...old,
         [def.key]: item.id,
@@ -535,8 +395,14 @@ export async function prepareStructuredChange(
         fields: z.record(z.string(), z.json()).parse(fields),
       },
       revisions: [{ type, id: card.id, revision: card.revision }],
-      consequences: `Изменить «${card.name}»: ${JSON.stringify(confirmed)}${relation ? `, связь с «${relation.target}»` : ''}.`,
-      confirmation: false,
+      consequences:
+        [
+          `${entityLabels[type]} · «${card.name}» (${card.slug})`,
+          ...Object.entries(confirmed).map(
+            ([key, value]) =>
+              `${key === 'name' ? 'Название' : key}: ${JSON.stringify(previous[key])} → ${JSON.stringify(value)}`,
+          ),
+        ].join('\n') + relationSummary,
     });
   } catch (error) {
     if (error instanceof Clarification || error instanceof z.ZodError)

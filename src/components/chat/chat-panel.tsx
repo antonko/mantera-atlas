@@ -264,13 +264,7 @@ export function ChatPanel({ session, context, location }: Props) {
         (preview) => update(id, { preview }),
       );
       if (controller.signal.aborted) return;
-      if (result.kind === 'proposal' && !result.proposal.confirmation)
-        await decide(
-          id,
-          { kind: 'execute', proposal: result.proposal },
-          controller,
-        );
-      else update(id, { result, preview: undefined });
+      update(id, { result, preview: undefined });
     } catch {
       if (!controller.signal.aborted)
         update(id, {

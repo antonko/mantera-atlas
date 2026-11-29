@@ -31,7 +31,6 @@ import {
 import {
   currentObject,
   extractFieldEdit,
-  fieldCommand,
   fieldValue,
   targetType,
 } from './field-intent';
@@ -75,13 +74,6 @@ export async function prepareChange(
   const lifecycleMatch = lifecycle.exec(text);
   const fieldsMatch = fieldsCommand.exec(text);
   const packageMatch = packageCommand.exec(text);
-  if (text.endsWith('?')) return;
-  const natural =
-    !attentionMatch &&
-    !lifecycleMatch &&
-    !fieldsMatch &&
-    !packageMatch &&
-    fieldCommand.test(text);
   const identify = async () => {
     signal.throwIfAborted();
     const user = await readSession(pool, token);
@@ -99,7 +91,7 @@ export async function prepareChange(
   if (redact(text) !== text)
     return clarify('Укажи поручение без учётных данных.');
   function propose(
-    data: Omit<ChatProposal, 'id' | 'expires' | 'signature'>,
+    data: Omit<ChatProposal, 'id' | 'expires' | 'signature' | 'confirmation'>,
   ): ChatResponse {
     let sensitive = false;
     const args = JSON.stringify(data.arguments, (_, value: unknown) => {
@@ -111,7 +103,11 @@ export async function prepareChange(
       return clarify('Укажи поручение без учётных данных.');
     if (data.consequences.length > 12000 || args.length > 30000)
       return clarify('Сократи поручение или раздели пакет.');
-    const proposal = signProposal(token, { ...data, id: message.id });
+    const proposal = signProposal(token, {
+      ...data,
+      id: message.id,
+      confirmation: true,
+    });
     if (
       Buffer.byteLength(
         JSON.stringify({
@@ -137,14 +133,10 @@ export async function prepareChange(
     if (result) return result;
     if (message.draft) return clarify('Начни новое поручение.');
   }
-  let edit: Awaited<ReturnType<typeof extractFieldEdit>>;
-  if (natural) {
-    edit = extractFieldEdit(text, candidate);
-    if (!edit)
-      return clarify(
-        'Уточни объект, одно поле и его новое значение в одном сообщении.',
-      );
-  }
+  const edit =
+    !attentionMatch && !lifecycleMatch && !fieldsMatch && !packageMatch
+      ? extractFieldEdit(candidate)
+      : undefined;
   if (packageMatch) {
     const desired = desiredStateSchema.safeParse(parseJson(packageMatch[1]));
     if (!desired.success)
@@ -164,7 +156,6 @@ export async function prepareChange(
         .parse({ ...desired.data, plan_id: plan.plan_id }),
       revisions: [],
       consequences: formatPlan(plan.changes),
-      confirmation: true,
     });
   }
 
@@ -194,7 +185,6 @@ export async function prepareChange(
       arguments: z.record(z.string(), z.json()).parse(args),
       revisions: [],
       consequences: `Создание объекта ${entityLabels[objectType].toLowerCase()}: ${fieldsMatch[3]}`,
-      confirmation: false,
     });
   }
 
@@ -206,7 +196,7 @@ export async function prepareChange(
   if (!rawTarget)
     return clarify('Укажи точное название, slug или UUID объекта.');
   let target: { type: ObjectType; id: string } | undefined;
-  if (currentObject(rawTarget)) {
+  if (rawTarget === 'current' || currentObject(rawTarget)) {
     const { object, section } = message.context;
     const requestedType =
       edit?.type ?? targetType(rawTarget.split(/\s+/u).slice(1).join(' '));
@@ -291,7 +281,6 @@ export async function prepareChange(
       arguments: z.record(z.string(), z.json()).parse(input),
       revisions,
       consequences: redact(consequences),
-      confirmation: true,
       ...(evidence && { evidence }),
     });
   }
@@ -324,14 +313,15 @@ export async function prepareChange(
         expected_revision: card.revision,
         fields: { [edit.field]: value },
       },
-      consequences: redact(`Изменить «${card.name}»: ${edit.field} → ${show}.`),
+      consequences: redact(
+        `Изменить «${card.name}» (${card.slug}): ${edit.field === 'name' ? 'Название' : edit.field} ${JSON.stringify((editableFields(type, card) as Record<string, unknown>)[edit.field])} → ${show}.`,
+      ),
       success: redact(
         edit.field === 'name'
           ? `Переименовал «${card.name}» в ${show}. Скромность, вижу, в требования не вошла.`
           : `Сохранил для «${card.name}» новое значение поля ${edit.field}: ${show}.`,
       ),
       revisions,
-      confirmation: false,
     });
   }
   const needs_attention = attentionMatch
@@ -381,6 +371,5 @@ export async function prepareChange(
         : `Изменить «${card.name}»: ${JSON.stringify(changes)}`,
     ),
     revisions,
-    confirmation: false,
   });
 }

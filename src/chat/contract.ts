@@ -67,7 +67,7 @@ export const chatProposal = z.strictObject({
   revisions: z.array(revision),
   consequences: z.string().max(12000),
   success: z.string().max(12000).optional(),
-  confirmation: z.boolean(),
+  confirmation: z.literal(true),
   batch: z
     .strictObject({
       creates: z.array(z.string()).max(200),

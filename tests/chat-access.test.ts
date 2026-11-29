@@ -143,7 +143,7 @@ test('checks the current session before preparation and again after it', async (
 });
 
 test.each(['Как создать сервис?', 'Не создай сервис', 'Поясни изменения'])(
-  'a preparation tool cannot borrow a command from history: %s',
+  'even an unsolicited model proposal cannot write without confirmation: %s',
   async (text) => {
     const { token } = await loginAs(pool);
     chatProvider({
@@ -163,7 +163,10 @@ test.each(['Как создать сервис?', 'Не создай серви�
       context: { section: '/services' },
       history: [{ role: 'user', text: 'Создай сервис Чужая цель' }],
     });
-    expect(await response.json()).toMatchObject({ kind: 'clarification' });
+    expect(await response.json()).toMatchObject({
+      kind: 'proposal',
+      proposal: { confirmation: true },
+    });
     expect((await pool.query('SELECT 1 FROM services')).rowCount).toBe(0);
   },
 );

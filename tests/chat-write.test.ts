@@ -155,7 +155,7 @@ test('renames the explicitly named product from a sentence and only patches the 
   const { proposal } = await response.json();
   expect(proposal).toMatchObject({
     operation: 'update_product',
-    confirmation: false,
+    confirmation: true,
     success: expect.stringContaining('SHOP Best'),
     arguments: {
       id: shop.id,
@@ -187,7 +187,61 @@ test('renames the explicitly named product from a sentence and only patches the 
   ).toEqual([{ changed_fields: ['name'] }]);
 });
 
-test('rejects ambiguous or substituted edits and enforces current write access and revision', async () => {
+test('proposes a name derived from the open server and waits for confirmation', async () => {
+  const actor = await testEditor(pool);
+  const host = await createEntity(pool, 'Host', { name: 'SHOP API 01' }, actor);
+  async function request() {
+    chatProvider({
+      name: 'prepare_change',
+      input: {
+        candidate: JSON.stringify({
+          action: 'patch',
+          type: 'Host',
+          target: 'current',
+          fields: { name: 'SHOP API' },
+        }),
+      },
+    });
+    const id = crypto.randomUUID();
+    const response = await send({
+      kind: 'message',
+      id,
+      text: 'измени название, убери цифры',
+      context: { section: '/hosts', object: { type: 'Host', id: host.id } },
+    });
+    const result = await response.json();
+    expect(result).toMatchObject({
+      kind: 'proposal',
+      proposal: {
+        confirmation: true,
+        consequences: expect.stringContaining(
+          'Название: "SHOP API 01" → "SHOP API"',
+        ),
+        arguments: {
+          id: host.id,
+          expected_revision: 1,
+          fields: { name: 'SHOP API' },
+        },
+      },
+    });
+    expect(await getEntity(pool, 'Host', host.id)).toMatchObject({
+      name: 'SHOP API 01',
+      revision: 1,
+    });
+    return { id, proposal: result.proposal as ChatProposal };
+  }
+  const first = await request();
+  expect((await send({ kind: 'cancel', ...first })).status).toBe(200);
+  const second = await request();
+  expect((await send({ kind: 'execute', ...second })).status).toBe(200);
+  expect(await getEntity(pool, 'Host', host.id)).toMatchObject({
+    name: 'SHOP API',
+    slug: host.slug,
+    revision: 2,
+  });
+});
+
+test('rejects ambiguous targets and enforces current write access and revision', async () => {
   const actor = await testEditor(pool);
   const shop = await createEntity(pool, 'Product', { name: 'SHOP' }, actor);
   const other = await createEntity(pool, 'Product', { name: 'OPERA' }, actor);
@@ -200,32 +254,6 @@ test('rejects ambiguous or substituted edits and enforces current write access a
       text,
     });
   }
-  for (const edit of [
-    { ...selectedName, target: 'продукта OPERA' },
-    { ...selectedName, field: 'description' },
-    { ...selectedName, value: 'Best' },
-  ]) {
-    expect(await (await request(renameShop, edit)).json()).toMatchObject({
-      kind: 'clarification',
-    });
-  }
-  expect(
-    await (
-      await request(`${renameShop} или SHOP Next`, {
-        ...selectedName,
-        value: 'SHOP Best или SHOP Next',
-      })
-    ).json(),
-  ).toMatchObject({ kind: 'clarification' });
-  expect(
-    await (
-      await request('Измени название продукта SHOP на «Первое» или «Второе»', {
-        ...selectedName,
-        value: 'Первое» или «Второе',
-      })
-    ).json(),
-  ).toMatchObject({ kind: 'clarification' });
-
   const duplicate = await createEntity(
     pool,
     'Product',

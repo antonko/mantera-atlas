@@ -5,14 +5,6 @@ import {
   objectTypeSchema,
 } from '@/server/domain/catalog-schema';
 
-const prefix = '(?:пожалуйста,?\\s+)?(?:можешь\\s+)?';
-const verbs =
-  'измени(?:ть)?|поменяй|поменять|обнови(?:ть)?|установи(?:ть)?|задай|задать|замени(?:ть)?';
-const rename = 'переименуй|переименовать';
-export const fieldCommand = new RegExp(
-  `^${prefix}(?:${verbs}|${rename})\\s+`,
-  'iu',
-);
 const types: [RegExp, ObjectType][] = [
   [/^продукт(?:а|у)?$/iu, 'Product'],
   [/^сервис(?:а|у)?$/iu, 'Service'],
@@ -72,77 +64,31 @@ function parseTarget(raw: string) {
   return { target: raw, type: undefined };
 }
 
-export function extractFieldEdit(text: string, candidate: unknown) {
+export function extractFieldEdit(candidate: unknown) {
   const parsed = z
     .object({
       action: z.literal('update'),
       target: z.string().min(1).max(250),
       field: z.string(),
-      fieldText: z.string(),
+      fieldText: z.string().optional(),
       value: z.string().min(1).max(4000),
     })
     .safeParse(candidate);
   if (!parsed.success) return;
-  const selected = parsed.data;
-  const { target, field, fieldText, value } = selected;
+  const { target, field, fieldText, value } = parsed.data;
   if (
     !fieldKeys.has(field) ||
     field === 'needs_attention' ||
-    /\[скрыто\]/u.test(text)
+    (fieldText &&
+      (aliases[fieldText.toLowerCase()] ?? fieldText.toLowerCase()) !== field)
   )
     return;
-
-  const separator =
-    '(?:\\s*[,—:=]\\s*(?:(?:пусть\\s*будет)\\s+)?|\\s+(?:на|в|пусть\\s*будет)\\s+)';
-  const literalTarget = RegExp.escape(target);
-  let command: string;
-  if (fieldText) {
-    const key = fieldText.toLocaleLowerCase('ru');
-    if ((aliases[key] ?? key) !== field) return;
-    const literalField = RegExp.escape(fieldText);
-    command = `(?:${verbs})\\s+(?:${literalField}\\s+(?:у\\s+)?${literalTarget}|(?:у\\s+)?${literalTarget}[, ]+${literalField})`;
-  } else {
-    if (field !== 'name') return;
-    command = `(?:${rename})\\s+${literalTarget}`;
-  }
-  const beginning = new RegExp(`^${prefix}${command}${separator}`, 'iu').exec(
-    text,
-  );
-  if (!beginning) return;
-  const tail = text.slice(beginning[0].length).trim();
-  const quoted = [
-    ['«', '»'],
-    ['“', '”'],
-    ['"', '"'],
-  ].some(
-    ([open, close]) =>
-      !value.includes(open) &&
-      !value.includes(close) &&
-      [tail, tail.replace(/[.!]$/u, '')].includes(`${open}${value}${close}`),
-  );
-  if (
-    !quoted &&
-    ((tail !== value && tail.replace(/[.!]$/u, '') !== value) ||
-      /[;\r\n]|\s(?:или|либо)\s|[«»“”"]/iu.test(tail) ||
-      /(?:,\s*|\s)(?:и|а|затем)\s+\S.{0,50}?\s(?:на|пусть\s*будет)\s/iu.test(
-        tail,
-      ) ||
-      new RegExp(
-        `(?:^|[\\s,])(?:${verbs}|${rename}|архивируй|откати|создай)(?:\\s|$)`,
-        'iu',
-      ).test(tail))
-  )
-    return;
-  return { ...parseTarget(target), field, value, quoted };
+  return { ...parseTarget(target), field, value };
 }
 
 export function fieldValue(
   type: ObjectType,
-  {
-    field,
-    value,
-    quoted,
-  }: NonNullable<Awaited<ReturnType<typeof extractFieldEdit>>>,
+  { field, value }: NonNullable<Awaited<ReturnType<typeof extractFieldEdit>>>,
 ) {
   const fields: Record<string, z.ZodType> = entityFieldsSchemas[type].shape;
   if (!Object.hasOwn(fields, field)) return;
@@ -151,12 +97,11 @@ export function fieldValue(
   if (parsed.success) return value;
   const scalar = { да: true, нет: false, true: true, false: false, null: null };
   const key = value.toLocaleLowerCase('ru') as keyof typeof scalar;
-  const candidate =
-    !quoted && Object.hasOwn(scalar, key)
-      ? scalar[key]
-      : !quoted && /^-?\d+(?:\.\d+)?$/u.test(value)
-        ? Number(value)
-        : undefined;
+  const candidate = Object.hasOwn(scalar, key)
+    ? scalar[key]
+    : /^-?\d+(?:\.\d+)?$/u.test(value)
+      ? Number(value)
+      : undefined;
   return candidate !== undefined && schema.safeParse(candidate).success
     ? candidate
     : undefined;
