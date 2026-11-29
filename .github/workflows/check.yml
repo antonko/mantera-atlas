@@ -40,6 +40,14 @@ jobs:
       # .dockerignore исключает .env*: pnpm build внутри образа идёт без секретов БД и SSO.
       - name: Сборка production-образа
         run: docker build --target runner -t atlas:bootstrap .
+      - name: Уязвимости и секреты в production-образе
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: atlas:bootstrap
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+          cache-dir: ${{ runner.temp }}/trivy
       - name: Миграции и запуск того же финального образа
         run: node --env-file=.env scripts/verify-runner.mjs
       - name: Проверка контейнерной разработки
