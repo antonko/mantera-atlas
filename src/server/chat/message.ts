@@ -64,7 +64,7 @@ export async function answerChatMessage(
   const signal = AbortSignal.any([deadline, clientSignal]);
   const start = performance.now();
   const operations: { name: string; total?: number; returned?: number }[] = [];
-  const links = new Map<string, { href: string; label: string }>();
+  const cards = new Map<string, { href: string; label: string }>();
   const redact = chatRedactor(token);
   const identify = async () => {
     signal.throwIfAborted();
@@ -92,7 +92,8 @@ export async function answerChatMessage(
     )
       return;
     const href = chatObjectHref(parsed.data, String(slug));
-    if (redact(href) === href) links.set(href, { href, label: redact(name) });
+    if (redact(href) === href)
+      cards.set(String(id).toLowerCase(), { href, label: redact(name) });
   }
   async function read(name: string, input: unknown) {
     const op =
@@ -209,19 +210,26 @@ export async function answerChatMessage(
       throw error;
     }
   }
-  const visible = () => {
+  function selectedCards(ids: string[]) {
+    const selected = Array.from(
+      new Set(ids.map((id) => id.toLowerCase())),
+    ).flatMap((id) => {
+      const card = cards.get(id);
+      return card ? [card] : [];
+    });
     const seen = new Set<string>();
     const duplicate = new Set<string>();
-    for (const { label } of links.values()) {
+    for (const { label } of selected) {
       if (seen.has(label)) duplicate.add(label);
       seen.add(label);
     }
-    return Array.from(links.values(), (item) =>
+    return selected.map((item) =>
       duplicate.has(item.label)
         ? { ...item, label: `${item.label} (${item.href.split('/').at(-1)})` }
         : item,
     );
-  };
+  }
+  const cardIds = z.array(z.uuid()).max(50);
   const text = redact(message.text);
   const tools = {
     search_catalog: tool({
@@ -240,16 +248,34 @@ export async function answerChatMessage(
       execute: async (input) =>
         catalog(input.operation, JSON.parse(input.arguments)),
     }),
+    answer_with_cards: tool({
+      description:
+        'Завершить ответ с карточками объектов, выбранных из чтений этого сообщения.',
+      inputSchema: z.object({
+        text: z.string().trim().min(1),
+        object_ids: cardIds.min(1),
+      }),
+      execute: async ({ text, object_ids }) => {
+        await authorize();
+        operations.push({ name: 'answer_with_cards' });
+        terminal = { kind: 'answer', text, links: selectedCards(object_ids) };
+        return 'ok';
+      },
+    }),
     clarify: tool({
-      description: 'Уточнить цель или недостающие сведения.',
-      inputSchema: z.object({ question: z.string().min(1).max(1000) }),
-      execute: async ({ question }) => {
+      description:
+        'Уточнить цель или недостающие сведения. Передай UUID вариантов, если пользователю нужно выбрать объект.',
+      inputSchema: z.object({
+        question: z.string().min(1).max(1000),
+        object_ids: cardIds.optional(),
+      }),
+      execute: async ({ question, object_ids }) => {
         await authorize();
         operations.push({ name: 'clarify' });
         terminal = {
           kind: 'clarification',
           text: redact(question),
-          links: visible(),
+          links: selectedCards(object_ids ?? []),
         };
         return 'ok';
       },
@@ -302,13 +328,12 @@ export async function answerChatMessage(
   const partial = (why: string) => ({
     kind: 'read_error' as const,
     text: `${why} ${
-      links.size
-        ? `Найдены объекты: ${visible()
+      cards.size
+        ? `Найдены объекты: ${Array.from(cards.values())
             .map((x) => x.label)
             .join(', ')}. `
         : ''
     }Уточни запрос или повтори чтение.`,
-    links: visible(),
   });
   try {
     signal.throwIfAborted();
@@ -353,7 +378,7 @@ export async function answerChatMessage(
       return partial('Достигнут предел в 12 шагов. Ответ неполный.');
     }
     if (!result.text.trim()) throw new Error('EMPTY_MODEL_RESPONSE');
-    return { kind: 'answer', text: redact(result.text), links: visible() };
+    return { kind: 'answer', text: redact(result.text), links: [] };
   } catch (error) {
     if (clientSignal.aborted) {
       reason = 'cancelled';
@@ -374,10 +399,9 @@ export async function answerChatMessage(
     reason = 'model_unavailable';
     return {
       kind: 'model_unavailable',
-      text: links.size
+      text: cards.size
         ? partial('Ответ модели прервался.').text
         : 'Модель чата недоступна. Попробуй позже.',
-      ...(links.size ? { links: visible() } : {}),
     };
   } finally {
     signal.removeEventListener('abort', abort);

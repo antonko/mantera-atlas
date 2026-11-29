@@ -89,6 +89,58 @@ test('validates origin, content type, size and session before contacting the mod
   expect(fetch).not.toHaveBeenCalled();
 });
 
+function withCards(text: string, ...object_ids: string[]) {
+  return { name: 'answer_with_cards', input: { text, object_ids } };
+}
+
+test('a count skips cards, and search shows only explicitly selected verified cards', async () => {
+  const actor = await testEditor(pool);
+  await createEntity(
+    pool,
+    'Host',
+    { name: 'Демо 001', kind: 'bare-metal' },
+    actor,
+  );
+  const second = await createEntity(
+    pool,
+    'Host',
+    { name: 'Демо 002', kind: 'bare-metal' },
+    actor,
+  );
+  chatProvider(
+    {
+      name: 'read_catalog',
+      input: {
+        operation: 'list_hosts',
+        arguments: JSON.stringify({ kind: 'bare-metal', page_size: 1 }),
+      },
+    },
+    'Два физических сервера',
+    { name: 'search_catalog', input: { q: 'Демо', object_type: 'Host' } },
+    withCards('Вот Демо 002', second.id, crypto.randomUUID(), second.id),
+  );
+  expect(
+    await (
+      await send(
+        question({ section: '/hosts' }, 'Сколько физических серверов?'),
+      )
+    ).json(),
+  ).toEqual({
+    kind: 'answer',
+    text: 'Два физических сервера',
+    links: [],
+  });
+  expect(
+    await (
+      await send(question({ section: '/hosts' }, 'Найди Демо 002'))
+    ).json(),
+  ).toEqual({
+    kind: 'answer',
+    text: 'Вот Демо 002',
+    links: [{ label: second.name, href: `/hosts/${second.slug}` }],
+  });
+});
+
 test.each([true, false, null])(
   'reads the consumer and required=%s from its incoming edge',
   async (required) => {
@@ -119,7 +171,7 @@ test.each([true, false, null])(
     const provider = chatProvider(
       search,
       relations,
-      'SHOP API',
+      withCards('SHOP API', service.id),
       search,
       relations,
       String(required),
@@ -191,15 +243,18 @@ test('Redis and PostgreSQL use the same tools and preserve both consumer attribu
     { name: 'Общий Redis', kind: 'redis' },
     actor,
   );
+  const services = [];
   for (const [name, required] of [
     ['SHOP API', false],
     ['SHOP worker', true],
   ] as const)
-    await createEntity(
-      pool,
-      'Service',
-      { name, data_resources: [{ data_resource_id: redis.id, required }] },
-      actor,
+    services.push(
+      await createEntity(
+        pool,
+        'Service',
+        { name, data_resources: [{ data_resource_id: redis.id, required }] },
+        actor,
+      ),
     );
   const provider = chatProvider(
     { name: 'search_catalog', input: { q: 'Redis' } },
@@ -213,7 +268,10 @@ test('Redis and PostgreSQL use the same tools and preserve both consumer attribu
         }),
       },
     },
-    'SHOP worker и SHOP API',
+    withCards(
+      'SHOP worker и SHOP API',
+      ...services.map((service) => service.id),
+    ),
   );
   expect(
     await (
@@ -241,6 +299,7 @@ test('Redis and PostgreSQL use the same tools and preserve both consumer attribu
 test('ambiguous candidates carry fresh slugs and a second question reads the selected object', async () => {
   const actor = await testEditor(pool);
   const databases = [];
+  const clients = [];
   for (const slug of ['db-one', 'db-two']) {
     const db = await createEntity(
       pool,
@@ -249,16 +308,27 @@ test('ambiguous candidates carry fresh slugs and a second question reads the sel
       actor,
     );
     databases.push(db);
-    await createEntity(
-      pool,
-      'Service',
-      { name: `Client ${slug}`, data_resources: [{ data_resource_id: db.id }] },
-      actor,
+    clients.push(
+      await createEntity(
+        pool,
+        'Service',
+        {
+          name: `Client ${slug}`,
+          data_resources: [{ data_resource_id: db.id }],
+        },
+        actor,
+      ),
     );
   }
   const provider = chatProvider(
     { name: 'search_catalog', input: { q: 'База', exact: true } },
-    { name: 'clarify', input: { question: 'db-one или db-two?' } },
+    {
+      name: 'clarify',
+      input: {
+        question: 'db-one или db-two?',
+        object_ids: databases.map((db) => db.id),
+      },
+    },
     { name: 'search_catalog', input: { q: 'db-two', exact: true } },
     {
       name: 'read_catalog',
@@ -270,7 +340,7 @@ test('ambiguous candidates carry fresh slugs and a second question reads the sel
         }),
       },
     },
-    'Client db-two',
+    withCards('Client db-two', clients[1].id),
   );
   const first = await (
     await send(question({ section: '/data' }, 'Найди Базу'))
@@ -573,7 +643,7 @@ test('captures the submitted card even if the browser changes location while a s
         arguments: JSON.stringify({ id: first.id }),
       },
     },
-    'Alpha',
+    withCards('Alpha', first.id),
   );
   const original = provider.getMockImplementation();
   if (!original) throw new Error('FIXTURE');
