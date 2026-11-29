@@ -443,8 +443,9 @@ export const auditEvents = pgTable(
       sql`(${table.object_type} IS NOT NULL AND ${table.object_id} IS NOT NULL AND ${table.diagram_id} IS NULL) OR (${table.object_type} IS NULL AND ${table.object_id} IS NULL AND ${table.diagram_id} IS NOT NULL)`,
     ),
     check(
-      'audit_user',
-      sql`(${table.actor_kind} = 'user') = (${table.actor_user_id} IS NOT NULL)`,
+      'audit_author',
+      sql`(${table.origin} = 'import' AND ${table.actor_kind} = 'system' AND ${table.actor_user_id} IS NULL)
+        OR (${table.origin} IN ('web', 'mcp', 'chat') AND ${table.actor_kind} = 'user' AND ${table.actor_user_id} IS NOT NULL)`,
     ),
     unique('audit_seq').on(table.seq),
     index('audit_object').on(table.object_type, table.object_id),

@@ -36,7 +36,20 @@ test('migrations create the catalog and preserve data on repeat', async () => {
     const journal = JSON.parse(
       await readFile('src/server/db/migrations/meta/_journal.json', 'utf8'),
     ) as { entries: unknown[] };
-    expect(rows).toEqual([{ count: journal.entries.length }]);
+    expect(journal.entries).toHaveLength(1);
+    expect(rows).toEqual([{ count: 1 }]);
+    for (const [origin, kind] of [
+      ['web', 'anonymous'],
+      ['mcp', 'agent'],
+      ['chat', 'user'],
+    ]) {
+      await expect(
+        pool.query('UPDATE audit_events SET origin=$1, actor_kind=$2', [
+          origin,
+          kind,
+        ]),
+      ).rejects.toMatchObject({ code: '23514', constraint: 'audit_author' });
+    }
   } finally {
     await pool.end();
   }
@@ -106,71 +119,5 @@ test('seed requires a database configuration', () => {
     expect(stderr).toContain('DB_COMMAND_FAILED');
     expect(stderr).toContain('DATABASE_URL_INVALID');
     expect(stderr).not.toMatch(/postgres(?:ql)?:\/\//);
-  }
-});
-
-test('0008 preserves legacy history and binds verified authors', async () => {
-  const pool = createPool('TEST_DATABASE_URL');
-  const folder = await mkdtemp(join(tmpdir(), 'atlas-0007-'));
-  const source = 'src/server/db/migrations';
-  try {
-    await pool.query(
-      'DROP SCHEMA IF EXISTS drizzle CASCADE; DROP SCHEMA public CASCADE; CREATE SCHEMA public',
-    );
-    await mkdir(join(folder, 'meta'));
-    const journal = JSON.parse(
-      await readFile(join(source, 'meta/_journal.json'), 'utf8'),
-    );
-    journal.entries = journal.entries.filter(
-      (entry: { idx: number }) => entry.idx <= 7,
-    );
-    await writeFile(
-      join(folder, 'meta/_journal.json'),
-      JSON.stringify(journal),
-    );
-    for (const { tag } of journal.entries) {
-      await writeFile(
-        join(folder, tag + '.sql'),
-        await readFile(join(source, tag + '.sql')),
-      );
-    }
-    await applyMigrations(pool, folder);
-    await pool.query(`INSERT INTO audit_events(transaction_id,object_type,object_id,action,origin,actor_kind,actor_label,revision,changed_fields,after)
-      SELECT gen_random_uuid(),'Team',gen_random_uuid(),'create',origin,kind,kind,1,ARRAY['name'],jsonb_build_object('name',kind)
-      FROM (VALUES ('web','anonymous'),('mcp','agent'),('import','system')) a(origin,kind)`);
-    const before = (await pool.query('SELECT * FROM audit_events ORDER BY seq'))
-      .rows;
-    await applyMigrations(pool);
-    expect(
-      (await pool.query('SELECT * FROM audit_events ORDER BY seq')).rows,
-    ).toEqual(before.map((row) => ({ ...row, actor_user_id: null })));
-    const {
-      rows: [user],
-    } = await pool.query(
-      "INSERT INTO atlas_users(issuer,subject,display_name) VALUES ('idp','user','User') RETURNING id",
-    );
-    await expect(
-      pool.query(
-        "INSERT INTO atlas_sessions(token_hash,user_id,access_level,rights_valid_until,expires_at) VALUES ('hash',$1,'admin',now(),now())",
-        [user.id],
-      ),
-    ).rejects.toMatchObject({ code: '23514' });
-    await expect(
-      pool.query("UPDATE audit_events SET actor_kind='user'"),
-    ).rejects.toMatchObject({ code: '23514' });
-    await expect(
-      pool.query('UPDATE audit_events SET actor_user_id=$1', [user.id]),
-    ).rejects.toMatchObject({ code: '23514' });
-    await pool.query(
-      "UPDATE audit_events SET actor_kind='user', actor_user_id=$1 WHERE origin='web'",
-      [user.id],
-    );
-    await expect(
-      pool.query('DELETE FROM atlas_users WHERE id=$1', [user.id]),
-    ).rejects.toMatchObject({ code: '23503' });
-  } finally {
-    await applyMigrations(pool);
-    await pool.end();
-    await rm(folder, { recursive: true, force: true });
   }
 });

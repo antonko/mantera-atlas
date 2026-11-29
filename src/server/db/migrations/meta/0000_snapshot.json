@@ -1,9 +1,255 @@
 {
-  "id": "bbd10f52-6903-4c89-aee3-52dd1ba23b02",
+  "id": "ec84c4cb-fe32-4e60-b0b3-8f99fe941518",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
+    "public.atlas_mcp_grants": {
+      "name": "atlas_mcp_grants",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "refresh_token_encrypted": {
+          "name": "refresh_token_encrypted",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "access_level": {
+          "name": "access_level",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "rights_valid_until": {
+          "name": "rights_valid_until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "decision_seq": {
+          "name": "decision_seq",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "atlas_mcp_grants_user_id_atlas_users_id_fk": {
+          "name": "atlas_mcp_grants_user_id_atlas_users_id_fk",
+          "tableFrom": "atlas_mcp_grants",
+          "tableTo": "atlas_users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "mcp_grant_access_level": {
+          "name": "mcp_grant_access_level",
+          "value": "\"atlas_mcp_grants\".\"access_level\" IN ('reader','editor')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.atlas_mcp_keys": {
+      "name": "atlas_mcp_keys",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "token_hash": {
+          "name": "token_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "atlas_mcp_keys_user_id_atlas_users_id_fk": {
+          "name": "atlas_mcp_keys_user_id_atlas_users_id_fk",
+          "tableFrom": "atlas_mcp_keys",
+          "tableTo": "atlas_users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "atlas_mcp_keys_id_unique": {
+          "name": "atlas_mcp_keys_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id"
+          ]
+        },
+        "atlas_mcp_keys_token_hash_unique": {
+          "name": "atlas_mcp_keys_token_hash_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "token_hash"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.atlas_sessions": {
+      "name": "atlas_sessions",
+      "schema": "",
+      "columns": {
+        "token_hash": {
+          "name": "token_hash",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "access_level": {
+          "name": "access_level",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "rights_valid_until": {
+          "name": "rights_valid_until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "decision_seq": {
+          "name": "decision_seq",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "atlas_sessions_user_id_atlas_users_id_fk": {
+          "name": "atlas_sessions_user_id_atlas_users_id_fk",
+          "tableFrom": "atlas_sessions",
+          "tableTo": "atlas_users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "session_access_level": {
+          "name": "session_access_level",
+          "value": "\"atlas_sessions\".\"access_level\" IN ('reader','editor')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.atlas_users": {
+      "name": "atlas_users",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "issuer": {
+          "name": "issuer",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subject": {
+          "name": "subject",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "display_name": {
+          "name": "display_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "atlas_users_issuer_subject_unique": {
+          "name": "atlas_users_issuer_subject_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "issuer",
+            "subject"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.audit_events": {
       "name": "audit_events",
       "schema": "",
@@ -91,6 +337,12 @@
         "actor_label": {
           "name": "actor_label",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "actor_user_id": {
+          "name": "actor_user_id",
+          "type": "uuid",
           "primaryKey": false,
           "notNull": false
         },
@@ -199,7 +451,21 @@
           "with": {}
         }
       },
-      "foreignKeys": {},
+      "foreignKeys": {
+        "audit_events_actor_user_id_atlas_users_id_fk": {
+          "name": "audit_events_actor_user_id_atlas_users_id_fk",
+          "tableFrom": "audit_events",
+          "tableTo": "atlas_users",
+          "columnsFrom": [
+            "actor_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "audit_seq": {
@@ -215,163 +481,91 @@
         "audit_target": {
           "name": "audit_target",
           "value": "(\"audit_events\".\"object_type\" IS NOT NULL AND \"audit_events\".\"object_id\" IS NOT NULL AND \"audit_events\".\"diagram_id\" IS NULL) OR (\"audit_events\".\"object_type\" IS NULL AND \"audit_events\".\"object_id\" IS NULL AND \"audit_events\".\"diagram_id\" IS NOT NULL)"
+        },
+        "audit_author": {
+          "name": "audit_author",
+          "value": "(\"audit_events\".\"origin\" = 'import' AND \"audit_events\".\"actor_kind\" = 'system' AND \"audit_events\".\"actor_user_id\" IS NULL)\n        OR (\"audit_events\".\"origin\" IN ('web', 'mcp', 'chat') AND \"audit_events\".\"actor_kind\" = 'user' AND \"audit_events\".\"actor_user_id\" IS NOT NULL)"
         }
       },
       "isRLSEnabled": false
     },
-    "public.cloud_accounts": {
-      "name": "cloud_accounts",
+    "public.chat_receipts": {
+      "name": "chat_receipts",
       "schema": "",
       "columns": {
-        "id": {
-          "name": "id",
+        "session_hash": {
+          "name": "session_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "request_id": {
+          "name": "request_id",
           "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
+          "primaryKey": false,
+          "notNull": true
         },
-        "slug": {
-          "name": "slug",
+        "fingerprint": {
+          "name": "fingerprint",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "name": {
-          "name": "name",
+        "state": {
+          "name": "state",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "description": {
-          "name": "description",
+        "code": {
+          "name": "code",
           "type": "text",
           "primaryKey": false,
           "notNull": false
         },
-        "lifecycle": {
-          "name": "lifecycle",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'active'"
-        },
-        "criticality": {
-          "name": "criticality",
-          "type": "text",
+        "transaction_id": {
+          "name": "transaction_id",
+          "type": "uuid",
           "primaryKey": false,
           "notNull": false
         },
-        "links": {
-          "name": "links",
+        "objects": {
+          "name": "objects",
           "type": "jsonb",
           "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "revision": {
-          "name": "revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "archived_at": {
-          "name": "archived_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
           "notNull": false
         },
-        "owner_team_id": {
-          "name": "owner_team_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "provider": {
-          "name": "provider",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "account_identifier": {
-          "name": "account_identifier",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "organization_id": {
-          "name": "organization_id",
-          "type": "uuid",
+        "conflicts": {
+          "name": "conflicts",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         }
       },
-      "indexes": {
-        "cloud_accounts_organization_idx": {
-          "name": "cloud_accounts_organization_idx",
-          "columns": [
-            {
-              "expression": "organization_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
-        "cloud_accounts_owner_team_id_teams_id_fk": {
-          "name": "cloud_accounts_owner_team_id_teams_id_fk",
-          "tableFrom": "cloud_accounts",
-          "tableTo": "teams",
+        "chat_receipts_session_hash_atlas_sessions_token_hash_fk": {
+          "name": "chat_receipts_session_hash_atlas_sessions_token_hash_fk",
+          "tableFrom": "chat_receipts",
+          "tableTo": "atlas_sessions",
           "columnsFrom": [
-            "owner_team_id"
+            "session_hash"
           ],
           "columnsTo": [
-            "id"
+            "token_hash"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "cloud_accounts_organization_id_organizations_id_fk": {
-          "name": "cloud_accounts_organization_id_organizations_id_fk",
-          "tableFrom": "cloud_accounts",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "organization_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "cloud_accounts_slug_unique": {
-          "name": "cloud_accounts_slug_unique",
+        "chat_receipt_once": {
+          "name": "chat_receipt_once",
           "nullsNotDistinct": false,
           "columns": [
-            "slug"
+            "session_hash",
+            "request_id"
           ]
         }
       },
@@ -408,6 +602,19 @@
           "primaryKey": false,
           "notNull": false
         },
+        "needs_attention": {
+          "name": "needs_attention",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "attention_note": {
+          "name": "attention_note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "lifecycle": {
           "name": "lifecycle",
           "type": "text",
@@ -461,8 +668,8 @@
           "primaryKey": false,
           "notNull": false
         },
-        "cloud_account_id": {
-          "name": "cloud_account_id",
+        "hosting_id": {
+          "name": "hosting_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
@@ -492,8 +699,8 @@
           "notNull": true,
           "default": "'[]'::jsonb"
         },
-        "cloud_scope": {
-          "name": "cloud_scope",
+        "hosting_scope": {
+          "name": "hosting_scope",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -545,12 +752,12 @@
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
-        "data_resources_cloud_account_id_cloud_accounts_id_fk": {
-          "name": "data_resources_cloud_account_id_cloud_accounts_id_fk",
+        "data_resources_hosting_id_hostings_id_fk": {
+          "name": "data_resources_hosting_id_hostings_id_fk",
           "tableFrom": "data_resources",
-          "tableTo": "cloud_accounts",
+          "tableTo": "hostings",
           "columnsFrom": [
-            "cloud_account_id"
+            "hosting_id"
           ],
           "columnsTo": [
             "id"
@@ -599,9 +806,218 @@
       "checkConstraints": {
         "data_resource_single_placement": {
           "name": "data_resource_single_placement",
-          "value": "num_nonnulls(\"data_resources\".\"cloud_account_id\", \"data_resources\".\"host_id\", \"data_resources\".\"kubernetes_cluster_id\") <= 1"
+          "value": "num_nonnulls(\"data_resources\".\"hosting_id\", \"data_resources\".\"host_id\", \"data_resources\".\"kubernetes_cluster_id\") <= 1"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.diagram_nodes": {
+      "name": "diagram_nodes",
+      "schema": "",
+      "columns": {
+        "diagram_id": {
+          "name": "diagram_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "node_key": {
+          "name": "node_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "object_id": {
+          "name": "object_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "x": {
+          "name": "x",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "y": {
+          "name": "y",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "diagram_nodes_diagram_id_diagrams_id_fk": {
+          "name": "diagram_nodes_diagram_id_diagrams_id_fk",
+          "tableFrom": "diagram_nodes",
+          "tableTo": "diagrams",
+          "columnsFrom": [
+            "diagram_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "diagram_nodes_diagram_id_node_key_pk": {
+          "name": "diagram_nodes_diagram_id_node_key_pk",
+          "columns": [
+            "diagram_id",
+            "node_key"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.diagrams": {
+      "name": "diagrams",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "object_id": {
+          "name": "object_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "viewport": {
+          "name": "viewport",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "settings": {
+          "name": "settings",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "diagrams_architecture_unique": {
+          "name": "diagrams_architecture_unique",
+          "columns": [
+            {
+              "expression": "(1)",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"diagrams\".\"object_id\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "diagrams_object_id_unique": {
+          "name": "diagrams_object_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "object_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.external_keys": {
+      "name": "external_keys",
+      "schema": "",
+      "columns": {
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "object_type": {
+          "name": "object_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "object_id": {
+          "name": "object_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "url": {
+          "name": "url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "external_key_owner": {
+          "name": "external_key_owner",
+          "columns": [
+            {
+              "expression": "object_type",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "object_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.external_systems": {
@@ -629,6 +1045,19 @@
         },
         "description": {
           "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "needs_attention": {
+          "name": "needs_attention",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "attention_note": {
+          "name": "attention_note",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -752,67 +1181,8 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.external_keys": {
-      "name": "external_keys",
-      "schema": "",
-      "columns": {
-        "key": {
-          "name": "key",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "object_type": {
-          "name": "object_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "object_id": {
-          "name": "object_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "url": {
-          "name": "url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "external_key_owner": {
-          "name": "external_key_owner",
-          "columns": [
-            {
-              "expression": "object_type",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "object_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.hosts": {
-      "name": "hosts",
+    "public.hostings": {
+      "name": "hostings",
       "schema": "",
       "columns": {
         "id": {
@@ -836,6 +1206,19 @@
         },
         "description": {
           "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "needs_attention": {
+          "name": "needs_attention",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "attention_note": {
+          "name": "attention_note",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -893,8 +1276,192 @@
           "primaryKey": false,
           "notNull": false
         },
-        "cloud_account_id": {
-          "name": "cloud_account_id",
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "hosting_kind": {
+          "name": "hosting_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "hosting_identifier": {
+          "name": "hosting_identifier",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "organization_id": {
+          "name": "organization_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "hostings_organization_idx": {
+          "name": "hostings_organization_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "hostings_owner_team_id_teams_id_fk": {
+          "name": "hostings_owner_team_id_teams_id_fk",
+          "tableFrom": "hostings",
+          "tableTo": "teams",
+          "columnsFrom": [
+            "owner_team_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "hostings_organization_id_organizations_id_fk": {
+          "name": "hostings_organization_id_organizations_id_fk",
+          "tableFrom": "hostings",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "organization_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "hostings_slug_unique": {
+          "name": "hostings_slug_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "slug"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "hosting_kind_valid": {
+          "name": "hosting_kind_valid",
+          "value": "\"hostings\".\"hosting_kind\" IN ('cloud-rental', 'owned')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.hosts": {
+      "name": "hosts",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "slug": {
+          "name": "slug",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "needs_attention": {
+          "name": "needs_attention",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "attention_note": {
+          "name": "attention_note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lifecycle": {
+          "name": "lifecycle",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'active'"
+        },
+        "criticality": {
+          "name": "criticality",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "links": {
+          "name": "links",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "owner_team_id": {
+          "name": "owner_team_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "hosting_id": {
+          "name": "hosting_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
@@ -925,8 +1492,8 @@
           "notNull": true,
           "default": "'[]'::jsonb"
         },
-        "cloud_scope": {
-          "name": "cloud_scope",
+        "hosting_scope": {
+          "name": "hosting_scope",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -947,12 +1514,12 @@
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
-        "hosts_cloud_account_id_cloud_accounts_id_fk": {
-          "name": "hosts_cloud_account_id_cloud_accounts_id_fk",
+        "hosts_hosting_id_hostings_id_fk": {
+          "name": "hosts_hosting_id_hostings_id_fk",
           "tableFrom": "hosts",
-          "tableTo": "cloud_accounts",
+          "tableTo": "hostings",
           "columnsFrom": [
-            "cloud_account_id"
+            "hosting_id"
           ],
           "columnsTo": [
             "id"
@@ -1004,6 +1571,19 @@
           "primaryKey": false,
           "notNull": false
         },
+        "needs_attention": {
+          "name": "needs_attention",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "attention_note": {
+          "name": "attention_note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "lifecycle": {
           "name": "lifecycle",
           "type": "text",
@@ -1057,8 +1637,8 @@
           "primaryKey": false,
           "notNull": false
         },
-        "cloud_account_id": {
-          "name": "cloud_account_id",
+        "hosting_id": {
+          "name": "hosting_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
@@ -1076,8 +1656,8 @@
           "notNull": true,
           "default": "'[]'::jsonb"
         },
-        "cloud_scope": {
-          "name": "cloud_scope",
+        "hosting_scope": {
+          "name": "hosting_scope",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -1098,12 +1678,12 @@
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
-        "kubernetes_clusters_cloud_account_id_cloud_accounts_id_fk": {
-          "name": "kubernetes_clusters_cloud_account_id_cloud_accounts_id_fk",
+        "kubernetes_clusters_hosting_id_hostings_id_fk": {
+          "name": "kubernetes_clusters_hosting_id_hostings_id_fk",
           "tableFrom": "kubernetes_clusters",
-          "tableTo": "cloud_accounts",
+          "tableTo": "hostings",
           "columnsFrom": [
-            "cloud_account_id"
+            "hosting_id"
           ],
           "columnsTo": [
             "id"
@@ -1122,6 +1702,93 @@
           ]
         }
       },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.oidc_attempts": {
+      "name": "oidc_attempts",
+      "schema": "",
+      "columns": {
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "seq": {
+          "name": "seq",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "oidc_attempts_seq_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "9223372036854775807",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "browser_hash": {
+          "name": "browser_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "nonce": {
+          "name": "nonce",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "verifier": {
+          "name": "verifier",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "return_path": {
+          "name": "return_path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "session_hash": {
+          "name": "session_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "oidc_attempts_session_hash_atlas_sessions_token_hash_fk": {
+          "name": "oidc_attempts_session_hash_atlas_sessions_token_hash_fk",
+          "tableFrom": "oidc_attempts",
+          "tableTo": "atlas_sessions",
+          "columnsFrom": [
+            "session_hash"
+          ],
+          "columnsTo": [
+            "token_hash"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -1151,6 +1818,19 @@
         },
         "description": {
           "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "needs_attention": {
+          "name": "needs_attention",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "attention_note": {
+          "name": "attention_note",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -1244,6 +1924,19 @@
         },
         "description": {
           "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "needs_attention": {
+          "name": "needs_attention",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "attention_note": {
+          "name": "attention_note",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -1407,6 +2100,19 @@
         },
         "description": {
           "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "needs_attention": {
+          "name": "needs_attention",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "attention_note": {
+          "name": "attention_note",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -2044,6 +2750,19 @@
           "primaryKey": false,
           "notNull": false
         },
+        "needs_attention": {
+          "name": "needs_attention",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "attention_note": {
+          "name": "attention_note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "lifecycle": {
           "name": "lifecycle",
           "type": "text",
@@ -2105,6 +2824,36 @@
         },
         "kind": {
           "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "web_exposure": {
+          "name": "web_exposure",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "monitoring_url": {
+          "name": "monitoring_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "metrics_url": {
+          "name": "metrics_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "logs_url": {
+          "name": "logs_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "error_tracking_url": {
+          "name": "error_tracking_url",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -2216,6 +2965,19 @@
         },
         "description": {
           "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "needs_attention": {
+          "name": "needs_attention",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "attention_note": {
+          "name": "attention_note",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -2412,9 +3174,15 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "needs_attention": {
+          "name": "needs_attention",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
         }
       },
-      "definition": "SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, 'CloudAccount'::text AS object_type, concat_ws(' ',c.name,c.slug,c.description,c.provider,c.account_identifier,(SELECT name FROM organizations WHERE id=c.organization_id),(SELECT string_agg(b.key,' ') FROM external_keys b WHERE b.object_type='CloudAccount' AND b.object_id=c.id)) AS search_text FROM cloud_accounts c UNION ALL SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, 'Team'::text AS object_type, concat_ws(' ',c.name,c.slug,c.description,c.contact,(SELECT name FROM organizations WHERE id=c.organization_id),(SELECT string_agg(b.key,' ') FROM external_keys b WHERE b.object_type='Team' AND b.object_id=c.id)) AS search_text FROM teams c UNION ALL SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, 'Organization'::text AS object_type, concat_ws(' ',c.name,c.slug,c.description,(SELECT string_agg(b.key,' ') FROM external_keys b WHERE b.object_type='Organization' AND b.object_id=c.id)) AS search_text FROM organizations c UNION ALL SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, 'Product'::text AS object_type, concat_ws(' ',c.name,c.slug,c.description,(SELECT name FROM organizations WHERE id=c.customer_organization_id),(SELECT string_agg(b.key,' ') FROM external_keys b WHERE b.object_type='Product' AND b.object_id=c.id)) AS search_text FROM products c UNION ALL SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, 'Service'::text AS object_type, concat_ws(' ',c.name,c.slug,c.description,c.kind,(SELECT string_agg((e->>'name') || ' ' || (e->>'version'), ' ') FROM jsonb_array_elements(c.stack) e),(SELECT name FROM products WHERE id=c.product_id),(SELECT string_agg(b.key,' ') FROM external_keys b WHERE b.object_type='Service' AND b.object_id=c.id)) AS search_text FROM services c UNION ALL SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, 'Host'::text AS object_type, concat_ws(' ',c.name,c.slug,c.description,c.hostname,array_to_string(c.ip_addresses,' '),(SELECT string_agg((e->>'name') || ' ' || (e->>'version'), ' ') FROM jsonb_array_elements(c.stack) e),c.cloud_scope,(SELECT string_agg(b.key,' ') FROM external_keys b WHERE b.object_type='Host' AND b.object_id=c.id)) AS search_text FROM hosts c UNION ALL SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, 'Repository'::text AS object_type, concat_ws(' ',c.name,c.slug,c.description,c.url,(SELECT string_agg(b.key,' ') FROM external_keys b WHERE b.object_type='Repository' AND b.object_id=c.id)) AS search_text FROM repositories c UNION ALL SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, 'KubernetesCluster'::text AS object_type, concat_ws(' ',c.name,c.slug,c.description,(SELECT string_agg((e->>'name') || ' ' || (e->>'version'), ' ') FROM jsonb_array_elements(c.stack) e),c.cloud_scope,(SELECT string_agg(b.key,' ') FROM external_keys b WHERE b.object_type='KubernetesCluster' AND b.object_id=c.id)) AS search_text FROM kubernetes_clusters c UNION ALL SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, 'DataResource'::text AS object_type, concat_ws(' ',c.name,c.slug,c.description,c.kind,(SELECT string_agg((e->>'name') || ' ' || (e->>'version'), ' ') FROM jsonb_array_elements(c.stack) e),c.cloud_scope,(SELECT string_agg(b.key,' ') FROM external_keys b WHERE b.object_type='DataResource' AND b.object_id=c.id)) AS search_text FROM data_resources c UNION ALL SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, 'ExternalSystem'::text AS object_type, concat_ws(' ',c.name,c.slug,c.description,(SELECT name FROM organizations WHERE id=c.organization_id),(SELECT string_agg(b.key,' ') FROM external_keys b WHERE b.object_type='ExternalSystem' AND b.object_id=c.id)) AS search_text FROM external_systems c",
+      "definition": "SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, 'Hosting'::text AS object_type, concat_ws(' ',c.name,c.slug,c.description,c.provider,c.hosting_identifier,(SELECT name FROM organizations WHERE id=c.organization_id),(SELECT string_agg(concat_ws(' ',l->>'title',l->>'url'),' ') FROM jsonb_array_elements(c.links) l),(SELECT string_agg(concat_ws(' ',b.key,b.url),' ') FROM external_keys b WHERE b.object_type='Hosting' AND b.object_id=c.id)) AS search_text, c.needs_attention FROM hostings c UNION ALL SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, 'Team'::text AS object_type, concat_ws(' ',c.name,c.slug,c.description,c.contact,(SELECT name FROM organizations WHERE id=c.organization_id),(SELECT string_agg(concat_ws(' ',l->>'title',l->>'url'),' ') FROM jsonb_array_elements(c.links) l),(SELECT string_agg(concat_ws(' ',b.key,b.url),' ') FROM external_keys b WHERE b.object_type='Team' AND b.object_id=c.id)) AS search_text, c.needs_attention FROM teams c UNION ALL SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, 'Organization'::text AS object_type, concat_ws(' ',c.name,c.slug,c.description,(SELECT string_agg(concat_ws(' ',l->>'title',l->>'url'),' ') FROM jsonb_array_elements(c.links) l),(SELECT string_agg(concat_ws(' ',b.key,b.url),' ') FROM external_keys b WHERE b.object_type='Organization' AND b.object_id=c.id)) AS search_text, c.needs_attention FROM organizations c UNION ALL SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, 'Product'::text AS object_type, concat_ws(' ',c.name,c.slug,c.description,(SELECT name FROM organizations WHERE id=c.customer_organization_id),(SELECT string_agg(concat_ws(' ',l->>'title',l->>'url'),' ') FROM jsonb_array_elements(c.links) l),(SELECT string_agg(concat_ws(' ',b.key,b.url),' ') FROM external_keys b WHERE b.object_type='Product' AND b.object_id=c.id)) AS search_text, c.needs_attention FROM products c UNION ALL SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, 'Service'::text AS object_type, concat_ws(' ',c.name,c.slug,c.description,c.kind,(SELECT string_agg((e->>'name') || ' ' || (e->>'version'), ' ') FROM jsonb_array_elements(c.stack) e),(SELECT name FROM products WHERE id=c.product_id),(SELECT string_agg(concat_ws(' ',l->>'title',l->>'url'),' ') FROM jsonb_array_elements(c.links) l),(SELECT string_agg(concat_ws(' ',b.key,b.url),' ') FROM external_keys b WHERE b.object_type='Service' AND b.object_id=c.id)) AS search_text, c.needs_attention FROM services c UNION ALL SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, 'Host'::text AS object_type, concat_ws(' ',c.name,c.slug,c.description,c.hostname,array_to_string(c.ip_addresses,' '),(SELECT string_agg((e->>'name') || ' ' || (e->>'version'), ' ') FROM jsonb_array_elements(c.stack) e),c.hosting_scope,(SELECT string_agg(concat_ws(' ',l->>'title',l->>'url'),' ') FROM jsonb_array_elements(c.links) l),(SELECT string_agg(concat_ws(' ',b.key,b.url),' ') FROM external_keys b WHERE b.object_type='Host' AND b.object_id=c.id)) AS search_text, c.needs_attention FROM hosts c UNION ALL SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, 'Repository'::text AS object_type, concat_ws(' ',c.name,c.slug,c.description,c.url,(SELECT string_agg(concat_ws(' ',l->>'title',l->>'url'),' ') FROM jsonb_array_elements(c.links) l),(SELECT string_agg(concat_ws(' ',b.key,b.url),' ') FROM external_keys b WHERE b.object_type='Repository' AND b.object_id=c.id)) AS search_text, c.needs_attention FROM repositories c UNION ALL SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, 'KubernetesCluster'::text AS object_type, concat_ws(' ',c.name,c.slug,c.description,(SELECT string_agg((e->>'name') || ' ' || (e->>'version'), ' ') FROM jsonb_array_elements(c.stack) e),c.hosting_scope,(SELECT string_agg(concat_ws(' ',l->>'title',l->>'url'),' ') FROM jsonb_array_elements(c.links) l),(SELECT string_agg(concat_ws(' ',b.key,b.url),' ') FROM external_keys b WHERE b.object_type='KubernetesCluster' AND b.object_id=c.id)) AS search_text, c.needs_attention FROM kubernetes_clusters c UNION ALL SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, 'DataResource'::text AS object_type, concat_ws(' ',c.name,c.slug,c.description,c.kind,(SELECT string_agg((e->>'name') || ' ' || (e->>'version'), ' ') FROM jsonb_array_elements(c.stack) e),c.hosting_scope,(SELECT string_agg(concat_ws(' ',l->>'title',l->>'url'),' ') FROM jsonb_array_elements(c.links) l),(SELECT string_agg(concat_ws(' ',b.key,b.url),' ') FROM external_keys b WHERE b.object_type='DataResource' AND b.object_id=c.id)) AS search_text, c.needs_attention FROM data_resources c UNION ALL SELECT c.id,c.slug,c.name,c.description,c.lifecycle,c.criticality,c.links,c.revision,c.created_at,c.updated_at,c.archived_at, 'ExternalSystem'::text AS object_type, concat_ws(' ',c.name,c.slug,c.description,(SELECT name FROM organizations WHERE id=c.organization_id),(SELECT string_agg(concat_ws(' ',l->>'title',l->>'url'),' ') FROM jsonb_array_elements(c.links) l),(SELECT string_agg(concat_ws(' ',b.key,b.url),' ') FROM external_keys b WHERE b.object_type='ExternalSystem' AND b.object_id=c.id)) AS search_text, c.needs_attention FROM external_systems c",
       "name": "catalog_objects",
       "schema": "public",
       "isExisting": false,
@@ -2477,7 +3245,7 @@
           "notNull": false
         }
       },
-      "definition": "SELECT 'owned_by'::text AS relation_type,'Product'::text AS source_type,id AS source_id,'Team'::text AS target_type,owner_team_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM products WHERE owner_team_id IS NOT NULL UNION ALL SELECT 'commissioned_by'::text AS relation_type,'Product'::text AS source_type,id AS source_id,'Organization'::text AS target_type,customer_organization_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM products WHERE customer_organization_id IS NOT NULL UNION ALL SELECT 'owned_by'::text AS relation_type,'Service'::text AS source_type,id AS source_id,'Team'::text AS target_type,owner_team_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM services WHERE owner_team_id IS NOT NULL UNION ALL SELECT 'part_of'::text AS relation_type,'Service'::text AS source_type,id AS source_id,'Product'::text AS target_type,product_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM services WHERE product_id IS NOT NULL UNION ALL SELECT 'source_in'::text AS relation_type,'Service'::text AS source_type,service_id AS source_id,'Repository'::text AS target_type,repository_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM service_repositories WHERE repository_id IS NOT NULL UNION ALL SELECT 'runs_on'::text AS relation_type,'Service'::text AS source_type,service_id AS source_id,'Host'::text AS target_type,host_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,runtime AS runtime FROM service_hosts WHERE host_id IS NOT NULL UNION ALL SELECT 'runs_on'::text AS relation_type,'Service'::text AS source_type,service_id AS source_id,'KubernetesCluster'::text AS target_type,kubernetes_cluster_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,'kubernetes'::text AS runtime FROM service_clusters WHERE kubernetes_cluster_id IS NOT NULL UNION ALL SELECT 'uses'::text AS relation_type,'Service'::text AS source_type,service_id AS source_id,'DataResource'::text AS target_type,data_resource_id AS target_id,required AS required,purpose AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM service_data_resources WHERE data_resource_id IS NOT NULL UNION ALL SELECT 'integrates_with'::text AS relation_type,'Service'::text AS source_type,service_id AS source_id,'ExternalSystem'::text AS target_type,external_system_id AS target_id,required AS required,purpose AS purpose,protocol AS protocol,NULL::text AS runtime FROM service_integrations WHERE external_system_id IS NOT NULL UNION ALL SELECT 'depends_on'::text AS relation_type,'Service'::text AS source_type,service_id AS source_id,'Service'::text AS target_type,depends_on_service_id AS target_id,required AS required,purpose AS purpose,protocol AS protocol,NULL::text AS runtime FROM service_dependencies WHERE depends_on_service_id IS NOT NULL UNION ALL SELECT 'belongs_to_organization'::text AS relation_type,'Team'::text AS source_type,id AS source_id,'Organization'::text AS target_type,organization_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM teams WHERE organization_id IS NOT NULL UNION ALL SELECT 'legally_owned_by'::text AS relation_type,'CloudAccount'::text AS source_type,id AS source_id,'Organization'::text AS target_type,organization_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM cloud_accounts WHERE organization_id IS NOT NULL UNION ALL SELECT 'legally_owned_by'::text AS relation_type,'ExternalSystem'::text AS source_type,id AS source_id,'Organization'::text AS target_type,organization_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM external_systems WHERE organization_id IS NOT NULL UNION ALL SELECT 'owned_by'::text AS relation_type,'CloudAccount'::text AS source_type,id AS source_id,'Team'::text AS target_type,owner_team_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM cloud_accounts WHERE owner_team_id IS NOT NULL UNION ALL SELECT 'owned_by'::text AS relation_type,'Host'::text AS source_type,id AS source_id,'Team'::text AS target_type,owner_team_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM hosts WHERE owner_team_id IS NOT NULL UNION ALL SELECT 'hosted_in'::text AS relation_type,'Host'::text AS source_type,id AS source_id,'CloudAccount'::text AS target_type,cloud_account_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM hosts WHERE cloud_account_id IS NOT NULL UNION ALL SELECT 'owned_by'::text AS relation_type,'KubernetesCluster'::text AS source_type,id AS source_id,'Team'::text AS target_type,owner_team_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM kubernetes_clusters WHERE owner_team_id IS NOT NULL UNION ALL SELECT 'hosted_in'::text AS relation_type,'KubernetesCluster'::text AS source_type,id AS source_id,'CloudAccount'::text AS target_type,cloud_account_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM kubernetes_clusters WHERE cloud_account_id IS NOT NULL UNION ALL SELECT 'owned_by'::text AS relation_type,'DataResource'::text AS source_type,id AS source_id,'Team'::text AS target_type,owner_team_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM data_resources WHERE owner_team_id IS NOT NULL UNION ALL SELECT 'hosted_in'::text AS relation_type,'DataResource'::text AS source_type,id AS source_id,'CloudAccount'::text AS target_type,cloud_account_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM data_resources WHERE cloud_account_id IS NOT NULL UNION ALL SELECT 'owned_by'::text AS relation_type,'ExternalSystem'::text AS source_type,id AS source_id,'Team'::text AS target_type,owner_team_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM external_systems WHERE owner_team_id IS NOT NULL UNION ALL SELECT 'runs_on'::text AS relation_type,'DataResource'::text AS source_type,id AS source_id,'Host'::text AS target_type,host_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM data_resources WHERE host_id IS NOT NULL UNION ALL SELECT 'runs_on'::text AS relation_type,'DataResource'::text AS source_type,id AS source_id,'KubernetesCluster'::text AS target_type,kubernetes_cluster_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM data_resources WHERE kubernetes_cluster_id IS NOT NULL",
+      "definition": "SELECT 'owned_by'::text AS relation_type,'Product'::text AS source_type,id AS source_id,'Team'::text AS target_type,owner_team_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM products WHERE owner_team_id IS NOT NULL UNION ALL SELECT 'commissioned_by'::text AS relation_type,'Product'::text AS source_type,id AS source_id,'Organization'::text AS target_type,customer_organization_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM products WHERE customer_organization_id IS NOT NULL UNION ALL SELECT 'owned_by'::text AS relation_type,'Service'::text AS source_type,id AS source_id,'Team'::text AS target_type,owner_team_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM services WHERE owner_team_id IS NOT NULL UNION ALL SELECT 'part_of'::text AS relation_type,'Service'::text AS source_type,id AS source_id,'Product'::text AS target_type,product_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM services WHERE product_id IS NOT NULL UNION ALL SELECT 'source_in'::text AS relation_type,'Service'::text AS source_type,service_id AS source_id,'Repository'::text AS target_type,repository_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM service_repositories WHERE repository_id IS NOT NULL UNION ALL SELECT 'runs_on'::text AS relation_type,'Service'::text AS source_type,service_id AS source_id,'Host'::text AS target_type,host_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,runtime AS runtime FROM service_hosts WHERE host_id IS NOT NULL UNION ALL SELECT 'runs_on'::text AS relation_type,'Service'::text AS source_type,service_id AS source_id,'KubernetesCluster'::text AS target_type,kubernetes_cluster_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,'kubernetes'::text AS runtime FROM service_clusters WHERE kubernetes_cluster_id IS NOT NULL UNION ALL SELECT 'uses'::text AS relation_type,'Service'::text AS source_type,service_id AS source_id,'DataResource'::text AS target_type,data_resource_id AS target_id,required AS required,purpose AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM service_data_resources WHERE data_resource_id IS NOT NULL UNION ALL SELECT 'integrates_with'::text AS relation_type,'Service'::text AS source_type,service_id AS source_id,'ExternalSystem'::text AS target_type,external_system_id AS target_id,required AS required,purpose AS purpose,protocol AS protocol,NULL::text AS runtime FROM service_integrations WHERE external_system_id IS NOT NULL UNION ALL SELECT 'depends_on'::text AS relation_type,'Service'::text AS source_type,service_id AS source_id,'Service'::text AS target_type,depends_on_service_id AS target_id,required AS required,purpose AS purpose,protocol AS protocol,NULL::text AS runtime FROM service_dependencies WHERE depends_on_service_id IS NOT NULL UNION ALL SELECT 'belongs_to_organization'::text AS relation_type,'Team'::text AS source_type,id AS source_id,'Organization'::text AS target_type,organization_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM teams WHERE organization_id IS NOT NULL UNION ALL SELECT 'legally_owned_by'::text AS relation_type,'Hosting'::text AS source_type,id AS source_id,'Organization'::text AS target_type,organization_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM hostings WHERE organization_id IS NOT NULL UNION ALL SELECT 'legally_owned_by'::text AS relation_type,'ExternalSystem'::text AS source_type,id AS source_id,'Organization'::text AS target_type,organization_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM external_systems WHERE organization_id IS NOT NULL UNION ALL SELECT 'owned_by'::text AS relation_type,'Hosting'::text AS source_type,id AS source_id,'Team'::text AS target_type,owner_team_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM hostings WHERE owner_team_id IS NOT NULL UNION ALL SELECT 'owned_by'::text AS relation_type,'Host'::text AS source_type,id AS source_id,'Team'::text AS target_type,owner_team_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM hosts WHERE owner_team_id IS NOT NULL UNION ALL SELECT 'hosted_in'::text AS relation_type,'Host'::text AS source_type,id AS source_id,'Hosting'::text AS target_type,hosting_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM hosts WHERE hosting_id IS NOT NULL UNION ALL SELECT 'owned_by'::text AS relation_type,'KubernetesCluster'::text AS source_type,id AS source_id,'Team'::text AS target_type,owner_team_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM kubernetes_clusters WHERE owner_team_id IS NOT NULL UNION ALL SELECT 'hosted_in'::text AS relation_type,'KubernetesCluster'::text AS source_type,id AS source_id,'Hosting'::text AS target_type,hosting_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM kubernetes_clusters WHERE hosting_id IS NOT NULL UNION ALL SELECT 'owned_by'::text AS relation_type,'DataResource'::text AS source_type,id AS source_id,'Team'::text AS target_type,owner_team_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM data_resources WHERE owner_team_id IS NOT NULL UNION ALL SELECT 'hosted_in'::text AS relation_type,'DataResource'::text AS source_type,id AS source_id,'Hosting'::text AS target_type,hosting_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM data_resources WHERE hosting_id IS NOT NULL UNION ALL SELECT 'owned_by'::text AS relation_type,'ExternalSystem'::text AS source_type,id AS source_id,'Team'::text AS target_type,owner_team_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM external_systems WHERE owner_team_id IS NOT NULL UNION ALL SELECT 'runs_on'::text AS relation_type,'DataResource'::text AS source_type,id AS source_id,'Host'::text AS target_type,host_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM data_resources WHERE host_id IS NOT NULL UNION ALL SELECT 'runs_on'::text AS relation_type,'DataResource'::text AS source_type,id AS source_id,'KubernetesCluster'::text AS target_type,kubernetes_cluster_id AS target_id,NULL::boolean AS required,NULL::text AS purpose,NULL::text AS protocol,NULL::text AS runtime FROM data_resources WHERE kubernetes_cluster_id IS NOT NULL",
       "name": "graph_edges",
       "schema": "public",
       "isExisting": false,

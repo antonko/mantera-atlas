@@ -46,8 +46,6 @@ export const originLabels: Record<AuditEvent['origin'], string> = {
 
 const actorLabels = {
   user: 'Сотрудник',
-  anonymous: 'Посетитель',
-  agent: 'Агент',
   system: 'Система',
 };
 
@@ -393,7 +391,7 @@ function EventDrawer({
                 [
                   'Автор',
                   event.actor_label
-                    ? `${event.actor_label} · ${actorLabels[event.actor_kind]}${event.actor_kind === 'anonymous' ? ' (неподтверждённая подпись)' : ''}`
+                    ? `${event.actor_label} · ${actorLabels[event.actor_kind]}`
                     : actorLabels[event.actor_kind],
                 ],
                 ...(event.actor_user_id

@@ -5,85 +5,8 @@
     {
       "idx": 0,
       "version": "7",
-      "when": 1795194914526,
+      "when": 1795991343931,
       "tag": "0000_baseline",
-      "breakpoints": true
-    },
-    {
-      "idx": 1,
-      "version": "7",
-      "when": 1795363766067,
-      "tag": "0001_search-links",
-      "breakpoints": true
-    },
-    {
-      "idx": 2,
-      "version": "7",
-      "when": 1795365323470,
-      "tag": "0002_service_web_metadata",
-      "breakpoints": true
-    },
-    {
-      "idx": 3,
-      "version": "7",
-      "when": 1795367166387,
-      "tag": "0003_service_observability_links",
-      "breakpoints": true
-    },
-    {
-      "idx": 4,
-      "version": "7",
-      "when": 1795370768810,
-      "tag": "0004_object_attention",
-      "breakpoints": true
-    },
-    {
-      "idx": 5,
-      "version": "7",
-      "when": 1795456323490,
-      "tag": "0005_product_diagrams",
-      "breakpoints": true
-    },
-    {
-      "idx": 6,
-      "version": "7",
-      "when": 1795456323491,
-      "tag": "0006_hostings",
-      "breakpoints": true
-    },
-    {
-      "idx": 7,
-      "version": "7",
-      "when": 1795617525213,
-      "tag": "0007_architecture_layout",
-      "breakpoints": true
-    },
-    {
-      "idx": 8,
-      "version": "7",
-      "when": 1795786151634,
-      "tag": "0008_sso",
-      "breakpoints": true
-    },
-    {
-      "idx": 9,
-      "version": "7",
-      "when": 1795794796998,
-      "tag": "0009_mcp_keys",
-      "breakpoints": true
-    },
-    {
-      "idx": 10,
-      "version": "7",
-      "when": 1795814731132,
-      "tag": "0010_mcp_grants",
-      "breakpoints": true
-    },
-    {
-      "idx": 11,
-      "version": "7",
-      "when": 1795877386628,
-      "tag": "0011_chat-receipts",
       "breakpoints": true
     }
   ]
