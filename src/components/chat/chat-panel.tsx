@@ -35,6 +35,7 @@ import {
   chatStreamFrame,
   chatStreamType,
 } from '@/chat/contract';
+import { MarkdownContent } from '@/components/ui/markdown';
 import styles from './chat-panel.module.css';
 
 type Turn = {
@@ -345,9 +346,11 @@ export function ChatPanel({ session, context, location }: Props) {
                       <Text className={styles.text}>{turn.text}</Text>
                     </div>
                     {!turn.result && turn.preview && (
-                      <Text className={styles.text} aria-hidden="true">
-                        {turn.preview}
-                      </Text>
+                      <div aria-hidden="true">
+                        <MarkdownContent allowLinksAndImages={false}>
+                          {turn.preview}
+                        </MarkdownContent>
+                      </div>
                     )}
                     {!turn.result && !turn.preview && (
                       <Text size="sm" c="dimmed">
@@ -472,9 +475,16 @@ export function ChatPanel({ session, context, location }: Props) {
                           Отменить создание
                         </Button>
                       )}
-                    {turn.result && 'text' in turn.result && (
-                      <Text className={styles.text}>{turn.result.text}</Text>
-                    )}
+                    {turn.result &&
+                      'text' in turn.result &&
+                      (turn.result.kind === 'answer' ||
+                      turn.result.kind === 'clarification' ? (
+                        <MarkdownContent allowLinksAndImages={false}>
+                          {turn.result.text}
+                        </MarkdownContent>
+                      ) : (
+                        <Text className={styles.text}>{turn.result.text}</Text>
+                      ))}
                     {turn.result &&
                     'links' in turn.result &&
                     turn.result.links?.length ? (
