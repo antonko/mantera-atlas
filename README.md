@@ -297,9 +297,12 @@ docker build --target runner -t atlas:bootstrap .
 процесс непривилегированный. Admin/test credentials production-приложению не нужны.
 Не передавайте dev `.env` целиком. HOSTNAME=0.0.0.0 и PORT=3000 заданы в образе.
 
-GitHub Actions выполняет тот же check, build и smoke runner/backup на одноразовых
-базах. Образ не публикуется, deploy не запускается. Защита ветки и обязательность
-статуса на удалённом хостинге настраиваются владельцем отдельно.
+GitHub Actions выполняет тот же check, build, сканирование образа Trivy и smoke
+runner/backup на одноразовых базах. После успешной проверки push в `main` публикует
+тот же образ в GHCR с тегами SHA коммита и `latest`:
+`docker pull ghcr.io/antonko/mantera-atlas:latest`. Deploy не запускается.
+Защита ветки и обязательность статуса на удалённом хостинге настраиваются
+владельцем отдельно.
 
 ## Диагностика
 

@@ -18,6 +18,8 @@ jobs:
       NEXT_TELEMETRY_DISABLED: '1'
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with:
@@ -39,7 +41,11 @@ jobs:
         run: node --env-file=.env scripts/verify-infrastructure.mjs
       # .dockerignore исключает .env*: pnpm build внутри образа идёт без секретов БД и SSO.
       - name: Сборка production-образа
-        run: docker build --target runner -t atlas:bootstrap .
+        # source до первой публикации связывает пакет GHCR с репозиторием.
+        run: >-
+          docker build --target runner -t atlas:bootstrap
+          --label org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          --label org.opencontainers.image.revision=${{ github.sha }} .
       - name: Уязвимости и секреты в production-образе
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -52,6 +58,37 @@ jobs:
         run: node --env-file=.env scripts/verify-runner.mjs
       - name: Проверка контейнерной разработки
         run: docker compose up -d --build --wait app
+      - name: Проверенный образ для публикации
+        if: github.event_name == 'push'
+        run: docker save atlas:bootstrap | gzip > atlas-image.tar.gz
+      - if: github.event_name == 'push'
+        uses: actions/upload-artifact@v7
+        with:
+          name: atlas-image
+          path: atlas-image.tar.gz
+          retention-days: 1
       - name: Остановка созданных контейнеров без удаления volumes
         if: always()
         run: docker compose stop
+  publish:
+    needs: check
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: atlas-image
+      - name: Публикация в GHCR
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          gunzip -c atlas-image.tar.gz | docker load
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for tag in "$GITHUB_SHA" latest; do
+            docker tag atlas:bootstrap "$image:$tag"
+            docker push "$image:$tag"
+          done
