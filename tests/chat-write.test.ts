@@ -1,11 +1,17 @@
 import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { POST } from '@/app/api/chat/route';
 import type { ChatProposal, ChatRequest } from '@/chat/contract';
-import { readSession, revokeSession, sessionMarker } from '@/server/db/auth';
+import {
+  acceptIdentity,
+  readSession,
+  revokeSession,
+  sessionMarker,
+  tokenHash,
+} from '@/server/db/auth';
 import { createPool, getDatabasePool } from '@/server/db/client';
 import { applyMigrations } from '@/server/db/migrate';
 import { createEntity, getEntity, updateEntity } from '@/server/domain/catalog';
-import { loginAs, setTestCookie } from './auth-fixtures';
+import { attempt, loginAs, setTestCookie } from './auth-fixtures';
 import { callTool, clearCatalog, testEditor } from './catalog-fixtures';
 import { chatProvider } from './chat-provider';
 
@@ -88,6 +94,21 @@ test('writes once with confirmed audit and keeps the original receipt after deli
     kind: 'saved',
     objects: [{ id: object.id, revision: 2 }],
   });
+  await pool.query(
+    "UPDATE atlas_sessions SET rights_valid_until=clock_timestamp()-interval '1 second' WHERE token_hash=$1",
+    [tokenHash(token)],
+  );
+  expect(await (await send({ id, kind: 'status' })).json()).toMatchObject({
+    kind: 'refresh_required',
+  });
+  await acceptIdentity(
+    pool,
+    await attempt(pool, token),
+    { issuer: 'test', subject: 'editor', name: 'Тестовый редактор' },
+    'reader',
+    Date.now() / 1000 + 300,
+    token,
+  );
   expect(await (await send({ id, kind: 'status' })).json()).toEqual(saved);
   expect(await getEntity(pool, 'Service', object.id)).toMatchObject({
     revision: 2,

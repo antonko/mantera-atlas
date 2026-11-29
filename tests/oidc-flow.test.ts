@@ -1,13 +1,24 @@
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { NextRequest } from 'next/server';
 import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { POST as chat } from '@/app/api/chat/route';
 import { POST as logout } from '@/app/auth/logout/route';
+import { chatStreamType } from '@/chat/contract';
 import { authenticateMcp } from '@/server/auth/mcp';
 import { callback, login } from '@/server/auth/oidc';
-import { readSession, tokenHash } from '@/server/db/auth';
+import { requireAccess, requirePage } from '@/server/auth/session';
+import { signProposal } from '@/server/chat/proposal';
+import {
+  readSession,
+  revokeSession,
+  sessionMarker,
+  tokenHash,
+} from '@/server/db/auth';
 import { createPool, getDatabasePool } from '@/server/db/client';
 import { applyMigrations } from '@/server/db/migrate';
 import { issueMcpKey } from '@/server/domain/mcp-keys';
+import { setTestCookie } from './auth-fixtures';
+import { chatProvider } from './chat-provider';
 
 const pool = createPool('TEST_DATABASE_URL');
 const issuer = 'https://identity.test';
@@ -131,6 +142,7 @@ beforeEach(async () => {
   );
 });
 afterEach(() => {
+  setTestCookie();
   expect(JSON.stringify(log.mock.calls)).not.toMatch(/CONTROL_|code=|state=/);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -141,11 +153,16 @@ afterAll(async () => {
   await pool.end();
 });
 
-async function start(returnTo = '/services/shop-api?tab=history') {
+async function start(
+  returnTo = '/services/shop-api?tab=history',
+  token?: string,
+) {
+  const params = new URLSearchParams({ returnTo });
+  if (token) params.set('refresh', '1');
   const response = await login(
-    new NextRequest(
-      `${origin}/auth/login?${new URLSearchParams({ returnTo })}`,
-    ),
+    new NextRequest(`${origin}/auth/login?${params}`, {
+      headers: token ? { cookie: `atlas_session=${token}` } : {},
+    }),
   );
   authorization = new URL(response.headers.get('location') ?? '');
   expect(authorization.origin).toBe(issuer);
@@ -157,7 +174,9 @@ async function start(returnTo = '/services/shop-api?tab=history') {
     sameSite: 'lax',
     path: '/',
   });
-  const cookie = `${binding.name}=${binding.value}`;
+  const cookie =
+    `${binding.name}=${binding.value}` +
+    (token ? `; atlas_session=${token}` : '');
   const request = (extra: Record<string, string> = {}, browser = cookie) =>
     new NextRequest(
       `${origin}/auth/callback?${new URLSearchParams({ state: authorization.searchParams.get('state') ?? '', code: 'CONTROL_CODE', ...extra })}`,
@@ -311,8 +330,170 @@ async function mcpCredential() {
       "UPDATE atlas_mcp_grants SET rights_valid_until=clock_timestamp()-interval '1 second' WHERE user_id=$1",
       [user.id],
     );
-  return { user, key, expire, authorization: `Bearer ${key.token}` };
+  return { token, user, key, expire, authorization: `Bearer ${key.token}` };
 }
+
+function chatRequest(
+  token: string,
+  body: Record<string, unknown>,
+  accept = 'application/json',
+) {
+  setTestCookie(token);
+  return chat(
+    new Request(`${origin}/api/chat`, {
+      method: 'POST',
+      headers: { origin, 'Content-Type': 'application/json', accept },
+      body: JSON.stringify({
+        id: crypto.randomUUID(),
+        ...body,
+        session: sessionMarker(token),
+      }),
+    }),
+  );
+}
+
+function expireChatRights(token: string) {
+  return pool.query(
+    "UPDATE atlas_sessions SET rights_valid_until=clock_timestamp()-interval '1 second' WHERE token_hash=$1",
+    [tokenHash(token)],
+  );
+}
+
+test('chat renews rights transparently and serializes rotation with MCP', async () => {
+  const c = await mcpCredential();
+  const before = await pool.query(
+    'SELECT expires_at FROM atlas_sessions WHERE token_hash=$1',
+    [tokenHash(c.token)],
+  );
+  const oidcFetch = globalThis.fetch;
+  const model = chatProvider('Первый ответ', 'Продолжение');
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, options: RequestInit) =>
+    String(input).startsWith('https://model.test/')
+      ? model(input, options)
+      : oidcFetch(input, options),
+  );
+  const message = {
+    kind: 'message',
+    context: { section: '/' },
+    text: 'Сколько сервисов?',
+  };
+  expect(await (await chatRequest(c.token, message)).json()).toMatchObject({
+    kind: 'answer',
+    text: 'Первый ответ',
+  });
+  await c.expire();
+  await expireChatRights(c.token);
+  currentGroups = ['readers'];
+  const [response, mcp] = await Promise.all([
+    chatRequest(
+      c.token,
+      {
+        ...message,
+        text: 'Уточни',
+        history: [{ role: 'assistant', text: 'Первый ответ' }],
+      },
+      chatStreamType,
+    ),
+    authenticateMcp(pool, c.authorization),
+  ]);
+  expect(JSON.parse(await response.text())).toMatchObject({
+    kind: 'result',
+    result: { kind: 'answer', text: 'Продолжение' },
+  });
+  expect(String(model.mock.calls[1][1].body)).toContain('Первый ответ');
+  expect(mcp.access_level).toBe('reader');
+  expect(await readSession(pool, c.token)).toMatchObject({
+    access_level: 'reader',
+  });
+  const id = crypto.randomUUID();
+  const proposal = signProposal(c.token, {
+    id,
+    operation: 'create_service',
+    arguments: { name: 'Запрещённая правка' },
+    revisions: [],
+    consequences: 'Создание сервиса',
+    confirmation: true,
+  });
+  const denied = await chatRequest(c.token, { id, kind: 'execute', proposal });
+  expect(denied.status).toBe(403);
+  expect(refreshCount).toBe(1);
+  expect(
+    (
+      await pool.query(
+        'SELECT expires_at FROM atlas_sessions WHERE token_hash=$1',
+        [tokenHash(c.token)],
+      )
+    ).rows,
+  ).toEqual(before.rows);
+});
+
+test.each(['groups removed', 'logout during refresh', 'absolute expiry'])(
+  'chat refuses protected requests after %s',
+  async (reason) => {
+    const c = await mcpCredential();
+    await c.expire();
+    await expireChatRights(c.token);
+    if (reason === 'groups removed') currentGroups = [];
+    if (reason === 'logout during refresh')
+      onUserInfo = () => revokeSession(pool, c.token);
+    if (reason === 'absolute expiry')
+      await pool.query(
+        "UPDATE atlas_sessions SET expires_at=clock_timestamp()-interval '1 second' WHERE token_hash=$1",
+        [tokenHash(c.token)],
+      );
+    const response = await chatRequest(c.token, { kind: 'status' });
+    expect(response.status).toBe(401);
+    expect(await response.json()).toMatchObject({
+      kind: 'refused',
+      code: 'LOGIN_REQUIRED',
+    });
+    expect(refreshCount).toBe(reason === 'absolute expiry' ? 0 : 1);
+    expect(await readSession(pool, c.token)).toBeUndefined();
+  },
+);
+
+test('OIDC fallback preserves the same session and status request', async () => {
+  const c = await mcpCredential();
+  await c.expire();
+  await expireChatRights(c.token);
+  invalidGrant = true;
+  const status = { kind: 'status', id: crypto.randomUUID() };
+  const stale = await chatRequest(c.token, status);
+  expect(stale.status).toBe(401);
+  expect(await stale.json()).toMatchObject({ kind: 'refresh_required' });
+  await expect(requirePage()).rejects.toMatchObject({
+    digest: expect.stringContaining('/auth/login?refresh=1&returnTo=%2F'),
+  });
+  const flow = await start('/', c.token);
+  const renewed = await callback(flow.request());
+  expect(renewed.cookies.get('atlas_session')?.value).toBe(c.token);
+  expect(await (await chatRequest(c.token, status)).json()).toEqual({
+    kind: 'unknown',
+  });
+});
+
+test('page navigation and catalog reads renew the same web session without a redirect', async () => {
+  const c = await mcpCredential();
+  setTestCookie(c.token);
+  await c.expire();
+  await expireChatRights(c.token);
+  currentGroups = ['readers'];
+
+  const [page, reader] = await Promise.all([requirePage(), requireAccess()]);
+  expect(page).toMatchObject({ id: c.user.id, access_level: 'reader' });
+  expect(reader).toEqual(page);
+  await expect(requireAccess('editor')).rejects.toMatchObject({ status: 403 });
+  expect(refreshCount).toBe(1);
+
+  await pool.query(
+    "UPDATE atlas_sessions SET expires_at=clock_timestamp()-interval '1 second' WHERE token_hash=$1",
+    [tokenHash(c.token)],
+  );
+  await expect(requirePage()).rejects.toMatchObject({
+    digest: expect.stringContaining('/login?returnTo=%2F'),
+  });
+  expect(refreshCount).toBe(1);
+});
 
 test('MCP refresh rotates once across concurrent requests and inherits fresh UserInfo groups without a web session', async () => {
   const c = await mcpCredential();

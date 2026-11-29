@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import type { ChatRequest, ChatResponse } from '@/chat/contract';
+import { requireChatSession } from '@/server/auth/chat-session';
 import { readSession, sessionMarker, tokenHash } from '@/server/db/auth';
 import {
   type ChatReceipt,
@@ -33,7 +34,7 @@ async function responseForReceipt(
     const redact = chatRedactor(token);
     for (const { type, id, revision } of receipt.objects ?? []) {
       if (revision !== 1) continue;
-      requireCatalogAccess(await readSession(pool, token), 'reader');
+      await requireChatSession(pool, token);
       try {
         const card = await getEntity(pool, type, id);
         const href = chatObjectHref(type, card.slug);
@@ -53,7 +54,7 @@ async function responseForReceipt(
   const redact = chatRedactor(token);
   const objects = [];
   for (const { type, id } of receipt.conflicts ?? []) {
-    requireCatalogAccess(await readSession(pool, token), 'reader');
+    await requireChatSession(pool, token);
     try {
       const item = await getEntity(pool, type, id);
       objects.push({
@@ -104,10 +105,14 @@ export async function resolveChatAction(
   let changed: DomainError | undefined;
   try {
     await client.query('BEGIN');
-    const user = requireCatalogAccess(
-      await readSession(client, token, true),
-      'editor',
-    );
+    const sessionUser = await readSession(client, token, true);
+    if (!sessionUser)
+      throw new DomainError(503, {
+        code: 'CHAT_RESULT_UNAVAILABLE',
+        message:
+          'Не удалось проверить право записи. Проверьте статус операции.',
+      });
+    const user = requireCatalogAccess(sessionUser, 'editor');
     if (await reserveChatReceipt(client, session, id, proposal.signature)) {
       if (proposal.expires <= Date.now())
         throw new DomainError(409, {
@@ -244,7 +249,7 @@ export async function resolveChatAction(
     client.release();
   }
   if (changed) {
-    requireCatalogAccess(await readSession(pool, token), 'editor');
+    requireCatalogAccess(await requireChatSession(pool, token), 'editor');
     if (changed.body.code === 'PLAN_HAS_ERRORS') {
       const errors = changed.body.plan?.errors;
       return {

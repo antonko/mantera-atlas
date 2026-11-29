@@ -4,13 +4,16 @@ import {
   chatRequest,
   chatStreamType,
 } from '@/chat/contract';
+import {
+  chatSessionEnded,
+  requireChatSession,
+} from '@/server/auth/chat-session';
 import { currentSessionToken } from '@/server/auth/session';
 import { resolveChatAction } from '@/server/chat/action';
 import { answerChatMessage } from '@/server/chat/message';
 import { streamChatAnswer } from '@/server/chat/stream';
-import { readSession, sessionMarker } from '@/server/db/auth';
+import { sessionMarker } from '@/server/db/auth';
 import { getDatabasePool } from '@/server/db/client';
-import { requireCatalogAccess } from '@/server/domain/catalog-operations';
 import { DomainError, publicError } from '@/server/domain/errors';
 
 export const runtime = 'nodejs';
@@ -40,9 +43,7 @@ export async function POST(request: Request) {
   try {
     const token = await currentSessionToken();
     const pool = getDatabasePool();
-    if (!token)
-      return respond({ kind: 'refused', text: 'Требуется вход в Atlas.' }, 401);
-    requireCatalogAccess(await readSession(pool, token), 'reader');
+    if (!token) throw chatSessionEnded();
     const body = await readRequestBody(request, 64 * 1024);
     if (body.tooLarge)
       return respond(
@@ -55,9 +56,9 @@ export async function POST(request: Request) {
         { kind: 'refused', text: 'Некорректный запрос чата.' },
         400,
       );
-    if (parsed.data.session !== sessionMarker(token))
-      return respond({ kind: 'refused', text: 'Сеанс чата завершён.' }, 401);
-    requireCatalogAccess(await readSession(pool, token), 'reader');
+    if (parsed.data.session !== sessionMarker(token)) throw chatSessionEnded();
+    await requireChatSession(pool, token);
+    request.signal.throwIfAborted();
     if (parsed.data.kind === 'message') {
       if (request.headers.get('accept') === chatStreamType)
         return streamChatAnswer(pool, token, parsed.data, request.signal);
@@ -68,17 +69,20 @@ export async function POST(request: Request) {
         request.signal,
       );
       request.signal.throwIfAborted();
-      requireCatalogAccess(await readSession(pool, token), 'reader');
+      await requireChatSession(pool, token);
+      request.signal.throwIfAborted();
       return respond(result);
     }
     const response = await resolveChatAction(pool, token, parsed.data);
-    requireCatalogAccess(await readSession(pool, token), 'reader');
+    await requireChatSession(pool, token);
     return respond(response, response.kind === 'conflict' ? 409 : 200);
   } catch (error) {
     if (error instanceof SyntaxError)
       return respond({ kind: 'refused', text: 'Некорректный JSON.' }, 400);
     if (error instanceof DomainError) {
       const { code, message } = error.body;
+      if (code === 'CHAT_REFRESH_REQUIRED')
+        return respond({ kind: 'refresh_required', text: message }, 401);
       const text =
         error.status === 403 && code === 'FORBIDDEN'
           ? `${message} Можешь задать вопрос о каталоге или обратиться за доступом.`

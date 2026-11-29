@@ -4,22 +4,28 @@ import { cache } from 'react';
 import {
   type AccessLevel,
   isSessionToken,
-  readSession,
   sessionMarker,
-  tokenHash,
 } from '@/server/db/auth';
 import { getDatabasePool } from '@/server/db/client';
 import { DomainError } from '@/server/domain/errors';
+import { verifyWebSession } from './web-session';
 
 export const sessionCookie = 'atlas_session';
 export async function currentSessionToken() {
   const token = (await cookies()).get(sessionCookie)?.value;
   return isSessionToken(token) ? token : undefined;
 }
-export const currentSession = cache(async () => {
+const currentWebSession = cache(async () => {
   const token = await currentSessionToken();
-  return token && (await readSession(getDatabasePool(), token));
+  return token
+    ? verifyWebSession(getDatabasePool(), token)
+    : ({ kind: 'ended' } as const);
 });
+
+export async function currentSession() {
+  const session = await currentWebSession();
+  return session.kind === 'active' ? session.user : undefined;
+}
 
 export async function currentSessionMarker() {
   const token = await currentSessionToken();
@@ -42,24 +48,14 @@ export async function requireAccess(level: AccessLevel = 'reader') {
 }
 
 export async function requirePage() {
-  const user = await currentSession();
-  if (!user) {
-    const path = (await headers()).get('x-atlas-path') ?? '/';
-    const token = (await cookies()).get(sessionCookie)?.value;
-    const refresh =
-      token &&
-      (
-        await getDatabasePool().query(
-          'SELECT 1 FROM atlas_sessions WHERE token_hash=$1 AND expires_at>clock_timestamp()',
-          [tokenHash(token)],
-        )
-      ).rowCount;
-    redirect(
-      (refresh ? '/auth/login?refresh=1&returnTo=' : '/login?returnTo=') +
-        encodeURIComponent(path),
-    );
-  }
-  return user;
+  const session = await currentWebSession();
+  if (session.kind === 'active') return session.user;
+  const path = (await headers()).get('x-atlas-path') ?? '/';
+  const login =
+    session.kind === 'refresh_required'
+      ? '/auth/login?refresh=1&returnTo='
+      : '/login?returnTo=';
+  redirect(login + encodeURIComponent(path));
 }
 
 export async function editorContext() {

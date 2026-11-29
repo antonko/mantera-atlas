@@ -1,8 +1,13 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import * as oidc from 'openid-client';
+import type { AccessLevel } from '@/server/db/auth';
 import { type oidcConfig, oidcTokenEncryptionKey } from '@/server/env';
 
-export function accessLevel(groups: unknown, reader: string, editor: string) {
+export function accessLevel(
+  groups: unknown,
+  reader: string,
+  editor: string,
+): AccessLevel | null {
   if (
     !Array.isArray(groups) ||
     !groups.every((group) => typeof group === 'string')

@@ -49,12 +49,17 @@ type Turn = {
   changedPlan?: boolean;
 };
 type Props = { session: string; context: ChatContext; location: string };
+type DecisionMode = 'initial' | 'status' | 'retry';
 
 export function ChatPanel({ session, context, location }: Props) {
   const [opened, { open, close }] = useDisclosure(false);
   const [text, setText] = useState('');
   const [turns, setTurns] = useState<Turn[]>([]);
   const [expired, setExpired] = useState(false);
+  const [renewal, setRenewal] = useState<{
+    open: () => void;
+    cancel: () => void;
+  }>();
   const active = useRef<AbortController>(null);
   const dialogue = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
@@ -113,7 +118,7 @@ export function ChatPanel({ session, context, location }: Props) {
     throw new Error('CHAT_SESSION_EXPIRED');
   }
 
-  async function request(
+  async function exchange(
     body: ChatRequest,
     signal: AbortSignal,
     preview?: (text: string) => void,
@@ -129,7 +134,6 @@ export function ChatPanel({ session, context, location }: Props) {
       cache: 'no-store',
     });
     signal.throwIfAborted();
-    if (response.status === 401) expire();
     if (response.headers.get('content-type')?.startsWith(chatStreamType)) {
       const reader = response.body
         ?.pipeThrough(new TextDecoderStream())
@@ -160,14 +164,54 @@ export function ChatPanel({ session, context, location }: Props) {
     }
     if (body.kind !== 'message' && response.status >= 500)
       throw new Error('CHAT_RESULT_UNAVAILABLE');
-    return chatResponse.parse(await response.json());
+    const result = chatResponse.parse(await response.json());
+    signal.throwIfAborted();
+    if (response.status === 401 && result.kind !== 'refresh_required') expire();
+    return result;
+  }
+
+  async function request(
+    body: ChatRequest,
+    signal: AbortSignal,
+    preview?: (text: string) => void,
+  ): Promise<ChatResponse> {
+    const result = await exchange(body, signal, preview);
+    if (result.kind !== 'refresh_required') return result;
+    if (body.kind === 'execute' || body.kind === 'cancel')
+      throw new Error('CHAT_RESULT_UNAVAILABLE');
+
+    signal.throwIfAborted();
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    const resume = () => resolve(true);
+    const cancel = () => resolve(false);
+    const actions = {
+      open: () => window.addEventListener('focus', resume, { once: true }),
+      cancel,
+    };
+    signal.addEventListener('abort', cancel, { once: true });
+    setRenewal(actions);
+    const retry = await promise.finally(() => {
+      window.removeEventListener('focus', resume);
+      signal.removeEventListener('abort', cancel);
+      setRenewal((current) => (current === actions ? undefined : current));
+    });
+    signal.throwIfAborted();
+    if (retry) {
+      const renewed = await exchange(body, signal, preview);
+      if (renewed.kind !== 'refresh_required') return renewed;
+    }
+    if (body.kind === 'status') throw new Error('CHAT_RESULT_UNAVAILABLE');
+    return {
+      kind: 'read_error',
+      text: 'Доступ пока не подтверждён. Повтори сообщение после входа в Atlas.',
+    };
   }
 
   async function reconcile(id: string, signal: AbortSignal) {
     try {
       return await request({ kind: 'status', id, session }, signal);
     } catch {
-      return { kind: 'unknown' } as const;
+      return undefined;
     }
   }
 
@@ -175,7 +219,7 @@ export function ChatPanel({ session, context, location }: Props) {
     id: string,
     pending: NonNullable<Turn['pending']>,
     controller: AbortController,
-    statusOnly = false,
+    mode: DecisionMode,
   ) {
     const { signal } = controller;
     update(id, {
@@ -183,20 +227,26 @@ export function ChatPanel({ session, context, location }: Props) {
       result: undefined,
       consequence: `Изменение сохранено. ${pending.proposal.consequences}`,
     });
-    let result: ChatResponse;
-    try {
-      result = statusOnly
-        ? await reconcile(pending.proposal.id, signal)
-        : await request(
-            { id: pending.proposal.id, session, ...pending },
-            signal,
-          );
-    } catch {
-      result = signal.aborted
-        ? { kind: 'unknown' }
+    let receipt =
+      mode === 'initial'
+        ? undefined
         : await reconcile(pending.proposal.id, signal);
+    if (
+      mode === 'initial' ||
+      (mode === 'retry' && receipt?.kind === 'unknown')
+    ) {
+      try {
+        receipt = await request(
+          { id: pending.proposal.id, session, ...pending },
+          signal,
+        );
+      } catch {
+        if (!signal.aborted)
+          receipt = await reconcile(pending.proposal.id, signal);
+      }
     }
     if (signal.aborted) return;
+    const result = receipt ?? { kind: 'unknown' };
     if (result.kind === 'saved') {
       window.dispatchEvent(new Event('atlas:chat-saved'));
       router.refresh();
@@ -211,13 +261,13 @@ export function ChatPanel({ session, context, location }: Props) {
   async function resolve(
     id: string,
     pending: NonNullable<Turn['pending']>,
-    statusOnly = false,
+    mode: DecisionMode = 'initial',
   ) {
     if (active.current || expired) return;
     const controller = new AbortController();
     active.current = controller;
     try {
-      await decide(id, pending, controller, statusOnly);
+      await decide(id, pending, controller, mode);
     } finally {
       if (active.current === controller) active.current = null;
     }
@@ -420,7 +470,7 @@ export function ChatPanel({ session, context, location }: Props) {
                             className={styles.trigger}
                             onClick={() => {
                               if (turn.pending)
-                                return resolve(turn.id, turn.pending, true);
+                                return resolve(turn.id, turn.pending, 'status');
                             }}
                           >
                             Узнать статус
@@ -432,7 +482,11 @@ export function ChatPanel({ session, context, location }: Props) {
                               className={styles.trigger}
                               onClick={() => {
                                 if (turn.pending)
-                                  return resolve(turn.id, turn.pending);
+                                  return resolve(
+                                    turn.id,
+                                    turn.pending,
+                                    'retry',
+                                  );
                               }}
                             >
                               Повторить исполнение
@@ -521,6 +575,31 @@ export function ChatPanel({ session, context, location }: Props) {
                 ))}
               </Stack>
             </div>
+            {renewal && (
+              <Alert
+                color="yellow"
+                role="status"
+                title="Требуется корпоративный вход"
+              >
+                <Text size="sm">
+                  Вернитесь к чату после входа. Запрос продолжится
+                  автоматически.
+                </Text>
+                <Group mt="xs">
+                  <Anchor
+                    href="/auth/login?refresh=1&returnTo=%2F"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={renewal.open}
+                  >
+                    Войти в новой вкладке
+                  </Anchor>
+                  <Button variant="subtle" onClick={renewal.cancel}>
+                    Отменить запрос
+                  </Button>
+                </Group>
+              </Alert>
+            )}
             {expired ? (
               <Alert color="yellow" role="status">
                 Сеанс чата завершён. Войдите снова.

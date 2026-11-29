@@ -5,7 +5,7 @@ import {
   chatStreamFrame,
   chatStreamType,
 } from '@/chat/contract';
-import { revokeSession, sessionMarker } from '@/server/db/auth';
+import { revokeSession, sessionMarker, tokenHash } from '@/server/db/auth';
 import { createPool, getDatabasePool } from '@/server/db/client';
 import { applyMigrations } from '@/server/db/migrate';
 import { createEntity } from '@/server/domain/catalog';
@@ -421,6 +421,29 @@ test.each([true, false])(
     else expect(response.status).toBe(401);
   },
 );
+
+test('an expired rights window in a streamed response keeps the session recoverable', async () => {
+  const provider = chatProvider('Результат с истёкшими правами');
+  const original = provider.getMockImplementation();
+  if (!original) throw new Error('FIXTURE');
+  provider.mockImplementationOnce(async (url, init) => {
+    await pool.query(
+      "UPDATE atlas_sessions SET rights_valid_until=clock_timestamp()-interval '1 second' WHERE token_hash=$1",
+      [tokenHash(token)],
+    );
+    return original(url, init);
+  });
+  const response = await send(question(), {
+    Origin: origin,
+    'Content-Type': 'application/json',
+    Accept: chatStreamType,
+  });
+  const frame = chatStreamFrame.parse(JSON.parse(await response.text()));
+  expect(frame).toMatchObject({
+    kind: 'result',
+    result: { kind: 'refresh_required' },
+  });
+});
 
 test('uses the stateless Responses provider with tools', async () => {
   vi.stubEnv('ATLAS_CHAT_BASE_URL', 'https://api.openai.com/v1');

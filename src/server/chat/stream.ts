@@ -4,8 +4,7 @@ import {
   type ChatStreamFrame,
   chatStreamType,
 } from '@/chat/contract';
-import { readSession } from '@/server/db/auth';
-import { requireCatalogAccess } from '@/server/domain/catalog-operations';
+import { requireChatSession } from '@/server/auth/chat-session';
 import { DomainError } from '@/server/domain/errors';
 import { answerChatMessage } from './message';
 
@@ -26,12 +25,22 @@ export function streamChatAnswer(
       }
       try {
         const result = await answerChatMessage(pool, token, message, signal);
-        requireCatalogAccess(await readSession(pool, token), 'reader');
+        await requireChatSession(pool, token);
         send({ kind: 'result', result });
       } catch (error) {
         if (signal.aborted) return;
         if (error instanceof DomainError && error.status === 401) {
-          send({ kind: 'expired' });
+          send(
+            error.body.code === 'CHAT_REFRESH_REQUIRED'
+              ? {
+                  kind: 'result',
+                  result: {
+                    kind: 'refresh_required',
+                    text: error.body.message,
+                  },
+                }
+              : { kind: 'expired' },
+          );
         } else if (error instanceof DomainError && error.status === 403) {
           send({
             kind: 'result',

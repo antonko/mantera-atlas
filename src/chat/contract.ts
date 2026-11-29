@@ -138,6 +138,7 @@ export const chatResponse = z.discriminatedUnion('kind', [
   }),
   z.strictObject({ kind: z.literal('cancelled') }),
   z.strictObject({ kind: z.literal('unknown') }),
+  z.strictObject({ kind: z.literal('refresh_required'), text: z.string() }),
   z.strictObject({
     kind: z.literal('conflict'),
     code: z.literal('REVISION_CONFLICT'),

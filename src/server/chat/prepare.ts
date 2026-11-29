@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import type { ChatMessage, ChatProposal, ChatResponse } from '@/chat/contract';
-import { readSession } from '@/server/db/auth';
+import { requireChatSession } from '@/server/auth/chat-session';
 import {
   applyCatalogChanges,
   catalogMutation,
@@ -55,7 +55,7 @@ export async function prepareChange(
 ): Promise<ChatResponse | undefined> {
   const identify = async () => {
     signal.throwIfAborted();
-    const user = await readSession(pool, token);
+    const user = await requireChatSession(pool, token);
     signal.throwIfAborted();
     return user;
   };

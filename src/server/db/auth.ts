@@ -87,6 +87,38 @@ export async function readSession(
   ).rows[0];
 }
 
+export async function readLiveSessionIdentity(pool: Pool, token: string) {
+  return (
+    await pool.query<{ id: string; issuer: string; subject: string }>(
+      `SELECT u.id,u.issuer,u.subject FROM atlas_sessions s
+      JOIN atlas_users u ON u.id=s.user_id
+      WHERE s.token_hash=$1 AND s.expires_at>clock_timestamp()`,
+      [tokenHash(token)],
+    )
+  ).rows[0];
+}
+
+export async function applySessionRights(
+  pool: Pool,
+  token: string,
+  userId: string,
+  decision: { access_level: AccessLevel | null; decision_seq: string },
+) {
+  // Провайдерная блокировка уже освобождена. Сверяем решение с текущим grant.
+  const currentDecision = `s.token_hash=$1 AND s.user_id=$2 AND s.expires_at>clock_timestamp()
+    AND s.decision_seq<$3 AND g.user_id=s.user_id AND g.decision_seq=$3
+    AND g.rights_valid_until>clock_timestamp()`;
+  await pool.query(
+    decision.access_level
+      ? `UPDATE atlas_sessions s SET access_level=g.access_level,
+        rights_valid_until=least(g.rights_valid_until,s.expires_at),decision_seq=g.decision_seq
+        FROM atlas_mcp_grants g WHERE ${currentDecision} AND g.access_level IS NOT NULL`
+      : `DELETE FROM atlas_sessions s USING atlas_mcp_grants g
+        WHERE ${currentDecision} AND g.access_level IS NULL`,
+    [tokenHash(token), userId, decision.decision_seq],
+  );
+}
+
 export async function revokeSession(pool: Pool, token: string) {
   await pool.query('DELETE FROM atlas_sessions WHERE token_hash=$1', [
     tokenHash(token),

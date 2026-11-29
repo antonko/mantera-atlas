@@ -2,7 +2,7 @@ import { tool } from 'ai';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import type { ChatMessage, ChatResponse } from '@/chat/contract';
-import { readSession } from '@/server/db/auth';
+import { requireChatSession } from '@/server/auth/chat-session';
 import {
   catalogOperations,
   catalogSearch,
@@ -68,7 +68,7 @@ export async function answerChatMessage(
   const redact = chatRedactor(token);
   const identify = async () => {
     signal.throwIfAborted();
-    const session = await readSession(pool, token);
+    const session = await requireChatSession(pool, token);
     signal.throwIfAborted();
     return session;
   };
