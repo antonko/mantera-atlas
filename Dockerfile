@@ -23,6 +23,13 @@ RUN pnpm build
 
 FROM base AS runner
 ENV NODE_ENV=production APP_ENV=production HOSTNAME=0.0.0.0 PORT=3000
+# Bookworm security updates and npm that vendors fixed brace-expansion and undici.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends --only-upgrade \
+    libpam-modules libpam-modules-bin libpam-runtime libpam0g libzstd1 \
+ && rm -rf /var/lib/apt/lists/* \
+ && npm install -g npm@12.2.3 \
+ && rm -rf /root/.npm
 RUN groupadd --system --gid 1001 atlas && useradd --system --uid 1001 --gid atlas atlas
 COPY --from=builder --chown=atlas:atlas /app/.next/standalone ./
 COPY --from=builder --chown=atlas:atlas /app/.next/static ./.next/static

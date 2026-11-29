@@ -294,11 +294,13 @@ docker build --target runner -t atlas:bootstrap .
 передав DATABASE_URL и APP_ENV=production через окружение/защищённый env-файл. Затем
 запустить образ с командой по умолчанию `node server.js`, внешней PostgreSQL и
 пробросом порта 3000. В runner нет pnpm/TypeScript/drizzle-kit/dev-зависимостей,
-процесс непривилегированный. Admin/test credentials production-приложению не нужны.
+процесс непривилегированный. Образ поднимает security-пакеты Debian `libpam` и
+`libzstd1` и npm до 12.2.3. Admin/test credentials production-приложению не нужны.
 Не передавайте dev `.env` целиком. HOSTNAME=0.0.0.0 и PORT=3000 заданы в образе.
 
 GitHub Actions выполняет тот же check, build, сканирование образа Trivy и smoke
-runner/backup на одноразовых базах. После успешной проверки push в `main` публикует
+runner/backup на одноразовых базах. Находки Trivy остаются в логе и не
+останавливают сборку и публикацию. После успешной проверки push в `main` публикует
 тот же образ в GHCR с тегами SHA коммита и `latest`:
 `docker pull ghcr.io/antonko/mantera-atlas:latest`. Deploy не запускается.
 Защита ветки и обязательность статуса на удалённом хостинге настраиваются
