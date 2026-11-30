@@ -1,14 +1,12 @@
 import { ArrowRightIcon } from '@phosphor-icons/react/dist/ssr/ArrowRight';
 import { WarningCircleIcon } from '@phosphor-icons/react/dist/ssr/WarningCircle';
 import Link from 'next/link';
-import { fieldLabels } from '@/catalog-field-labels';
 import { ObjectIcon } from '@/components/catalog/object-icon';
 import { catalogTitles } from '@/components/catalog/page-metadata';
-import { actionLabels } from '@/components/hostings/labels';
 import uiStyles from '@/components/ui/ui.module.css';
 import type {
   readOverviewCounts,
-  readRecentCatalogChanges,
+  readRecentlyChangedObjects,
 } from '@/server/db/overview';
 import {
   entityLabels,
@@ -33,10 +31,10 @@ const number = new Intl.NumberFormat('ru-RU');
 
 export default function Home({
   overview: { counts, attention },
-  changes,
+  recentObjects,
 }: {
   overview: Awaited<ReturnType<typeof readOverviewCounts>>;
-  changes: Awaited<ReturnType<typeof readRecentCatalogChanges>>;
+  recentObjects: Awaited<ReturnType<typeof readRecentlyChangedObjects>>;
 }) {
   const attentionTotal = Object.values(counts).reduce(
     (total, count) => total + count.attention_total,
@@ -77,60 +75,39 @@ export default function Home({
       <div className={styles.activity}>
         <section
           className={`${uiStyles.card} ${styles.panel}`}
-          aria-labelledby="latest-changes"
+          aria-labelledby="recent-objects"
         >
           <div className={styles.header}>
-            <h2 id="latest-changes">Последние изменения</h2>
+            <h2 id="recent-objects">Недавно изменённые объекты</h2>
             <Link href="/changes" className={styles.headerLink}>
               Весь журнал <ArrowRightIcon size={16} aria-hidden="true" />
             </Link>
           </div>
-          {changes.length ? (
+          {recentObjects.length ? (
             <ol className={styles.rows}>
-              {changes.map((event) => {
-                const { object_type: type } = event;
-                const fields = event.changed_fields
-                  .filter(
-                    (field) =>
-                      type !== 'Organization' || field !== 'external_keys',
-                  )
-                  .flatMap((field) =>
-                    fieldLabels[field] ? [fieldLabels[field]] : [],
-                  );
+              {recentObjects.map((object) => {
+                const { object_type: type } = object;
                 return (
-                  <li key={event.event_id} className={styles.event}>
+                  <li key={`${type}:${object.id}`} className={styles.event}>
                     <span className={styles.objectIcon}>
                       <ObjectIcon type={type} size={18} />
                     </span>
                     <div className={styles.details}>
-                      {event.slug ? (
-                        <Link
-                          className={styles.name}
-                          href={`${entityPaths[type]}/${event.slug}?tab=history`}
-                        >
-                          {event.name}
-                        </Link>
-                      ) : (
-                        <strong className={styles.name}>{event.name}</strong>
-                      )}
-                      <div className={styles.meta}>
-                        {entityLabels[type]} · {actionLabels[event.action]}
-                        {event.action === 'update' && fields.length > 0 && (
-                          <>
-                            {' '}
-                            · {fields.slice(0, 2).join(', ')}
-                            {fields.length > 2 && ` +${fields.length - 2}`}
-                          </>
-                        )}
-                      </div>
+                      <Link
+                        className={styles.name}
+                        href={`${entityPaths[type]}/${object.slug}`}
+                      >
+                        {object.name}
+                      </Link>
+                      <div className={styles.meta}>{entityLabels[type]}</div>
                     </div>
                     <div className={styles.eventMeta}>
-                      <time dateTime={event.occurred_at.toISOString()}>
-                        {eventTime.format(event.occurred_at)} МСК
+                      <time dateTime={object.occurred_at.toISOString()}>
+                        {eventTime.format(object.occurred_at)} МСК
                       </time>
                       <span>
-                        {event.actor_label ??
-                          (event.actor_kind === 'system'
+                        {object.actor_label ??
+                          (object.actor_kind === 'system'
                             ? 'Система'
                             : 'Сотрудник')}
                       </span>

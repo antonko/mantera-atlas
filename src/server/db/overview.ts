@@ -44,25 +44,25 @@ export async function readOverviewCounts(pool: Pool) {
   return overview;
 }
 
-export async function readRecentCatalogChanges(pool: Pool) {
+export async function readRecentlyChangedObjects(pool: Pool) {
   const { rows } = await pool.query<
-    Pick<
-      CatalogEvent,
-      'action' | 'actor_label' | 'actor_kind' | 'changed_fields' | 'event_id'
-    > &
-      Omit<CatalogObject, 'slug'> & { slug: string | null; occurred_at: Date }
+    CatalogObject &
+      Pick<CatalogEvent, 'actor_label' | 'actor_kind'> & {
+        id: string;
+        occurred_at: Date;
+      }
   >(
     `
-    SELECT e.event_id, e.object_type, e.action, e.actor_label, e.actor_kind,
-           e.changed_fields, e.occurred_at, e.after->>'name' AS name, o.slug
+    SELECT o.id, o.object_type, o.name, o.slug,
+           e.actor_label, e.actor_kind, e.occurred_at
     FROM (
-      SELECT seq, event_id, object_id, object_type, action, actor_label,
-             actor_kind, changed_fields, occurred_at, after
+      SELECT object_type, object_id, max(seq) AS seq
       FROM audit_events WHERE object_type = ANY($1::text[])
-      ORDER BY seq DESC LIMIT 5
-    ) e
-    LEFT JOIN catalog_objects o ON o.object_type = e.object_type AND o.id = e.object_id
-    ORDER BY e.seq DESC
+      GROUP BY object_type, object_id
+    ) latest
+    JOIN catalog_objects o ON o.object_type = latest.object_type AND o.id = latest.object_id
+    JOIN audit_events e ON e.seq = latest.seq
+    ORDER BY latest.seq DESC LIMIT 5
   `,
     [Object.keys(tables)],
   );

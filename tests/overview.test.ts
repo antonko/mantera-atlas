@@ -3,7 +3,7 @@ import { createPool } from '@/server/db/client';
 import { applyMigrations } from '@/server/db/migrate';
 import {
   readOverviewCounts,
-  readRecentCatalogChanges,
+  readRecentlyChangedObjects,
 } from '@/server/db/overview';
 import {
   createEntity,
@@ -81,19 +81,19 @@ test('overview counts current objects and previews the latest open attention mar
   expect(attention[0].attention_note).toBe(fields.attention_note);
 });
 
-test('recent changes are bounded and resolve the current slug even for older events', async () => {
-  expect(await readRecentCatalogChanges(pool)).toEqual([]);
+test('recently changed objects are unique, ordered by latest event, and use current names and slugs', async () => {
+  expect(await readRecentlyChangedObjects(pool)).toEqual([]);
   const context = await testEditor(pool);
-  for (const n of [1, 2, 3, 4]) {
-    await createEntity(pool, 'Team', { name: `Команда ${n}` }, context);
-  }
   const team = await createEntity(
     pool,
     'Team',
     { name: 'Прежнее имя', slug: 'old-name' },
     context,
   );
-  await updateEntity(
+  for (const n of [1, 2, 3, 4, 5]) {
+    await createEntity(pool, 'Team', { name: `Команда ${n}` }, context);
+  }
+  const renamed = await updateEntity(
     pool,
     'Team',
     team.id,
@@ -104,20 +104,30 @@ test('recent changes are bounded and resolve the current slug even for older eve
     },
     context,
   );
+  await updateEntity(
+    pool,
+    'Team',
+    team.id,
+    {
+      name: renamed.name,
+      description: 'Дополнительная правка',
+      expected_revision: renamed.revision,
+    },
+    context,
+  );
 
-  const events = await readRecentCatalogChanges(pool);
-  expect(events).toHaveLength(5);
-  expect(events[0]).toMatchObject({
-    action: 'update',
-    changed_fields: expect.arrayContaining(['name', 'slug']),
+  const objects = await readRecentlyChangedObjects(pool);
+  expect(objects.map(({ name }) => name)).toEqual([
+    'Новое имя',
+    'Команда 5',
+    'Команда 4',
+    'Команда 3',
+    'Команда 2',
+  ]);
+  expect(objects[0]).toMatchObject({
+    id: team.id,
     name: 'Новое имя',
     slug: 'new-name',
     actor_label: context.actor_label,
   });
-  expect(events[1]).toMatchObject({
-    action: 'create',
-    name: 'Прежнее имя',
-    slug: 'new-name',
-  });
-  expect(events[4].name).toBe('Команда 2');
 });

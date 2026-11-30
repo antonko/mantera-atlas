@@ -7,7 +7,7 @@ import { requirePage } from '@/server/auth/session';
 import { getDatabasePool } from '@/server/db/client';
 import {
   readOverviewCounts,
-  readRecentCatalogChanges,
+  readRecentlyChangedObjects,
 } from '@/server/db/overview';
 import { reportPublicError } from '@/server/domain/errors';
 
@@ -37,11 +37,11 @@ export default async function HomePage() {
 async function OverviewResults() {
   try {
     const pool = getDatabasePool();
-    const [overview, changes] = await Promise.all([
+    const [overview, recentObjects] = await Promise.all([
       readOverviewCounts(pool),
-      readRecentCatalogChanges(pool),
+      readRecentlyChangedObjects(pool),
     ]);
-    return <Home overview={overview} changes={changes} />;
+    return <Home overview={overview} recentObjects={recentObjects} />;
   } catch (error) {
     return (
       <LoadError
