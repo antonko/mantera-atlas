@@ -3,7 +3,16 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      release-tag:
+        type: string
+        required: true
+      release-sha:
+        type: string
+        required: true
 permissions:
   contents: read
 concurrency:
@@ -19,12 +28,23 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ inputs.release-sha }}
           persist-credentials: false
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
           cache: pnpm
+      - name: Проверка версии релиза
+        if: inputs.release-tag != ''
+        env:
+          RELEASE_TAG: ${{ inputs.release-tag }}
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          if [[ "$RELEASE_TAG" != "v$version" ]]; then
+            echo '::error::Версия в package.json не совпадает с Git-тегом релиза.'
+            exit 1
+          fi
       - name: Временные секреты и изолированные базы
         run: |
           node --input-type=module <<'JS'
@@ -42,10 +62,11 @@ jobs:
       # .dockerignore исключает .env*: pnpm build внутри образа идёт без секретов БД и SSO.
       - name: Сборка production-образа
         # source до первой публикации связывает пакет GHCR с репозиторием.
-        run: >-
-          docker build --target runner -t atlas:bootstrap
-          --label org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-          --label org.opencontainers.image.revision=${{ github.sha }} .
+        run: |
+          docker build --target runner -t atlas:bootstrap \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
+            --label "org.opencontainers.image.version=$(node -p 'require("./package.json").version')" .
       - name: Уязвимости и секреты в production-образе
         id: trivy
         continue-on-error: true
@@ -59,42 +80,23 @@ jobs:
           cache-dir: ${{ runner.temp }}/trivy
       - name: Находки сканирования не останавливают сборку
         if: steps.trivy.outcome == 'failure'
-        run: echo '::warning::Trivy нашёл HIGH или CRITICAL в production-образе. Публикация не остановлена; отчёт в предыдущем шаге.'
+        run: echo '::warning::Trivy нашёл HIGH или CRITICAL в production-образе. Отчёт в предыдущем шаге.'
       - name: Миграции и запуск того же финального образа
         run: node --env-file=.env scripts/verify-runner.mjs
       - name: Проверка контейнерной разработки
         run: docker compose up -d --build --wait app
       - name: Проверенный образ для публикации
-        if: github.event_name == 'push'
+        if: inputs.release-tag != ''
+        shell: bash
         run: docker save atlas:bootstrap | gzip > atlas-image.tar.gz
-      - if: github.event_name == 'push'
+      - if: inputs.release-tag != ''
         uses: actions/upload-artifact@v7
         with:
           name: atlas-image
           path: atlas-image.tar.gz
-          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
       - name: Остановка созданных контейнеров без удаления volumes
         if: always()
         run: docker compose stop
-  publish:
-    needs: check
-    if: github.event_name == 'push'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      packages: write
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: atlas-image
-      - name: Публикация в GHCR
-        env:
-          TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          image="ghcr.io/${GITHUB_REPOSITORY,,}"
-          gunzip -c atlas-image.tar.gz | docker load
-          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          for tag in "$GITHUB_SHA" latest; do
-            docker tag atlas:bootstrap "$image:$tag"
-            docker push "$image:$tag"
-          done

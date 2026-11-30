@@ -27,10 +27,12 @@ export function AppShell({
   children,
   user,
   session,
+  version,
 }: {
   children: React.ReactNode;
   user: UserSession;
   session: string;
+  version: string;
 }) {
   const [page, setPage] = useState<ChatPage>();
   const pathname = usePathname();
@@ -193,6 +195,7 @@ export function AppShell({
         </main>
         <footer className={styles.footer}>
           <span>© Mantera Digital</span>
+          <span>Версия {version}</span>
         </footer>
       </div>
       <Drawer

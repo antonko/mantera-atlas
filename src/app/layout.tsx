@@ -7,6 +7,7 @@ import { ColorSchemeScript, mantineHtmlProps } from '@mantine/core';
 import type { Metadata } from 'next';
 import localFont from 'next/font/local';
 import { headers } from 'next/headers';
+import { version } from '@/app-version';
 import { AppShell } from '@/components/shell/app-shell';
 import { currentSession, currentSessionMarker } from '@/server/auth/session';
 import { ThemeProvider } from '@/theme/provider';
@@ -45,7 +46,7 @@ export default async function RootLayout({
       <body>
         <ThemeProvider>
           {user && session ? (
-            <AppShell user={user} session={session}>
+            <AppShell user={user} session={session} version={version}>
               {children}
             </AppShell>
           ) : (
