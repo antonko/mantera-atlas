@@ -1,3 +1,5 @@
+import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest';
 import {
   type ChatContext,
@@ -24,6 +26,7 @@ beforeEach(async () => {
   vi.stubEnv('ATLAS_ORIGIN', origin);
   vi.stubEnv('ATLAS_CHAT_BASE_URL', 'https://model.test/v1');
   vi.stubEnv('ATLAS_CHAT_MODEL', 'compatible-model');
+  vi.stubEnv('ATLAS_CHAT_PROXY_URL', undefined);
   vi.stubEnv('OIDC_CLIENT_SECRET', secret);
   await applyMigrations(pool);
   await clearCatalog(pool);
@@ -477,6 +480,54 @@ test('uses the stateless Responses provider with tools', async () => {
     store: false,
     reasoning: { effort: 'none' },
   });
+});
+
+test('only model requests use the configured proxy', async () => {
+  const requests: string[] = [];
+  await using proxy = createServer((request, response) => {
+    requests.push(request.url ?? '');
+    response.setHeader('content-type', 'application/json');
+    response.end(
+      JSON.stringify({
+        id: 'fixture',
+        created: 1,
+        model: 'compatible-model',
+        choices: [
+          {
+            index: 0,
+            finish_reason: 'stop',
+            message: { role: 'assistant', content: 'Привет' },
+          },
+        ],
+      }),
+    );
+  });
+  proxy.on('connect', (request, socket) => {
+    requests.push(request.url ?? '');
+    socket.end('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n');
+  });
+  await once(proxy.listen(0, '127.0.0.1'), 'listening');
+  const address = proxy.address();
+  if (!address || typeof address === 'string') throw new Error('PROXY_ADDRESS');
+  const proxyURL = `http://127.0.0.1:${address.port}`;
+
+  vi.stubEnv('ATLAS_CHAT_PROXY_URL', proxyURL);
+  vi.stubEnv('ATLAS_CHAT_BASE_URL', 'http://model.test/v1');
+  expect(await (await send(question())).json()).toMatchObject({
+    kind: 'answer',
+    text: 'Привет',
+  });
+  await (await fetch(`${proxyURL}/health`)).text();
+
+  vi.stubEnv('ATLAS_CHAT_BASE_URL', 'https://model.test/v1');
+  expect(await (await send(question())).json()).toMatchObject({
+    kind: 'model_unavailable',
+  });
+  expect(requests).toEqual([
+    'http://model.test/v1/chat/completions',
+    '/health',
+    'model.test:443',
+  ]);
 });
 
 test('distinguishes empty search, zero incoming edges and failed second read', async () => {

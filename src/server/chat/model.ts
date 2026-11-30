@@ -7,12 +7,15 @@ import {
   type ToolSet,
   wrapLanguageModel,
 } from 'ai';
+import { ProxyAgent } from 'undici';
 import { chatConfig } from '@/server/env';
 
 const voice =
   'Говори по-русски, на «ты». Допустима одна короткая сухая колкость, в том числе в адрес собеседника. При ошибке или отказе сначала объясни причину и как продолжить.';
 const scope =
   'Ты агент Atlas. Помогай работать с Atlas, отвечай на вопросы о нём и давай экспертные ответы по ИТ-инфраструктуре. Поддерживай приветствия, благодарности и короткие реплики диалога. Отвлечённые темы не обсуждай. Кратко обозначь допустимые темы и предложи вернуться к ним.';
+
+let proxy: { url: string; agent: ProxyAgent } | undefined;
 
 export async function runChatModel(
   prompt: string,
@@ -22,12 +25,22 @@ export async function runChatModel(
   authorize: () => Promise<void>,
   finished: () => boolean,
 ) {
-  const { baseURL, apiKey, model } = chatConfig();
+  const { baseURL, apiKey, model, proxyURL } = chatConfig();
   const openAI = baseURL === 'https://api.openai.com/v1';
   const luna = openAI && /^gpt-6-luna(?:-|$)/.test(model);
   const terra = openAI && /^gpt-6\.1-terra(?:-|$)/.test(model);
-  const request: typeof fetch = (input, init) =>
-    fetch(input, { ...init, cache: 'no-store', redirect: 'error' });
+  if (proxyURL && proxy?.url !== proxyURL)
+    proxy = { url: proxyURL, agent: new ProxyAgent(proxyURL) };
+  const dispatcher = proxyURL ? proxy?.agent : undefined;
+  const request: typeof fetch = (input, init) => {
+    const options: RequestInit & { dispatcher?: ProxyAgent } = {
+      ...init,
+      cache: 'no-store',
+      redirect: 'error',
+      dispatcher,
+    };
+    return fetch(input, options);
+  };
   const connection = { baseURL, apiKey, fetch: request };
   const languageModel = terra
     ? createOpenAI(connection).responses(model)

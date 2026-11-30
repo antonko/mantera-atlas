@@ -110,5 +110,22 @@ export function chatConfig(env: Environment = process.env) {
   const apiKey = env.ATLAS_CHAT_API_KEY?.trim() || undefined;
   if (!model || (baseURL === defaultUrl && !apiKey))
     throw new Error('CHAT_CONFIG_INVALID');
-  return { baseURL, model, apiKey };
+  const proxy = env.ATLAS_CHAT_PROXY_URL?.trim();
+  let proxyURL: string | undefined;
+  if (proxy) {
+    try {
+      const url = new URL(proxy);
+      if (
+        !['http:', 'https:'].includes(url.protocol) ||
+        url.pathname !== '/' ||
+        url.search ||
+        url.hash
+      )
+        throw new Error();
+      proxyURL = url.href;
+    } catch {
+      throw new Error('CHAT_PROXY_CONFIG_INVALID');
+    }
+  }
+  return { baseURL, model, apiKey, proxyURL };
 }
