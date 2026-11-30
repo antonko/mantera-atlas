@@ -154,7 +154,8 @@ export function EventList({
 
   return (
     <>
-      <Stack component="ul" gap="xs" m={0} p={0} style={{ listStyle: 'none' }}>
+      {/* biome-ignore lint/a11y/noRedundantRoles: Safari убирает семантику списка при list-style: none. */}
+      <ul className={styles.historyList} role="list">
         {items.map((event) => {
           const own =
             object?.id === event.object_id &&
@@ -233,7 +234,7 @@ export function EventList({
             </li>
           );
         })}
-      </Stack>
+      </ul>
       <EventDrawer
         event={selected}
         object={object}

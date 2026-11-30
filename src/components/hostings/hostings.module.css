@@ -256,11 +256,23 @@
   }
 }
 
+.historyList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  & > li + li {
+    border-block-start: 1px solid var(--atlas-divider);
+  }
+}
+
 .historyRow {
-  padding: var(--mantine-spacing-sm) var(--mantine-spacing-md);
-  border: 1px solid var(--mantine-color-default-border);
-  border-radius: var(--mantine-radius-md);
+  padding: var(--mantine-spacing-sm) var(--mantine-spacing-xs);
   overflow-wrap: anywhere;
+
+  &:focus-visible {
+    outline-offset: -2px;
+  }
 
   @media (hover: hover) {
     &:hover {
