@@ -121,6 +121,7 @@ export async function CatalogPage({
       page: query.page,
       page_size: query.page_size,
       attention: query.attention,
+      archive: query.archive,
     };
   const choices = getFilterChoices(type);
   const results = getCatalogResults(type, query, choices);

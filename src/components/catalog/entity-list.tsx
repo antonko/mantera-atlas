@@ -202,10 +202,26 @@ export function EntityList({
       allowDeselect={false}
     />
   );
+  const archiveFilter = (
+    <Select
+      label="Архив"
+      data={[
+        { value: 'all', label: 'Все записи' },
+        { value: 'active', label: 'Без архивных' },
+        { value: 'archived', label: 'Только архивные' },
+      ]}
+      value={filters.archive ?? 'all'}
+      onChange={(value) => change('archive', value)}
+      allowDeselect={false}
+    />
+  );
   return (
     <Stack gap="lg">
       {type === 'Team' ? (
-        <div className={styles.advancedFilters}>{attentionFilter}</div>
+        <div className={styles.advancedFilters}>
+          {attentionFilter}
+          {archiveFilter}
+        </div>
       ) : (
         <form
           className={styles.filters}
@@ -300,17 +316,7 @@ export function EntityList({
           <div id="catalog-advanced-filters" hidden={!advancedOpen}>
             <div className={styles.advancedFilters}>
               {attentionFilter}
-              <Select
-                label="Архив"
-                data={[
-                  { value: 'all', label: 'Все записи' },
-                  { value: 'active', label: 'Без архивных' },
-                  { value: 'archived', label: 'Только архивные' },
-                ]}
-                value={filters.archive ?? 'all'}
-                onChange={(value) => change('archive', value)}
-                allowDeselect={false}
-              />
+              {archiveFilter}
               {(type === 'DataResource' || type === 'KubernetesCluster') &&
                 hostingFilter}
               {parentFilter && (

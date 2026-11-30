@@ -8,8 +8,8 @@ import { PageHeader } from '@/components/ui/page-header';
 import { requirePage } from '@/server/auth/session';
 import { getDatabasePool } from '@/server/db/client';
 import { getListSummaries } from '@/server/domain/catalog';
+import { entityQuerySchemas } from '@/server/domain/catalog-schema';
 import { reportPublicError } from '@/server/domain/errors';
-import { listQuerySchema } from '@/server/domain/hosting-schema';
 import { listHostings } from '@/server/domain/hostings';
 
 const title = catalogTitles.Hosting;
@@ -51,12 +51,14 @@ async function HostingResults({
 }) {
   try {
     const { create: _create, ...params } = await searchParams;
-    const query = listQuerySchema.parse(params);
+    const query = entityQuerySchemas.Hosting.omit({ q: true }).parse(params);
     const pool = getDatabasePool();
     const data = await listHostings(pool, query);
     return (
       <HostingList
         data={data}
+        archive={query.archive}
+        attention={query.attention}
         summaries={await getListSummaries(pool, 'Hosting', data.items)}
       />
     );

@@ -12,24 +12,68 @@ import {
   OrganizationLink,
 } from '@/components/catalog/list-context';
 import type { ListSummary } from '@/server/domain/catalog';
-import { organizationLabels } from '@/server/domain/catalog-schema';
+import {
+  type entityQuerySchemas,
+  organizationLabels,
+} from '@/server/domain/catalog-schema';
 import type { hostingListSchema } from '@/server/domain/hosting-schema';
 import { ContentState } from '../ui/content-state';
 import styles from './hostings.module.css';
 import { hostingKindLabels } from './labels';
+
+type HostingQuery = z.output<typeof entityQuerySchemas.Hosting>;
+
 export function HostingList({
   data,
+  archive,
+  attention,
   summaries,
 }: {
   data: z.infer<typeof hostingListSchema>;
+  archive: HostingQuery['archive'];
+  attention: HostingQuery['attention'];
   summaries: Record<string, ListSummary>;
 }) {
   const router = useRouter();
+  const filter = [
+    archive === 'active'
+      ? 'Вне архива'
+      : archive === 'archived'
+        ? 'В архиве'
+        : null,
+    attention === 'required'
+      ? 'Требуют внимания'
+      : attention === 'clear'
+        ? 'Без отметки'
+        : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  function pageHref(page: number) {
+    const params = new URLSearchParams({
+      page_size: String(data.page_size),
+      page: String(page),
+    });
+    if (archive !== 'all') params.set('archive', archive);
+    if (attention) params.set('attention', attention);
+    return `/hostings?${params}`;
+  }
+
   return (
     <div className={styles.stack}>
-      <Text size="sm" c="dimmed">
-        Всего: {data.total}
-      </Text>
+      <Group gap="sm">
+        <Text size="sm" c="dimmed">
+          Всего: {data.total}
+        </Text>
+        {filter && (
+          <>
+            <Badge color="gray" tt="none">
+              {filter}
+            </Badge>
+            <Link href="/hostings">Сбросить фильтры</Link>
+          </>
+        )}
+      </Group>
       {data.items.length === 0 ? (
         <>
           <ContentState
@@ -42,13 +86,15 @@ export function HostingList({
             description={
               data.total
                 ? 'Вернитесь к первой странице списка.'
-                : 'Создайте площадку, чтобы наполнить каталог.'
+                : filter
+                  ? 'Сбросьте фильтры, чтобы увидеть все площадки.'
+                  : 'Создайте площадку, чтобы наполнить каталог.'
             }
           />
           {data.total > 0 && (
             <Button
               component={Link}
-              href="/hostings"
+              href={pageHref(1)}
               variant="default"
               style={{ alignSelf: 'center' }}
             >
@@ -127,12 +173,7 @@ export function HostingList({
           aria-label="Страницы площадок"
           value={data.page}
           total={Math.ceil(data.total / data.page_size)}
-          onChange={(page) => {
-            const params = new URLSearchParams();
-            params.set('page_size', String(data.page_size));
-            params.set('page', String(page));
-            router.push(`/hostings?${params}`);
-          }}
+          onChange={(page) => router.push(pageHref(page))}
         />
       )}
     </div>

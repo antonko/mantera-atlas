@@ -13,11 +13,6 @@
   text-transform: none;
   overflow-wrap: anywhere;
 }
-.threeColumns {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 1.5rem;
-}
 .card {
   background: var(--atlas-surface);
   border: 1px solid var(--atlas-divider);
@@ -42,35 +37,6 @@
 .surfaceStack .card + .card {
   border-top: 1px solid var(--atlas-divider);
 }
-.cardLink {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-  min-height: 15rem;
-  text-decoration: none;
-  color: var(--atlas-text);
-  transition: background 140ms;
-}
-.cardLink:hover {
-  background: var(--atlas-hover);
-}
-.iconTile {
-  width: 3rem;
-  height: 3rem;
-  display: grid;
-  place-items: center;
-  background: var(--atlas-well);
-  border-radius: 0.75rem;
-  color: var(--atlas-link);
-}
-.cardLink .linkText {
-  margin-top: auto;
-  color: var(--atlas-link);
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-size: 0.875rem;
-}
 .state {
   min-height: 14rem;
   justify-content: center;
@@ -79,14 +45,6 @@
 }
 .state svg {
   color: var(--atlas-muted);
-}
-@media (max-width: 75em) {
-  .threeColumns {
-    grid-template-columns: 1fr;
-  }
-  .cardLink {
-    min-height: auto;
-  }
 }
 @media (max-width: 36em) {
   .heading h1 {
@@ -103,10 +61,5 @@
   }
   .surfaceStack .card {
     padding-block: 1rem;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .cardLink {
-    transition: none;
   }
 }
