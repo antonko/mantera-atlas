@@ -212,6 +212,81 @@ test('renames the explicitly named product from a sentence and only patches the 
   ).toEqual([{ changed_fields: ['name'] }]);
 });
 
+test('explains an invalid slug and proposes both changes after the user accepts the correction', async () => {
+  const actor = await testEditor(pool);
+  const shop = await createEntity(pool, 'Product', { name: 'SHOP' }, actor);
+  const context = {
+    section: '/products',
+    object: { type: 'Product', id: shop.id },
+  } as const;
+  const change = { ...selectedName, target: 'current' };
+  const text = 'Измени название этого продукта на ТЕСТ и slug на TEST';
+  editModel({ ...change, fields: { name: 'ТЕСТ', slug: 'TEST' } });
+  const clarification = await (
+    await send({ kind: 'message', id: crypto.randomUUID(), text, context })
+  ).json();
+  expect(clarification).toEqual({
+    kind: 'clarification',
+    text: expect.stringMatching(
+      /`slug`.*строчные латинские буквы.*Использовать `test`\?/,
+    ),
+  });
+
+  const fields = { name: 'ТЕСТ', slug: 'test' };
+  const fetch = editModel({ ...change, fields });
+  const id = crypto.randomUUID();
+  const history = [
+    { role: 'user' as const, text },
+    { role: 'assistant' as const, text: clarification.text },
+  ];
+  const result = await (
+    await send({ kind: 'message', id, text: 'Да', context, history })
+  ).json();
+  const modelBody = JSON.parse(String(fetch.mock.calls[0][1].body));
+  expect(JSON.parse(modelBody.messages.at(-1).content)).toMatchObject({
+    text: 'Да',
+    history,
+  });
+  expect(result).toMatchObject({
+    kind: 'proposal',
+    proposal: { confirmation: true, arguments: { id: shop.id, fields } },
+  });
+  expect(await getEntity(pool, 'Product', shop.id)).toMatchObject({
+    name: 'SHOP',
+    slug: 'shop',
+    revision: 1,
+  });
+  expect(
+    await (
+      await send({ kind: 'execute', id, proposal: result.proposal })
+    ).json(),
+  ).toMatchObject({ kind: 'saved' });
+  expect(await getEntity(pool, 'Product', shop.id)).toMatchObject({
+    ...fields,
+    revision: 2,
+  });
+});
+
+test('reports validation errors for multiple catalog fields and nested values', async () => {
+  editModel({
+    action: 'create',
+    type: 'Product',
+    fields: { name: '', links: [{ url: 'invalid' }] },
+  });
+  const result = await (
+    await send({
+      kind: 'message',
+      id: crypto.randomUUID(),
+      text: 'Создай продукт с пустым названием и некорректной ссылкой',
+      context: { section: '/products' },
+    })
+  ).json();
+  expect(result.kind).toBe('clarification');
+  expect(result.text).toContain('`name` — Укажите название');
+  expect(result.text).toContain('`links.0.url`');
+  expect(result.draft).toBeUndefined();
+});
+
 test('proposes a name derived from the open server and waits for confirmation', async () => {
   const actor = await testEditor(pool);
   const host = await createEntity(pool, 'Host', { name: 'SHOP API 01' }, actor);

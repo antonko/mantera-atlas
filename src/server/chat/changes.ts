@@ -23,6 +23,7 @@ import {
   objectTypeSchema,
   serviceRelations,
 } from '@/server/domain/catalog-schema';
+import { validationCorrections } from '@/server/domain/validation';
 import { signDraft, validDraft } from './proposal';
 
 const fieldsSchema = z.record(z.string(), z.json());
@@ -71,6 +72,32 @@ function clarify(
 ): never {
   throw new Clarification(message);
 }
+
+function explainValidation(
+  issues: z.ZodError['issues'],
+  shape: Readonly<Record<string, z.ZodType>>,
+  fields: Record<string, unknown>,
+): never {
+  const lines = issues.map((issue) => {
+    const path = issue.path.map(String).join('.');
+    const field =
+      issue.path.length === 1 && Object.hasOwn(shape, path)
+        ? shape[path]
+        : undefined;
+    const correction =
+      field && validationCorrections.get(field)?.suggest(fields[path]);
+    const label = path ? `\`${path}\` — ` : '';
+    const formattedCorrection =
+      typeof correction === 'string' ? correction : JSON.stringify(correction);
+    const suggestion =
+      correction !== undefined && field?.safeParse(correction).success
+        ? ` Использовать \`${formattedCorrection}\`?`
+        : '';
+    return `- ${label}${issue.message}.${suggestion}`;
+  });
+  clarify(`Проверь значения полей.\n\n${lines.join('\n')}`);
+}
+
 export async function prepareStructuredChange(
   token: string,
   message: ChatMessage,
@@ -299,14 +326,15 @@ export async function prepareStructuredChange(
     if (action === 'create') {
       const checked = op.schema.safeParse(fields);
       if (!checked.success) {
-        const missing = checked.error.issues.flatMap((issue) =>
+        const issues = checked.error.issues;
+        const missing = issues.flatMap((issue) =>
           typeof issue.path[0] === 'string' &&
           !Object.hasOwn(fields, issue.path[0])
             ? [issue.path[0]]
             : [],
         );
-        if (!missing.length || draft)
-          clarify('Проверь значения полей нового объекта.');
+        if (missing.length !== issues.length || draft)
+          explainValidation(issues, op.schema.shape, fields);
         return {
           kind: 'clarification',
           text: `Уточни ${missing.map((k) => (k === 'name' ? 'название' : k === 'kind' ? 'тип или движок' : k)).join(' и ')}.`,
@@ -381,12 +409,14 @@ export async function prepareStructuredChange(
       Object.keys(fields).some((k) => !Object.hasOwn(previous, k))
     )
       clarify();
-    op.schema.parse({
+    const checked = op.schema.safeParse({
       ...previous,
       ...fields,
       id: card.id,
       expected_revision: card.revision,
     });
+    if (!checked.success)
+      explainValidation(checked.error.issues, op.schema.shape, fields);
     return propose({
       operation: op.name,
       arguments: {

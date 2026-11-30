@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Entity } from './catalog-schema';
+import { validationCorrections } from './validation';
 
 z.config(z.locales.ru());
 
@@ -84,7 +85,12 @@ export const hostingKinds = ['cloud-rental', 'owned'] as const;
 const hostingKindSchema = z.enum(hostingKinds, 'Выберите тип площадки');
 export const hostingFieldsSchema = z.strictObject({
   name: z.string().trim().min(1, 'Укажите название').max(200),
-  slug: slugSchema.optional(),
+  slug: slugSchema.optional().register(validationCorrections, {
+    suggest: (value) =>
+      typeof value === 'string'
+        ? value.replace(/[A-Z]/g, (letter) => letter.toLowerCase())
+        : undefined,
+  }),
   description: nullableText(20000).default(null),
   needs_attention: z.boolean().default(false),
   attention_note: nullableText(2000)
