@@ -6,22 +6,23 @@
 
 ## Решение
 
-Добавить ручной workflow `Релиз Atlas`. По умолчанию он выпускает GitHub
-Release для слитого релизного PR или, если выпускать пока нечего, поручает
-Release Please подготовить PR. Восстановление публикации по указанному
-тегу проверяет, что ему соответствует существующий стабильный GitHub Release.
+Ручной workflow `Релиз Atlas` рассчитывает версию и changelog через
+`git-cliff`. Передать тег и SHA выбранного коммита `main` в
+`check.yml` через `workflow_call`. Перед сборкой установить версию
+из тега в `package.json` в рабочей копии runner. Код подвала и OCI-метка
+получают её из `package.json`.
 
-Переиспользовать `check.yml` через `workflow_call`. Для релиза передавать
-из Release Please Git-тег и SHA, собирать и проверять именно этот коммит.
-Job проверки сохраняет артефакт только для выпуска, затем job с правом
-`packages: write` публикует этот же образ. Версию образа и подпись в UI
-брать из `package.json`. Для релиза сверять её с тегом перед сборкой.
+После проверок job публикации создаёт GitHub Release с changelog и Git-тег
+этого SHA через `gh release create`, затем публикует проверенный образ.
+Для восстановления по тегу проверить опубликованный стабильный GitHub Release
+и заново выполнить check и публикацию его образа.
 
 ## Технический контекст
 
 - GitHub Actions на Ubuntu 24.04, встроенный `GITHUB_TOKEN`, GHCR.
-- Release Please Action v5.0.0 закреплён SHA. Стратегия `node` поддерживает
-  `package.json` и `CHANGELOG.md`; новых зависимостей приложения нет.
+- `git-cliff` 2.14.2 устанавливается в runner через `taiki-e/install-action`
+  v2.90.11, закреплённый SHA. Семантика версий и changelog задаются
+  `cliff.toml`. Для GitHub Release используется `gh` из runner.
 - Существующие Node, pnpm, Next.js, Docker и PostgreSQL используются в
   проверках без смены версий. Для UI достаточно текстового элемента в подвале.
 - Проверка охватывает `pnpm check`, `pnpm build`, Docker smoke, проверку
@@ -40,7 +41,7 @@ Job проверки сохраняет артефакт только для в�
 ## Файлы
 
 - `.github/workflows/check.yml` и `.github/workflows/release.yml`
-- `release-please-config.json` и `.release-please-manifest.json`
+- `cliff.toml`
 - `src/app-version.ts`, `src/app/layout.tsx` и `src/components/shell/app-shell.tsx`
 - `README.md`, `DESIGN.md` и разделы 9.2, 9.3 ТЗ
 - [Решения](research.md), [данные](data-model.md),

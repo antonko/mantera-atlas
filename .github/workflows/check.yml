@@ -35,16 +35,11 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - name: Проверка версии релиза
+      - name: Версия релизной сборки
         if: inputs.release-tag != ''
         env:
           RELEASE_TAG: ${{ inputs.release-tag }}
-        run: |
-          version=$(node -p 'require("./package.json").version')
-          if [[ "$RELEASE_TAG" != "v$version" ]]; then
-            echo '::error::Версия в package.json не совпадает с Git-тегом релиза.'
-            exit 1
-          fi
+        run: npm version "${RELEASE_TAG#v}" --allow-same-version --no-git-tag-version --ignore-scripts
       - name: Временные секреты и изолированные базы
         run: |
           node --input-type=module <<'JS'

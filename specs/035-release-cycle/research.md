@@ -1,23 +1,23 @@
 # Решения по релизному циклу
 
-Кнопку предоставляет `workflow_dispatch`. Release Please работает штатной
-парой операций `release` и `release-pr`. Раздельные шаги позволяют после
-успешного выпуска сразу перейти к проверке образа. Отдельный триггер события
-`release` для сборки не подходит с `GITHUB_TOKEN`, поэтому проверка и
-публикация входят в тот же запуск.
+Кнопку предоставляет `workflow_dispatch`. `git-cliff` рассчитывает версию
+и changelog напрямую по истории `main`. После успешного check команда
+`gh release create --target` создаёт релиз и тег на проверенном SHA.
+Права записи нужны только job публикации, на GitHub Release и GHCR.
 [Ручной запуск GitHub Actions](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
-[Release Please Action v5.0.0](https://github.com/googleapis/release-please-action/tree/v5.0.0).
+[Создание релиза через gh](https://cli.github.com/manual/gh_release_create).
 
-Pull request, открытый или обновлённый `GITHUB_TOKEN`, требует утверждения
-запуска проверок в GitHub. Обычный PR запускает их на стандартных событиях
-`pull_request`. Встроенный токен сохраняет узкую область доступа.
-[События от встроенного токена](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow).
+Первому публичному выпуску присвоена версия `v0.2.0`, полученная по
+истории Atlas на момент настройки релизного цикла. Дальнейшие версии
+считаются от тегов в истории `main`. Флаг `breaking_always_bump_major = false`
+оставляет несовместимые изменения в `0.x` до первого стабильного major.
+Флаг `protect_breaking_commits` учитывает также несовместимые изменения
+технических типов, например `build!`. GitHub Release хранит changelog выпуска.
+[Правила расчёта git-cliff](https://git-cliff.org/docs/configuration/bump/).
 
-Manifest хранит исходную `0.1.0`. Флаг `bump-minor-pre-major` оставляет
-несовместимые изменения в `0.x` до решения о 1.0. Changelog ведётся по
-истории Conventional Commits. Стратегия Node обновляет `package.json`;
-в корневом импортере pnpm lockfile версия проекта отсутствует.
-[Manifest Release Please](https://github.com/googleapis/release-please/blob/v17.6.0/docs/manifest-releaser.md).
+Штатная команда `npm version --no-git-tag-version` задаёт версию перед сборкой.
+В корневом импортере pnpm lockfile версия проекта отсутствует. Тег указывает
+на исходный SHA `main`; значение SemVer запечено в проверенный образ.
 
 Сериализация ручных выпусков защищает `latest` при параллельных запусках.
 Перед обновлением `latest` job сверяется с последним GitHub Release,

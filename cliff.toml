@@ -1,0 +1,16 @@
+[git]
+tag_pattern = '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+conventional_commits = true
+protect_breaking_commits = true
+commit_parsers = [
+  { message = '^feat[(:!]', group = "Возможности" },
+  { message = '^fix[(:!]', group = "Исправления" },
+  { message = '^perf[(:!]', group = "Производительность" },
+  { message = '^revert[(:!]', group = "Откаты" },
+  { message = ".*", group = "Несовместимые изменения", skip = true },
+]
+
+[bump]
+initial_tag = "v0.2.0"
+features_always_bump_minor = true
+breaking_always_bump_major = false

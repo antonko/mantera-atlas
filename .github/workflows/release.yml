@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Git-тег существующего релиза для восстановления публикации (обычно пусто)
+        description: Для нового релиза оставьте пустым. Для повтора укажите тег vX.Y.Z.
         type: string
         required: false
 permissions:
@@ -16,27 +16,41 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    permissions:
-      contents: write
-      issues: write
-      pull-requests: write
     outputs:
-      tag: ${{ steps.release.outputs.tag_name || steps.recover.outputs.tag }}
-      sha: ${{ steps.release.outputs.sha || steps.recover.outputs.sha }}
+      tag: ${{ steps.prepare.outputs.tag || steps.recover.outputs.tag }}
+      sha: ${{ steps.prepare.outputs.sha || steps.recover.outputs.sha }}
     steps:
-      - name: Выпустить слитый релизный PR
-        id: release
+      - uses: actions/checkout@v6
         if: inputs.tag == ''
-        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
         with:
-          target-branch: main
-          skip-github-pull-request: true
-      - name: Подготовить релизный PR
-        if: inputs.tag == '' && steps.release.outputs.release_created != 'true'
-        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        if: inputs.tag == ''
         with:
-          target-branch: main
-          skip-github-release: true
+          tool: git-cliff@2.14.2
+          fallback: none
+      - name: Версия и changelog
+        id: prepare
+        if: inputs.tag == ''
+        run: |
+          tag=$(git-cliff --offline --no-exec --use-branch-tags --bumped-version)
+          if [[ -z "$tag" ]] || git show-ref --verify --quiet "refs/tags/$tag"; then
+            echo 'Изменений для нового релиза нет.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git-cliff --offline --no-exec --use-branch-tags --unreleased --tag "$tag" \
+            --strip header --output "$RUNNER_TEMP/release-notes.md"
+          test -s "$RUNNER_TEMP/release-notes.md"
+          printf 'tag=%s\nsha=%s\n' "$tag" "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - if: steps.prepare.outputs.tag != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/release-notes.md
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
       - name: Найти выпущенный релиз
         id: recover
         if: inputs.tag != ''
@@ -55,7 +69,7 @@ jobs:
             echo '::error::Для этого тега нужен опубликованный стабильный GitHub Release.'
             exit 1
           fi
-          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$tag" --jq .sha)
           printf 'tag=%s\nsha=%s\n' "$tag" "$sha" >> "$GITHUB_OUTPUT"
   check:
     needs: release
@@ -69,12 +83,34 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      contents: read
+      contents: write
       packages: write
     steps:
       - uses: actions/download-artifact@v8
         with:
           name: atlas-image
+      - if: inputs.tag == ''
+        uses: actions/download-artifact@v8
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}
+      - name: Git-тег и GitHub Release
+        if: inputs.tag == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.release.outputs.tag }}
+          RELEASE_SHA: ${{ needs.release.outputs.sha }}
+        run: |
+          if ! gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null; then
+            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+              --target "$RELEASE_SHA" --title "$RELEASE_TAG" \
+              --notes-file "$RUNNER_TEMP/release-notes.md"
+          fi
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$RELEASE_TAG" --jq .sha)
+          if [[ "$sha" != "$RELEASE_SHA" ]]; then
+            echo '::error::Git-тег указывает на другой коммит.'
+            exit 1
+          fi
       - name: Публикация проверенного образа в GHCR
         env:
           GH_TOKEN: ${{ github.token }}

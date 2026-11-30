@@ -59,21 +59,18 @@ pg_restore --dbname='service=atlas_restore' --exit-on-error --single-transaction
 
 ## Релиз
 
-1. В GitHub откройте **Actions → Релиз Atlas → Run workflow**, выберите
-   `main` и оставьте поле `tag` пустым. Release Please подготовит или
-   обновит PR с версией и `CHANGELOG.md` по Conventional Commits.
-2. Проверьте PR и слейте его после успешного `check`. GitHub может попросить
-   одобрить запуск проверок на PR, созданном встроенным токеном.
-3. Снова нажмите **Run workflow** на `main`. Появятся GitHub Release и Git-тег
-   `vX.Y.Z`. Workflow соберёт образ из коммита релиза, проверит его и
-   опубликует в GHCR как `X.Y.Z` и `latest`. Версия сборки видна в подвале Atlas.
+В GitHub откройте **Actions → Релиз Atlas → Run workflow**, выберите `main`
+и оставьте поле `tag` пустым. `git-cliff` рассчитает SemVer и changelog по
+Conventional Commits, а workflow соберёт и проверит образ. После успешных
+проверок появятся GitHub Release с changelog, Git-тег `vX.Y.Z` и образ в GHCR
+с тегами `X.Y.Z` и `latest`. Версия сборки видна в подвале Atlas.
 
-Перед первым запуском включите
-**Settings → Actions → General → Workflow permissions → Allow GitHub Actions to create and approve pull requests**.
+Релиз использует встроенный токен с правами на создание тегов, GitHub Release и запись в GHCR.
 У пакета GHCR должен быть доступ этого репозитория на запись через **Manage Actions access**.
-Исходную версию задаёт [.release-please-manifest.json](../.release-please-manifest.json). Пока версия ниже 1.0, несовместимое
-изменение увеличивает minor. Пустой повторный запуск без изменений не создаёт
-второй релиз. Публикация образа запускается только из релизного workflow.
+Первую публичную версию `v0.2.0` и правила расчёта задаёт [cliff.toml](../cliff.toml).
+Дальше версия считается по тегам в истории `main`. Пока версия ниже 1.0,
+несовместимое изменение увеличивает minor. Повторный запуск без изменений
+для новой версии завершится сообщением об отсутствии релиза.
 
 ```sh
 docker pull ghcr.io/antonko/mantera-atlas:latest
@@ -82,8 +79,7 @@ docker pull ghcr.io/antonko/mantera-atlas:latest
 Для закрепления версии укажите числовой тег образа. Деплой выполняется отдельно
 по порядку запуска production-образа выше.
 
-При сбое сборки или публикации после создания GitHub Release используйте
-**Re-run failed jobs**. Если исходный запуск недоступен, запустите
-**Релиз Atlas** с его Git-тегом в поле `tag`. Workflow заново проверит и
-опубликует образ этого релиза. `latest` обновляется только для последнего
-GitHub Release и только после публикации его версионного образа.
+При временном сбое используйте **Re-run failed jobs**. Чтобы восстановить образ
+существующего GitHub Release, запустите **Релиз Atlas** с его Git-тегом в поле
+`tag`. Workflow заново проверит и опубликует образ этого релиза. `latest`
+обновляется для последнего GitHub Release после публикации его версионного образа.
