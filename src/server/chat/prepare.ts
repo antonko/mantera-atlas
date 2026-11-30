@@ -73,14 +73,28 @@ export async function prepareChange(
     data: Omit<ChatProposal, 'id' | 'expires' | 'signature' | 'confirmation'>,
   ): ChatResponse {
     let sensitive = false;
-    const args = JSON.stringify(data.arguments, (_, value: unknown) => {
+    function inspect(_: string, value: unknown) {
       if (typeof value === 'string' && redact(value) !== value)
         sensitive = true;
       return value;
-    });
-    if (sensitive || redact(data.consequences) !== data.consequences)
+    }
+    const args = JSON.stringify(data.arguments, inspect);
+    const preview =
+      typeof data.consequences === 'string'
+        ? data.consequences
+        : data.consequences
+            .flatMap(({ title, rows }) => [
+              title,
+              ...rows.map(({ field, before, after }) =>
+                before === undefined
+                  ? `${field}: ${after}`
+                  : `${field}: ${before} → ${after}`,
+              ),
+            ])
+            .join('\n');
+    if (sensitive || redact(preview) !== preview)
       return clarify('Укажи поручение без учётных данных.');
-    if (data.consequences.length > 12000 || args.length > 30000)
+    if (preview.length > 12000 || args.length > 30000)
       return clarify('Сократи поручение или раздели пакет.');
     const proposal = signProposal(token, {
       ...data,

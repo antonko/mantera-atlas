@@ -20,6 +20,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { entityOperation, loadEntityHistory } from '@/app/catalog/actions';
+import { fieldLabels } from '@/catalog-field-labels';
 import {
   type CatalogEvent as AuditEvent,
   entityLabels,
@@ -29,7 +30,7 @@ import {
 import { ContentState } from '../ui/content-state';
 import styles from './hostings.module.css';
 import { actionLabels } from './labels';
-import { fieldLabels, SnapshotDiff } from './snapshot-diff';
+import { SnapshotDiff } from './snapshot-diff';
 
 const eventTime = new Intl.DateTimeFormat('ru-RU', {
   dateStyle: 'medium',

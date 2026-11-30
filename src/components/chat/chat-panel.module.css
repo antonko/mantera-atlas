@@ -33,13 +33,39 @@
   overflow-wrap: anywhere;
 }
 
-.plan {
-  padding: var(--mantine-spacing-sm);
-  border-inline-start: 2px solid var(--atlas-accent);
+.proposal {
+  width: 100%;
+  table-layout: fixed;
+  font-size: var(--mantine-font-size-sm);
+}
+
+.proposal caption {
+  margin: 0 0 var(--mantine-spacing-xs);
+  color: var(--mantine-color-text);
+  font-weight: 600;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.proposal thead {
   background: var(--atlas-well);
 }
 
-.plan,
+.proposal th,
+.proposal td {
+  vertical-align: top;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.proposal th[scope="row"] {
+  font-weight: 500;
+}
+
+.proposal thead th:first-child {
+  width: 30%;
+}
+
 .text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

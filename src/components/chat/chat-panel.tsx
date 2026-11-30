@@ -8,6 +8,7 @@ import {
   Drawer,
   Group,
   Stack,
+  Table,
   Text,
   Textarea,
 } from '@mantine/core';
@@ -45,11 +46,66 @@ type Turn = {
   result?: ChatResponse;
   preview?: string;
   pending?: { kind: 'execute' | 'cancel'; proposal: ChatProposal };
-  consequence?: string;
+  consequence?: ChatProposal['consequences'];
   changedPlan?: boolean;
 };
 type Props = { session: string; context: ChatContext; location: string };
 type DecisionMode = 'initial' | 'status' | 'retry';
+
+function ProposalPreview({
+  consequences,
+  saved,
+}: {
+  consequences: ChatProposal['consequences'];
+  saved?: boolean;
+}) {
+  if (typeof consequences === 'string')
+    return <Text className={styles.text}>{consequences}</Text>;
+
+  return (
+    <Stack gap="xs">
+      {consequences.map(({ title, rows }) => {
+        if (!rows.length)
+          return (
+            <Text className={styles.text} key={title}>
+              {title}
+            </Text>
+          );
+        const comparison = rows.some((row) => row.before !== undefined);
+        return (
+          <Table
+            key={title}
+            className={styles.proposal}
+            withTableBorder
+            captionSide="top"
+            verticalSpacing="xs"
+            horizontalSpacing="xs"
+          >
+            <Table.Caption>{title}</Table.Caption>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th scope="col">Поле</Table.Th>
+                {comparison && <Table.Th scope="col">Было</Table.Th>}
+                <Table.Th scope="col">
+                  {comparison ? (saved ? 'Стало' : 'Станет') : 'Значение'}
+                </Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {rows.map(({ field, before, after }) => (
+                <Table.Tr key={field}>
+                  <Table.Th scope="row">{field}</Table.Th>
+                  {comparison && <Table.Td>{before}</Table.Td>}
+                  <Table.Td>{after}</Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        );
+      })}
+    </Stack>
+  );
+}
 
 export function ChatPanel({ session, context, location }: Props) {
   const [opened, { open, close }] = useDisclosure(false);
@@ -225,7 +281,7 @@ export function ChatPanel({ session, context, location }: Props) {
     update(id, {
       pending,
       result: undefined,
-      consequence: `Изменение сохранено. ${pending.proposal.consequences}`,
+      consequence: pending.proposal.consequences,
     });
     let receipt =
       mode === 'initial'
@@ -283,11 +339,25 @@ export function ChatPanel({ session, context, location }: Props) {
     const draft =
       last?.result?.kind === 'clarification' ? last.result.draft : undefined;
     const history = turns.slice(-3).flatMap((turn) => {
+      const { consequence } = turn;
       const reply =
         turn.result && 'text' in turn.result
           ? turn.result.text
           : turn.result?.kind === 'saved'
-            ? turn.consequence
+            ? `Изменение сохранено. ${
+                Array.isArray(consequence)
+                  ? consequence
+                      .map(({ title, rows }) =>
+                        [
+                          title,
+                          ...rows.map(
+                            ({ field, after }) => `${field}: ${after}`,
+                          ),
+                        ].join('\n'),
+                      )
+                      .join('\n\n')
+                  : (consequence ?? '')
+              }`
             : undefined;
       return [
         { role: 'user' as const, text: turn.text.slice(0, 4000) },
@@ -414,15 +484,9 @@ export function ChatPanel({ session, context, location }: Props) {
                             Каталог изменился. Проверь обновлённый план.
                           </Alert>
                         )}
-                        <Text
-                          className={
-                            turn.result.proposal.operation === 'apply_changes'
-                              ? styles.plan
-                              : styles.text
-                          }
-                        >
-                          {turn.result.proposal.consequences}
-                        </Text>
+                        <ProposalPreview
+                          consequences={turn.result.proposal.consequences}
+                        />
                         <Group>
                           <Button
                             disabled={busy}
@@ -454,9 +518,16 @@ export function ChatPanel({ session, context, location }: Props) {
                         </Group>
                       </Stack>
                     )}
-                    {turn.result?.kind === 'saved' && (
-                      <Text>{turn.consequence}</Text>
-                    )}
+                    {turn.result?.kind === 'saved' &&
+                      turn.consequence !== undefined && (
+                        <>
+                          <Text>Изменение сохранено.</Text>
+                          <ProposalPreview
+                            consequences={turn.consequence}
+                            saved
+                          />
+                        </>
+                      )}
                     {turn.result?.kind === 'cancelled' && (
                       <Text>Действие отменено.</Text>
                     )}

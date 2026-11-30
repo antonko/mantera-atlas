@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { POST } from '@/app/api/chat/route';
 import type { ChatProposal, ChatRequest } from '@/chat/contract';
@@ -181,7 +182,12 @@ test('renames the explicitly named product from a sentence and only patches the 
   expect(proposal).toMatchObject({
     operation: 'update_product',
     confirmation: true,
-    consequences: expect.stringContaining('SHOP Best'),
+    consequences: [
+      {
+        title: 'Продукт · «SHOP» (shop)',
+        rows: [{ field: 'Название', before: 'SHOP', after: 'SHOP Best' }],
+      },
+    ],
     arguments: {
       id: shop.id,
       expected_revision: 1,
@@ -249,7 +255,19 @@ test('explains an invalid slug and proposes both changes after the user accepts 
   });
   expect(result).toMatchObject({
     kind: 'proposal',
-    proposal: { confirmation: true, arguments: { id: shop.id, fields } },
+    proposal: {
+      confirmation: true,
+      arguments: { id: shop.id, fields },
+      consequences: [
+        {
+          title: 'Продукт · «SHOP» (shop)',
+          rows: [
+            { field: 'Название', before: 'SHOP', after: 'ТЕСТ' },
+            { field: 'Slug', before: 'shop', after: 'test' },
+          ],
+        },
+      ],
+    },
   });
   expect(await getEntity(pool, 'Product', shop.id)).toMatchObject({
     name: 'SHOP',
@@ -314,9 +332,13 @@ test('proposes a name derived from the open server and waits for confirmation', 
       kind: 'proposal',
       proposal: {
         confirmation: true,
-        consequences: expect.stringContaining(
-          'Название: "SHOP API 01" → "SHOP API"',
-        ),
+        consequences: [
+          {
+            rows: [
+              { field: 'Название', before: 'SHOP API 01', after: 'SHOP API' },
+            ],
+          },
+        ],
         arguments: {
           id: host.id,
           expected_revision: 1,
@@ -401,12 +423,15 @@ test('rejects ambiguous targets and enforces current write access and revision',
 
 test('detects tampering and replays a conflict with fresh state', async () => {
   const { object, actor, id, proposal } = await prepare();
+  assert(Array.isArray(proposal.consequences));
+  const consequences = structuredClone(proposal.consequences);
+  consequences[0].rows[0].after = 'Другое значение';
   expect(
     (
       await send({
         id,
         kind: 'execute',
-        proposal: { ...proposal, consequences: 'Другое действие' },
+        proposal: { ...proposal, consequences },
       })
     ).status,
   ).toBe(400);
@@ -633,7 +658,11 @@ test('applies a package atomically, reports a stale plan and records an unchange
     proposal: { confirmation: true },
   });
   expect(refreshed.proposal.id).not.toBe(staleId);
-  expect(refreshed.proposal.consequences).toContain('Из формы');
+  expect(refreshed.proposal.consequences).toContainEqual(
+    expect.objectContaining({
+      rows: [{ field: 'Описание', before: 'Из формы', after: 'Из пакета' }],
+    }),
+  );
   expect(await (await send({ kind: 'status', id: staleId })).json()).toEqual({
     kind: 'cancelled',
   });
@@ -798,7 +827,21 @@ test('creates in the explicitly named product and adds a relation with one revis
   };
   const cmd = 'Создай в продукте SHOP сервис SHOP Reports типа worker';
   const made = await instruction(cmd, candidate);
-  expect(made.kind).toBe('proposal');
+  expect(made).toMatchObject({
+    kind: 'proposal',
+    proposal: {
+      consequences: [
+        {
+          rows: [
+            { field: 'Название', after: 'SHOP Reports' },
+            { field: 'Вид', after: 'worker' },
+            { field: 'Продукт', after: '«SHOP» (shop)' },
+            { field: 'Slug', after: 'shop-reports' },
+          ],
+        },
+      ],
+    },
+  });
   const saved = await (
     await send({ kind: 'execute', id: made.id, proposal: made.proposal })
   ).json();
@@ -844,7 +887,27 @@ test('creates in the explicitly named product and adds a relation with one revis
     },
     id,
   );
-  expect(edit.kind).toBe('proposal');
+  expect(edit).toMatchObject({
+    kind: 'proposal',
+    proposal: {
+      consequences: [
+        {
+          rows: [
+            {
+              field: 'Описание',
+              before: 'Не задано',
+              after: 'Отчёты о заказах',
+            },
+            {
+              field: 'Ресурсы данных',
+              before: 'Нет связи',
+              after: expect.stringContaining('Обязательная связь: Да'),
+            },
+          ],
+        },
+      ],
+    },
+  });
   await send({ kind: 'execute', id: edit.id, proposal: edit.proposal });
   expect(await getEntity(pool, 'Service', id)).toMatchObject({
     description: 'Отчёты о заказах',
@@ -973,7 +1036,11 @@ test.each([false, true])(
     });
     expect(proposal.arguments.objects).toHaveLength(mixed ? 3 : 2);
     for (const service of [one, two])
-      expect(proposal.consequences).toContain(service.slug);
+      expect(proposal.consequences).toContainEqual(
+        expect.objectContaining({
+          title: expect.stringContaining(service.slug),
+        }),
+      );
     expect((await getEntity(pool, 'Service', one.id)).revision).toBe(1);
     const vote = { kind: 'execute' as const, id, proposal };
     const result = await (await send(vote)).json();

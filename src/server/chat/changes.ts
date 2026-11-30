@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { fieldLabels } from '@/catalog-field-labels';
 import type { ChatMessage, ChatProposal, ChatResponse } from '@/chat/contract';
 import {
   editableFields,
@@ -27,6 +28,47 @@ import { validationCorrections } from '@/server/domain/validation';
 import { signDraft, validDraft } from './proposal';
 
 const fieldsSchema = z.record(z.string(), z.json());
+type ProposalSection = Exclude<ChatProposal['consequences'], string>[number];
+
+const previewLabels: Record<string, string> = {
+  ...fieldLabels,
+  repository: 'Репозиторий',
+  repository_id: 'Репозиторий',
+  host: 'Сервер',
+  kubernetes_cluster: 'Kubernetes-кластер',
+  data_resource: 'Ресурс данных',
+  data_resource_id: 'Ресурс данных',
+  external_system: 'Внешняя система',
+  external_system_id: 'Внешняя система',
+  depends_on_service: 'Сервис',
+  depends_on_service_id: 'Сервис',
+  required: 'Обязательная связь',
+  purpose: 'Назначение',
+  protocol: 'Протокол',
+  runtime: 'Среда выполнения',
+  version: 'Версия',
+};
+
+function fieldLabel(key: string) {
+  if (Object.hasOwn(previewLabels, key)) return previewLabels[key];
+  if (Object.hasOwn(referenceTargets, `${key}_id`))
+    return previewLabels[`${key}_id`] ?? key;
+  return key;
+}
+
+function displayValue(value: unknown): string {
+  if (value == null || value === '') return 'Не задано';
+  if (typeof value === 'boolean') return value ? 'Да' : 'Нет';
+  if (Array.isArray(value))
+    return value.map(displayValue).join('\n\n') || 'Нет элементов';
+  if (typeof value === 'object')
+    return (
+      Object.entries(value)
+        .map(([key, item]) => `${fieldLabel(key)}: ${displayValue(item)}`)
+        .join('\n') || 'Не задано'
+    );
+  return String(value);
+}
 const single = z.strictObject({
   action: z.enum(['create', 'patch']),
   type: objectTypeSchema,
@@ -307,14 +349,16 @@ export async function prepareStructuredChange(
     }
     if (relation && (type !== 'Service' || action !== 'patch')) clarify();
     const confirmed = fieldsSchema.parse(fields);
+    const references = new Map<string, string>();
     for (const [key, value] of Object.entries(confirmed)) {
-      if (typeof value === 'string' && Object.hasOwn(referenceTargets, key))
-        fields[key] = (
-          await exact(
-            referenceTargets[key as keyof typeof referenceTargets],
-            value,
-          )
-        ).id;
+      if (typeof value === 'string' && Object.hasOwn(referenceTargets, key)) {
+        const found = await exact(
+          referenceTargets[key as keyof typeof referenceTargets],
+          value,
+        );
+        fields[key] = found.id;
+        references.set(found.id, `«${found.name}» (${found.slug})`);
+      }
       if (
         key === 'kind' &&
         typeof value === 'string' &&
@@ -347,10 +391,9 @@ export async function prepareStructuredChange(
           }),
         };
       }
-      for (const q of new Set([
-        String(fields.name),
-        String(fields.slug ?? generatedSlug(String(fields.name))),
-      ])) {
+      const values: Record<string, unknown> = checked.data;
+      const slug = values.slug ?? generatedSlug(String(values.name));
+      for (const q of new Set([String(values.name), String(slug)])) {
         if ((await search(type, q)).total)
           clarify('Объект с таким названием или slug уже существует.');
       }
@@ -358,7 +401,21 @@ export async function prepareStructuredChange(
         operation: op.name,
         arguments: z.record(z.string(), z.json()).parse(fields),
         revisions: [],
-        consequences: `Создать ${entityLabels[type]}: ${JSON.stringify(confirmed)}.`,
+        consequences: [
+          {
+            title: `${entityLabels[type]} · создание`,
+            rows: Object.keys({ ...confirmed, slug }).map((key) => ({
+              field: fieldLabel(key),
+              after: displayValue(
+                Object.hasOwn(referenceTargets, key)
+                  ? (references.get(String(values[key])) ?? values[key])
+                  : key === 'slug'
+                    ? slug
+                    : values[key],
+              ),
+            })),
+          },
+        ],
       });
     }
     if (!target) clarify();
@@ -377,7 +434,7 @@ export async function prepareStructuredChange(
       ? await read(entityCard(entry), { id: object.id })
       : await read(hostingCard, { id: object.id });
     const previous = editableFields(type, card);
-    let relationSummary = '';
+    let relationTarget: { id: string; label: string } | undefined;
     if (relation) {
       const def =
         serviceRelations[relation.field as keyof typeof serviceRelations];
@@ -393,7 +450,7 @@ export async function prepareStructuredChange(
         .array(z.record(z.string(), z.json()))
         .parse(previous[relation.field]);
       const old = rows.find((row) => row[def.key] === item.id);
-      relationSummary = `\n${relation.field}: «${item.name}» (${item.slug}), ${JSON.stringify({ required: relation.required, purpose: relation.purpose })}`;
+      relationTarget = { id: item.id, label: `«${item.name}» (${item.slug})` };
       const next = {
         ...old,
         [def.key]: item.id,
@@ -417,6 +474,58 @@ export async function prepareStructuredChange(
     });
     if (!checked.success)
       explainValidation(checked.error.issues, op.schema.shape, fields);
+    const values: Record<string, unknown> = checked.data;
+    const rows: ProposalSection['rows'] = [];
+    for (const key of Object.keys(fields)) {
+      const before = previous[key];
+      const after = values[key];
+      const isReference = Object.hasOwn(referenceTargets, key);
+      if (
+        typeof before === 'string' &&
+        isReference &&
+        !references.has(before)
+      ) {
+        const { items } = await search(
+          referenceTargets[key as keyof typeof referenceTargets],
+          before,
+        );
+        const found = items.find((item) => item.id === before);
+        if (found) references.set(before, `«${found.name}» (${found.slug})`);
+      }
+      if (relation && relationTarget && key === relation.field) {
+        const { key: targetKey } =
+          serviceRelations[relation.field as keyof typeof serviceRelations];
+        const { id, label } = relationTarget;
+        function selected(value: unknown) {
+          const item = z
+            .array(fieldsSchema)
+            .parse(value)
+            .find((row) => row[targetKey] === id);
+          if (!item) return 'Нет связи';
+          const attributes = Object.fromEntries(
+            Object.entries(item).filter(([field]) => field !== targetKey),
+          );
+          return Object.keys(attributes).length
+            ? `${label}\n${displayValue(attributes)}`
+            : label;
+        }
+        rows.push({
+          field: fieldLabel(key),
+          before: selected(before),
+          after: selected(after),
+        });
+      } else {
+        rows.push({
+          field: fieldLabel(key),
+          before: displayValue(
+            isReference ? (references.get(String(before)) ?? before) : before,
+          ),
+          after: displayValue(
+            isReference ? (references.get(String(after)) ?? after) : after,
+          ),
+        });
+      }
+    }
     return propose({
       operation: op.name,
       arguments: {
@@ -425,14 +534,12 @@ export async function prepareStructuredChange(
         fields: z.record(z.string(), z.json()).parse(fields),
       },
       revisions: [{ type, id: card.id, revision: card.revision }],
-      consequences:
-        [
-          `${entityLabels[type]} · «${card.name}» (${card.slug})`,
-          ...Object.entries(confirmed).map(
-            ([key, value]) =>
-              `${key === 'name' ? 'Название' : key}: ${JSON.stringify(previous[key])} → ${JSON.stringify(value)}`,
-          ),
-        ].join('\n') + relationSummary,
+      consequences: [
+        {
+          title: `${entityLabels[type]} · «${card.name}» (${card.slug})`,
+          rows,
+        },
+      ],
     });
   } catch (error) {
     if (error instanceof Clarification || error instanceof z.ZodError)
@@ -448,34 +555,22 @@ export async function prepareStructuredChange(
 }
 export function formatPlan(
   changes: Awaited<ReturnType<typeof catalogPlan.handler>>['changes'],
-) {
-  function value(input: unknown) {
-    return input === null
-      ? 'не задано'
-      : typeof input === 'string'
-        ? input
-        : JSON.stringify(input);
-  }
-  const fields: Record<string, string> = {
-    owner_team: 'Команда-владелец',
-    name: 'Название',
-    description: 'Описание',
-  };
-  return changes
-    .map((change) => {
-      const action = {
-        create: 'создание',
-        update: 'изменение',
-        unchanged: 'без изменений',
-      }[change.action];
-      const lines = Object.entries(change.fields).map(
-        ([key, diff]) =>
-          `${fields[key] ?? key}: ${value(diff.before)} → ${value(diff.after)}`,
-      );
-      return [
-        `${entityLabels[change.object_type]} · ${change.slug} · ${action}`,
-        ...lines,
-      ].join('\n');
-    })
-    .join('\n\n');
+): ProposalSection[] {
+  return changes.map((change) => {
+    const action = {
+      create: 'создание',
+      update: 'изменение',
+      unchanged: 'без изменений',
+    }[change.action];
+    return {
+      title: `${entityLabels[change.object_type]} · ${change.slug} · ${action}`,
+      rows: Object.entries(change.fields).map(([key, diff]) => ({
+        field: fieldLabel(key),
+        ...(change.action !== 'create' && {
+          before: displayValue(diff.before),
+        }),
+        after: displayValue(diff.after),
+      })),
+    };
+  });
 }

@@ -60,12 +60,22 @@ const revision = z.strictObject({
   id: z.uuid(),
   revision: z.number().int().positive(),
 });
+const proposalSection = z.strictObject({
+  title: z.string(),
+  rows: z.array(
+    z.strictObject({
+      field: z.string(),
+      before: z.string().optional(),
+      after: z.string(),
+    }),
+  ),
+});
 export const chatProposal = z.strictObject({
   id: z.uuid(),
   operation: z.string().regex(/^[a-z_]+$/),
   arguments: z.record(z.string(), z.json()),
   revisions: z.array(revision),
-  consequences: z.string().max(12000),
+  consequences: z.union([z.string().max(12000), z.array(proposalSection)]),
   confirmation: z.literal(true),
   batch: z
     .strictObject({
