@@ -168,6 +168,7 @@
 }
 .footer {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 0.75rem;
@@ -175,6 +176,18 @@
   padding: 1rem 0 0.25rem;
   font-size: 0.875rem;
   color: var(--atlas-muted);
+}
+.footer a {
+  display: inline-flex;
+  align-items: center;
+  color: var(--atlas-link);
+  text-decoration: underline;
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .footer a {
+    min-height: 2.75rem;
+  }
 }
 .skip {
   position: fixed;

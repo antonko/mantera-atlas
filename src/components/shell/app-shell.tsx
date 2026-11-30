@@ -194,7 +194,9 @@ export function AppShell({
           </ChatPageContext.Provider>
         </main>
         <footer className={styles.footer}>
-          <span>© Mantera Digital</span>
+          <a href="https://github.com/antonko/mantera-atlas">
+            Исходный код на GitHub
+          </a>
           <span>Версия {version}</span>
         </footer>
       </div>
