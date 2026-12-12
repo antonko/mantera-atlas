@@ -21,17 +21,19 @@
 ```sh
 docker build --target runner -t atlas:local .
 ATLAS_IMAGE=atlas:local
-docker run --rm --env-file /etc/atlas/production.env "$ATLAS_IMAGE" node dist/db-cli.cjs migrate
+docker run --rm --read-only --env-file /etc/atlas/production.env "$ATLAS_IMAGE" dist/db-cli.cjs migrate
 ```
 
 После успешной миграции запустите тот же образ. Пример рассчитан на reverse proxy на хосте.
 
 ```sh
-docker run -d --name atlas --restart unless-stopped --env-file /etc/atlas/production.env -p 127.0.0.1:3000:3000 "$ATLAS_IMAGE"
+docker run -d --name atlas --restart unless-stopped --read-only --env-file /etc/atlas/production.env -p 127.0.0.1:3000:3000 "$ATLAS_IMAGE"
 curl --retry 10 --retry-connrefused -fsS http://127.0.0.1:3000/api/health
 ```
 
 Health выполняет `SELECT 1`. Отдельно откройте каталог через внешний адрес, проверьте вход читателем, сохранение редактором и автора в «Изменениях». При HTTP 503 от health ищите `DB_UNAVAILABLE` в `docker logs atlas`. При ошибке миграции смотрите вывод завершившейся команды (`DB_COMMAND_FAILED`).
+
+Production-образ не содержит shell, поэтому `docker exec atlas sh` недоступен. Для временной локальной диагностики можно собрать отдельный образ на `gcr.io/distroless/nodejs26-debian13:debug-nonroot`; не публикуйте и не используйте его в production.
 
 Корпоративная проверка остаётся открытой в отчётах проекта. При приёмке снимите группу редактора и проверьте веб-доступ и MCP после истечения пятиминутного окна. [Приёмка SSO](../specs/029-add-sso/verification.md) · [Приёмка MCP](../specs/031-mcp-token-access/verification.md)
 

@@ -21,21 +21,13 @@ FROM deps AS builder
 COPY . .
 RUN pnpm build
 
-FROM base AS runner
-ENV NODE_ENV=production APP_ENV=production HOSTNAME=0.0.0.0 PORT=3000
-# Bookworm security updates and npm that vendors fixed brace-expansion and undici.
-RUN apt-get update \
- && apt-get install -y --no-install-recommends --only-upgrade \
-    libpam-modules libpam-modules-bin libpam-runtime libpam0g libzstd1 \
- && rm -rf /var/lib/apt/lists/* \
- && npm install -g npm@12.2.3 \
- && rm -rf /root/.npm
-RUN groupadd --system --gid 1001 atlas && useradd --system --uid 1001 --gid atlas atlas
-COPY --from=builder --chown=atlas:atlas /app/.next/standalone ./
-COPY --from=builder --chown=atlas:atlas /app/.next/static ./.next/static
-COPY --from=builder --chown=atlas:atlas /app/dist/db-cli.cjs ./dist/db-cli.cjs
+FROM gcr.io/distroless/nodejs26-debian13:nonroot@sha256:98f3e55809fbef854a14bbcfc7a83e70906ff818643b60ff1c997a1c9ff49ac9 AS runner
+WORKDIR /app
+ENV NEXT_TELEMETRY_DISABLED=1 NODE_ENV=production APP_ENV=production HOSTNAME=0.0.0.0 PORT=3000
+COPY --from=builder /app/.next/standalone ./
+COPY --from=builder /app/.next/static ./.next/static
+COPY --from=builder /app/dist/db-cli.cjs ./dist/db-cli.cjs
 COPY --from=builder /app/src/server/db/migrations ./src/server/db/migrations
-USER atlas
 EXPOSE 3000
-HEALTHCHECK --interval=10s --timeout=4s --start-period=10s CMD node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
-CMD ["node", "server.js"]
+HEALTHCHECK --interval=10s --timeout=4s --start-period=10s CMD ["/nodejs/bin/node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+CMD ["server.js"]

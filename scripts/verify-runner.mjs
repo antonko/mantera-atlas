@@ -23,6 +23,7 @@ const info = JSON.parse(docker(['inspect', db]))[0];
 const network = Object.keys(info.NetworkSettings.Networks)[0];
 const common = [
   '--rm',
+  '--read-only',
   '--network',
   network,
   '-e',
@@ -31,7 +32,7 @@ const common = [
   'APP_ENV',
 ];
 for (let i = 0; i < 2; i++)
-  docker(['run', ...common, image, 'node', 'dist/db-cli.cjs', 'migrate']);
+  docker(['run', ...common, image, 'dist/db-cli.cjs', 'migrate']);
 const name = `atlas-runner-verify-${process.pid}`;
 let started = false;
 try {
@@ -78,17 +79,23 @@ try {
     ).status,
     200,
   );
-  const uid = docker(['exec', name, 'id', '-u']).trim();
-  assert.notEqual(uid, '0');
   docker([
     'exec',
     name,
-    'node',
+    '/nodejs/bin/node',
     '-e',
-    "const fs=require('fs');for(const p of ['node_modules/typescript','node_modules/vitest','node_modules/drizzle-kit','dist/db-reset.cjs','scripts/docker/oidc.json','.env'])if(fs.existsSync(p))process.exit(1)",
+    'process.exit(process.getuid() === 0 ? 1 : 0)',
   ]);
+  docker([
+    'exec',
+    name,
+    '/nodejs/bin/node',
+    '-e',
+    "const fs=require('fs');for(const p of ['/bin/sh','node_modules/typescript','node_modules/vitest','node_modules/drizzle-kit','dist/db-reset.cjs','scripts/docker/oidc.json','.env'])if(fs.existsSync(p))process.exit(1)",
+  ]);
+  assert.doesNotMatch(docker(['logs', name]), /EROFS/);
   console.log(
-    'PASS: same runner migrates twice, HTTP page/health/static assets, non-root UID, no dev tools/secrets',
+    'PASS: read-only distroless runner migrates twice, serves HTTP page/health/static assets, runs non-root, has no shell/dev tools/secrets',
   );
 } finally {
   if (started) docker(['stop', name]);

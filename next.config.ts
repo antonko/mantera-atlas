@@ -8,6 +8,9 @@ const config: NextConfig = {
     },
   },
   output: 'standalone',
+  experimental: {
+    isrFlushToDisk: false,
+  },
   agentRules: false,
   poweredByHeader: false,
 };
