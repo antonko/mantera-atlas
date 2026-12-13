@@ -1,11 +1,12 @@
 'use client';
 
-import { Button, Kbd, Text } from '@mantine/core';
+import { Button, getDefaultZIndex, Kbd, Select, Text } from '@mantine/core';
 import { useDebouncedCallback, useReducedMotion } from '@mantine/hooks';
 import { createSpotlight, Spotlight } from '@mantine/spotlight';
 import { MagnifyingGlassIcon } from '@phosphor-icons/react/dist/ssr/MagnifyingGlass';
 import { useRef, useState } from 'react';
 import { loadCatalogSearch } from '@/app/catalog/actions';
+import { archiveOptions } from '@/components/hostings/labels';
 import {
   catalogSearchMaxLength,
   entityLabels,
@@ -32,16 +33,17 @@ export function CatalogSpotlight({
   onNavigate: (href: string) => void;
 }) {
   const [query, setQuery] = useState('');
+  const [archive, setArchive] = useState('active');
   const [results, setResults] = useState<SearchResult | 'error' | null>(null);
   const [selected, setSelected] = useState(-1);
   const requestId = useRef(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const reducedMotion = useReducedMotion();
 
-  async function load(q: string) {
+  async function load(q: string, mode: string) {
     const request = ++requestId.current;
     try {
-      const response = await loadCatalogSearch(q);
+      const response = await loadCatalogSearch(q, mode);
       if (request === requestId.current)
         setResults(response.ok ? response.value : 'error');
     } catch {
@@ -57,7 +59,7 @@ export function CatalogSpotlight({
     ++requestId.current;
     loadAfterTyping.cancel();
     setResults(null);
-    if (value.trim()) loadAfterTyping(value.trim());
+    if (value.trim()) loadAfterTyping(value.trim(), archive);
   }
 
   // shortcut: Spotlight 9.8 updates its selection without notifying React, revisit when the store publishes keyboard changes
@@ -109,6 +111,7 @@ export function CatalogSpotlight({
         <Kbd className={styles.shortcut}>⌘ / Ctrl K</Kbd>
       </Button>
       <Spotlight.Root
+        yOffset="min(5rem, 3dvh)"
         store={searchStore}
         query={query}
         onQueryChange={(value) => {
@@ -117,6 +120,7 @@ export function CatalogSpotlight({
         }}
         onSpotlightClose={() => {
           changeQuery('');
+          setArchive('active');
           setSelected(-1);
         }}
         clearQueryOnClose={false}
@@ -143,6 +147,22 @@ export function CatalogSpotlight({
           onKeyDown={(event) => {
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp')
               syncSelection();
+          }}
+        />
+        <Select
+          aria-label="Архив"
+          comboboxProps={{ zIndex: getDefaultZIndex('max') + 1 }}
+          mx="sm"
+          my="xs"
+          data={archiveOptions}
+          allowDeselect={false}
+          value={archive}
+          onChange={(mode) => {
+            if (!mode) return;
+            setArchive(mode);
+            loadAfterTyping.cancel();
+            setResults(null);
+            if (term) void load(term, mode);
           }}
         />
         <Spotlight.ActionsList
@@ -205,7 +225,7 @@ export function CatalogSpotlight({
               onClick={() => {
                 inputRef.current?.focus();
                 setResults(null);
-                void load(term);
+                void load(term, archive);
               }}
             >
               Повторить

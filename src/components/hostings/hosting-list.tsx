@@ -1,5 +1,5 @@
 'use client';
-import { Badge, Button, Group, Pagination, Text } from '@mantine/core';
+import { Badge, Button, Group, Pagination, Select, Text } from '@mantine/core';
 import { MapPinIcon } from '@phosphor-icons/react/dist/ssr/MapPin';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -19,7 +19,7 @@ import {
 import type { hostingListSchema } from '@/server/domain/hosting-schema';
 import { ContentState } from '../ui/content-state';
 import styles from './hostings.module.css';
-import { hostingKindLabels } from './labels';
+import { archiveOptions, hostingKindLabels } from './labels';
 
 type HostingQuery = z.output<typeof entityQuerySchemas.Hosting>;
 
@@ -35,26 +35,13 @@ export function HostingList({
   summaries: Record<string, ListSummary>;
 }) {
   const router = useRouter();
-  const filter = [
-    archive === 'active'
-      ? 'Вне архива'
-      : archive === 'archived'
-        ? 'В архиве'
-        : null,
-    attention === 'required'
-      ? 'Требуют внимания'
-      : attention === 'clear'
-        ? 'Без отметки'
-        : null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
-  function pageHref(page: number) {
+  const filtered = archive !== 'active' || !!attention;
+  function pageHref(page: number, mode: string = archive) {
     const params = new URLSearchParams({
       page_size: String(data.page_size),
       page: String(page),
     });
-    if (archive !== 'all') params.set('archive', archive);
+    if (mode !== 'active') params.set('archive', mode);
     if (attention) params.set('attention', attention);
     return `/hostings?${params}`;
   }
@@ -65,14 +52,21 @@ export function HostingList({
         <Text size="sm" c="dimmed">
           Всего: {data.total}
         </Text>
-        {filter && (
-          <>
-            <Badge color="gray" tt="none">
-              {filter}
-            </Badge>
-            <Link href="/hostings">Сбросить фильтры</Link>
-          </>
+        <Select
+          aria-label="Архив"
+          data={archiveOptions}
+          value={archive}
+          allowDeselect={false}
+          onChange={(value) => {
+            if (value) router.replace(pageHref(1, value), { scroll: false });
+          }}
+        />
+        {attention && (
+          <Badge color="gray" tt="none">
+            {attention === 'required' ? 'Требуют внимания' : 'Без отметки'}
+          </Badge>
         )}
+        {filtered && <Link href="/hostings">Сбросить фильтры</Link>}
       </Group>
       {data.items.length === 0 ? (
         <>
@@ -86,9 +80,7 @@ export function HostingList({
             description={
               data.total
                 ? 'Вернитесь к первой странице списка.'
-                : filter
-                  ? 'Сбросьте фильтры, чтобы увидеть все площадки.'
-                  : 'Создайте площадку, чтобы наполнить каталог.'
+                : 'Попробуйте изменить фильтры.'
             }
           />
           {data.total > 0 && (

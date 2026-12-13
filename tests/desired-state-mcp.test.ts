@@ -5,6 +5,10 @@ import { createPool, getDatabasePool } from '@/server/db/client';
 import { applyMigrations } from '@/server/db/migrate';
 import { referenceTargets } from '@/server/domain/catalog';
 import {
+  catalogMutation,
+  objectList,
+} from '@/server/domain/catalog-operations';
+import {
   entityFieldsSchemas,
   objectTypes,
 } from '@/server/domain/catalog-schema';
@@ -235,25 +239,67 @@ test('search finds link domains, hostings by q and objects across types', async 
   expect(payload.result.serverInfo).toMatchObject({ version: '0.2.0' });
 });
 
+const repositoryUrl = `https://git.example.com/${'very-long-path/'.repeat(40)}catalog`;
+const catalogFields: Partial<Record<(typeof objectTypes)[number], object>> = {
+  Hosting: { hosting_kind: 'cloud-rental', provider: 'Selectel' },
+  DataResource: { kind: 'postgres' },
+  Host: {
+    hostname: 'host-production.example.com',
+    ip_addresses: ['192.0.2.10', '2001:db8::1'],
+  },
+  Repository: { url: repositoryUrl },
+  Service: { external_keys: [{ key: 'argocd:app/catalog' }] },
+};
+
+test('every MCP list filters archives before counting and paginating', async () => {
+  for (const type of objectTypes) {
+    const objects = ['old', 'new'].map((slug) => ({
+      object_type: type,
+      slug,
+      fields: {
+        name: 'Запись',
+        ...catalogFields[type],
+        ...(type === 'Repository'
+          ? { url: 'https://git.example.com/' + slug }
+          : {}),
+        ...(type === 'Service' ? { external_keys: [] } : {}),
+      },
+    }));
+    const planned = await plan(objects);
+    const result = await apply(objects, planned.plan_id);
+    const old = result.data.objects?.find((item) => item.slug === 'old');
+    if (!old) throw Error(type + ': ' + result.raw);
+    expect(
+      (
+        await call(catalogMutation(type, 'archive').name, {
+          id: old.id,
+          expected_revision: 1,
+        })
+      ).ok,
+    ).toBe(true);
+    const list = objectList(type).name;
+    expect((await call(list)).data).toMatchObject({
+      total: 1,
+      items: [{ slug: 'new' }],
+    });
+    expect((await call(list, { archive: 'archived' })).data).toMatchObject({
+      total: 1,
+      items: [{ slug: 'old' }],
+    });
+    expect(
+      (await call(list, { archive: 'all', page_size: 1, page: 2 })).data,
+    ).toMatchObject({ total: 2, items: [expect.anything()] });
+  }
+});
+
 test('web search ranks matches across all object types before limiting the page', async () => {
-  const repositoryUrl = `https://git.example.com/${'very-long-path/'.repeat(40)}catalog`;
-  const fieldsByType: Partial<Record<(typeof objectTypes)[number], object>> = {
-    Hosting: { hosting_kind: 'cloud-rental', provider: 'Selectel' },
-    DataResource: { kind: 'postgres' },
-    Host: {
-      hostname: 'host-production.example.com',
-      ip_addresses: ['192.0.2.10', '2001:db8::1'],
-    },
-    Repository: { url: repositoryUrl },
-    Service: { external_keys: [{ key: 'argocd:app/catalog' }] },
-  };
   const objects = [
     ...objectTypes.map((object_type) => ({
       object_type,
       slug: object_type.toLowerCase(),
       fields: {
         name: `${object_type} Каталог catalog`,
-        ...fieldsByType[object_type],
+        ...catalogFields[object_type],
       },
     })),
     ...Array.from({ length: 12 }, (_, index) => ({
@@ -281,13 +327,31 @@ test('web search ranks matches across all object types before limiting the page'
     ).ok,
   ).toBe(true);
 
-  const all = await call('search_catalog', { q: 'catalog' });
+  expect(await call('search_catalog', { q: 'partial-0' })).toMatchObject({
+    ok: true,
+    data: { total: 0 },
+  });
+  expect(
+    await call('search_catalog', { q: 'catalog', archive: 'archived' }),
+  ).toMatchObject({
+    ok: true,
+    data: { total: 1, items: [{ slug: 'partial-0' }] },
+  });
+  const all = await call('search_catalog', { q: 'catalog', archive: 'all' });
   expect(all.ok).toBe(true);
   expect(new Set(all.data.items?.map((item) => item.object_type))).toEqual(
     new Set(objectTypes),
   );
   expect(all.data.items?.[0]).toMatchObject({ slug: 'partial-0' });
   expect(await loadCatalogSearch(' CATALOG ')).toMatchObject({
+    ok: true,
+    value: { total: objects.length - 1 },
+  });
+  expect(await loadCatalogSearch('partial-0')).toMatchObject({
+    ok: true,
+    value: { total: 0 },
+  });
+  expect(await loadCatalogSearch(' CATALOG ', 'all')).toMatchObject({
     ok: true,
     value: {
       total: objects.length,
@@ -309,7 +373,9 @@ test('web search ranks matches across all object types before limiting the page'
     ['argocd:app/catalog', 'service', null],
     ['partial-0', 'partial-0', expect.any(String)],
   ] as const) {
-    expect(await loadCatalogSearch(query)).toMatchObject({
+    expect(
+      await loadCatalogSearch(query, archived_at ? 'archived' : 'active'),
+    ).toMatchObject({
       ok: true,
       value: { total: 1, items: [{ slug, archived_at }] },
     });
@@ -337,8 +403,18 @@ test('batch lookup resolves 40 exact keys including archived and missing ones', 
     'SYSTEM:item/1',
     'system:item /1',
   ];
-  const lookup = (await call('find_objects_by_external_keys', { keys }))
-    .data as unknown as {
+  expect(
+    await call('find_objects_by_external_keys', {
+      keys: keys.slice(0, 2),
+      archive: 'archived',
+    }),
+  ).toMatchObject({
+    ok: true,
+    data: { items: [{ object: { slug: 'object-0' } }, { object: null }] },
+  });
+  const lookup = (
+    await call('find_objects_by_external_keys', { keys, archive: 'all' })
+  ).data as unknown as {
     items: { key: string; object: { slug: string; archived_at: unknown } }[];
   };
   expect(lookup.items).toHaveLength(40);

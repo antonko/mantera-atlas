@@ -158,7 +158,6 @@ export async function prepareStructuredChange(
       q,
       object_type: type,
       exact: true,
-      archive: 'all',
       page_size: 10,
     });
   }

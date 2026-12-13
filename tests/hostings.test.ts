@@ -254,7 +254,13 @@ test('slug and external key conflicts include owner, archive retains uniqueness'
   await expect(createHosting(pool, base, context)).rejects.toMatchObject({
     body: { code: 'SLUG_CONFLICT', message: expect.stringContaining('архив') },
   });
-  const all = await listHostings(pool);
+  expect((await listHostings(pool)).items).toEqual([other]);
+  expect(
+    (await listHostings(pool, { archive: 'archived' })).items.map(
+      (item) => item.id,
+    ),
+  ).toEqual([account.id]);
+  const all = await listHostings(pool, { archive: 'all' });
   expect(all.total).toBe(2);
   expect(all.items.find((item) => item.id === account.id)).toMatchObject({
     archived_at: expect.any(String),

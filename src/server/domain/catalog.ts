@@ -230,7 +230,7 @@ async function externalKeyOwner(connection: Connection, key: string) {
 }
 
 export async function findEntitiesByExternalKeys(pool: Pool, input: unknown) {
-  const { keys } = externalKeysQuerySchema.parse(input);
+  const { keys, archive } = externalKeysQuerySchema.parse(input);
   const { rows } = await pool.query<{
     key: string;
     id: string;
@@ -238,8 +238,10 @@ export async function findEntitiesByExternalKeys(pool: Pool, input: unknown) {
     slug: string;
     archived_at: Date | null;
   }>(
-    'SELECT k.key, c.id, c.object_type, c.slug, c.archived_at FROM external_keys k JOIN catalog_objects c ON c.object_type=k.object_type AND c.id=k.object_id WHERE k.key=ANY($1::text[])',
-    [keys],
+    `SELECT k.key, c.id, c.object_type, c.slug, c.archived_at
+     FROM external_keys k JOIN catalog_objects c ON c.object_type=k.object_type AND c.id=k.object_id
+     WHERE k.key=ANY($1::text[]) AND ($2='all' OR (c.archived_at IS NULL)=($2='active'))`,
+    [keys, archive],
   );
   const owners = new Map(
     rows.map(({ key, archived_at, ...owner }) => [

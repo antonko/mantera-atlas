@@ -1,3 +1,9 @@
+export const archiveOptions = [
+  { value: 'active', label: 'Без архивных' },
+  { value: 'archived', label: 'Только архивные' },
+  { value: 'all', label: 'Все записи' },
+];
+
 export const hostingKindLabels = {
   'cloud-rental': 'Аренда облака',
   owned: 'Собственная площадка',

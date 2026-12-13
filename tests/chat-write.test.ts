@@ -11,7 +11,12 @@ import {
 } from '@/server/db/auth';
 import { createPool, getDatabasePool } from '@/server/db/client';
 import { applyMigrations } from '@/server/db/migrate';
-import { createEntity, getEntity, updateEntity } from '@/server/domain/catalog';
+import {
+  createEntity,
+  getEntity,
+  operateEntity,
+  updateEntity,
+} from '@/server/domain/catalog';
 import { attempt, loginAs, setTestCookie } from './auth-fixtures';
 import { callTool, clearCatalog, testEditor } from './catalog-fixtures';
 import { chatProvider } from './chat-provider';
@@ -553,6 +558,55 @@ test('returns an unsupported deletion attempt to the model for explanation', asy
   expect(await getEntity(pool, 'Host', host.id)).toMatchObject({
     revision: 1,
     archived_at: null,
+  });
+});
+
+test('chat edits the active namesake and restores the archived one by name', async () => {
+  const actor = await testEditor(pool);
+  const name = 'Двойник';
+  const archived = await createEntity(
+    pool,
+    'Service',
+    { name, slug: 'old-twin' },
+    actor,
+  );
+  await operateEntity(
+    pool,
+    'Service',
+    archived.id,
+    'archive',
+    { expected_revision: 1 },
+    actor,
+  );
+  const active = await createEntity(
+    pool,
+    'Service',
+    { name, slug: 'new-twin' },
+    actor,
+  );
+  for (const [text, change] of [
+    [
+      'Измени описание сервиса Двойник на Новое',
+      { action: 'patch', fields: { description: 'Новое' } },
+    ],
+    ['Верни Двойник из архива', { action: 'restore' }],
+  ] as const) {
+    const id = crypto.randomUUID();
+    const proposal = await propose(text, id, {
+      ...change,
+      type: 'Service',
+      target: name,
+    });
+    expect(
+      await (await send({ kind: 'execute', id, proposal })).json(),
+    ).toMatchObject({ kind: 'saved' });
+  }
+  expect(await getEntity(pool, 'Service', active.id)).toMatchObject({
+    description: 'Новое',
+  });
+  expect(await getEntity(pool, 'Service', archived.id)).toMatchObject({
+    archived_at: null,
+    revision: 3,
   });
 });
 

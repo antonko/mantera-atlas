@@ -371,7 +371,7 @@ test('MCP finds exact keys across catalog types and preserves omitted keys', asy
   ).resolves.toMatchObject({ ok: true });
   await expect(findKey({ key })).resolves.toMatchObject({
     ok: true,
-    data: { ...lookup, archived_at: expect.any(String) },
+    data: null,
   });
 });
 

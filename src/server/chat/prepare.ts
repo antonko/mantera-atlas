@@ -161,7 +161,7 @@ export async function prepareChange(
       q: target,
       object_type: type,
       exact: true,
-      archive: 'all',
+      archive: action === 'restore' ? 'archived' : 'active',
       page_size: 10,
     });
     if (found.total !== 1)

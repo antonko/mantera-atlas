@@ -67,7 +67,14 @@ export const externalKeySchema = z
     (value) => new TextEncoder().encode(value).length <= 2400,
     'Внешний ключ не должен превышать 2400 байт',
   );
+export const archiveFilterSchema = z
+  .enum(['active', 'archived', 'all'])
+  .default('active')
+  .describe(
+    'Без архивных (active) по умолчанию, только архивные (archived) или все записи (all).',
+  );
 export const externalKeysQuerySchema = z.strictObject({
+  archive: archiveFilterSchema,
   keys: z
     .array(externalKeySchema)
     .min(1)

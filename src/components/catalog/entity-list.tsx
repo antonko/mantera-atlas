@@ -28,6 +28,7 @@ import {
   useTransition,
 } from 'react';
 import {
+  archiveOptions,
   clusterManagementLabels,
   criticalityLabels,
   dataResourceKindLabels,
@@ -64,6 +65,15 @@ export type CatalogListResult =
       placements: RelationOptions;
     }
   | { error: string; canReset: boolean };
+
+function isFilterSet(key: string, value: string) {
+  return (
+    Boolean(value) &&
+    key !== 'page' &&
+    key !== 'page_size' &&
+    !(key === 'archive' && value === 'active')
+  );
+}
 
 export function EntityList({
   type,
@@ -114,9 +124,8 @@ export function EntityList({
     return `${entityPaths[type]}?${params}`;
   }
   const paginationDisabled = pending || (filters.q ?? '') !== (active.q ?? '');
-  const filtered = Object.entries(active).some(
-    ([key, value]) =>
-      !['page', 'page_size'].includes(key) && value && value !== 'all',
+  const filtered = Object.entries(active).some(([key, value]) =>
+    isFilterSet(key, value),
   );
   const advancedCount = [
     'archive',
@@ -130,13 +139,10 @@ export function EntityList({
     'owner_team_id',
     'product_id',
     'customer_organization_id',
-  ].filter((key) => filters[key] && filters[key] !== 'all').length;
+  ].filter((key) => isFilterSet(key, filters[key])).length;
   const canReset =
     filtered ||
-    Object.entries(filters).some(
-      ([key, value]) =>
-        !['page', 'page_size'].includes(key) && value && value !== 'all',
-    );
+    Object.entries(filters).some(([key, value]) => isFilterSet(key, value));
   const queryString = new URLSearchParams(active).toString();
   useLayoutEffect(() => {
     // Ответ своего запроса не должен затирать текст, набранный во время загрузки.
@@ -205,12 +211,8 @@ export function EntityList({
   const archiveFilter = (
     <Select
       label="Архив"
-      data={[
-        { value: 'all', label: 'Все записи' },
-        { value: 'active', label: 'Без архивных' },
-        { value: 'archived', label: 'Только архивные' },
-      ]}
-      value={filters.archive ?? 'all'}
+      data={archiveOptions}
+      value={filters.archive ?? 'active'}
       onChange={(value) => change('archive', value)}
       allowDeselect={false}
     />
@@ -774,25 +776,11 @@ function EntityResults({
       ) : (
         <ContentState
           kind="empty"
-          title={
-            filtered
-              ? 'Ничего не найдено'
-              : {
-                  Team: 'Команд пока нет',
-                  Organization: 'Организаций пока нет',
-                  Product: 'Продуктов пока нет',
-                  Service: 'Сервисов пока нет',
-                  Host: 'Серверов пока нет',
-                  Repository: 'Репозиториев пока нет',
-                  DataResource: 'Ресурсов данных пока нет',
-                  KubernetesCluster: 'Kubernetes-кластеров пока нет',
-                  ExternalSystem: 'Внешних систем пока нет',
-                }[type]
-          }
+          title={filtered ? 'Ничего не найдено' : 'Нет записей вне архива'}
           description={
             filtered
               ? 'Измените или сбросьте фильтры.'
-              : 'Создайте первую запись.'
+              : 'Чтобы посмотреть архивные записи, измените фильтр «Архив».'
           }
         />
       )}

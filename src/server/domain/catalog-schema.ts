@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  archiveFilterSchema,
   attentionUpdateFields,
   createHostingSchema,
   criticalities,
@@ -376,7 +377,7 @@ const filters = listQuerySchema.extend({
     'required — требует внимания, clear — без отметки',
   ),
   q: z.string().trim().max(500).optional(),
-  archive: z.enum(['all', 'active', 'archived']).default('all'),
+  archive: archiveFilterSchema,
 });
 const organizationFilter = { organization_id: uuidSchema.optional() };
 export const teamQuerySchema = filters.extend(organizationFilter);

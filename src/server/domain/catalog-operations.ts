@@ -355,7 +355,7 @@ export const catalogOperations = [
   ]),
   reader(
     'find_objects_by_external_keys',
-    'Точное совпадение до 100 внешних ключей среди всех объектов, включая архивные. Для каждого ключа — ссылка на объект или null.',
+    'Точное совпадение до 100 внешних ключей с учётом фильтра archive. Для сверки перед импортом укажи archive=all. Для каждого ключа — ссылка на объект или null.',
     externalKeysQuerySchema,
     findEntitiesByExternalKeys,
   ),

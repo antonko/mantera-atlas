@@ -91,8 +91,12 @@ export async function loadChanges(input: unknown) {
   return run('loadChanges', () => listChanges(getDatabasePool(), input));
 }
 
-export async function loadCatalogSearch(q: unknown) {
+export async function loadCatalogSearch(q: unknown, archive?: unknown) {
   return run('loadCatalogSearch', () =>
-    searchCatalog(getDatabasePool(), { q, page_size: 10 }, 'relevance'),
+    searchCatalog(
+      getDatabasePool(),
+      { q, archive, page_size: 10 },
+      'relevance',
+    ),
   );
 }

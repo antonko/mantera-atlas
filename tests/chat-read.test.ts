@@ -10,7 +10,7 @@ import {
 import { revokeSession, sessionMarker, tokenHash } from '@/server/db/auth';
 import { createPool, getDatabasePool } from '@/server/db/client';
 import { applyMigrations } from '@/server/db/migrate';
-import { createEntity } from '@/server/domain/catalog';
+import { createEntity, operateEntity } from '@/server/domain/catalog';
 import { loginAs, setTestCookie } from './auth-fixtures';
 import { clearCatalog, testEditor } from './catalog-fixtures';
 
@@ -95,6 +95,37 @@ test('validates origin, content type, size and session before contacting the mod
 function withCards(text: string, ...object_ids: string[]) {
   return { name: 'answer_with_cards', input: { text, object_ids } };
 }
+
+test('chat search only offers cards from the requested archive mode', async () => {
+  const actor = await testEditor(pool);
+  const current = await createEntity(pool, 'Host', { name: 'Демо 1' }, actor);
+  const old = await createEntity(pool, 'Host', { name: 'Демо 2' }, actor);
+  await operateEntity(
+    pool,
+    'Host',
+    old.id,
+    'archive',
+    { expected_revision: 1 },
+    actor,
+  );
+  for (const [text, archive, expected] of [
+    ['Найди Демо', undefined, [current]],
+    ['Найди Демо в архиве', 'archived', [old]],
+    ['Найди все Демо, включая архив', 'all', [current, old]],
+  ] as const) {
+    chatProvider(
+      { name: 'search_catalog', input: { q: 'Демо', archive } },
+      withCards('Результаты', current.id, old.id),
+    );
+    const response = await send(question({ section: '/hosts' }, text));
+    expect((await response.json()).links).toEqual(
+      expected.map((host) => ({
+        label: host.name,
+        href: '/hosts/' + host.slug,
+      })),
+    );
+  }
+});
 
 test('a count skips cards, and search shows only explicitly selected verified cards', async () => {
   const actor = await testEditor(pool);
