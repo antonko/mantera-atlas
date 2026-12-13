@@ -474,7 +474,7 @@ export function ChatPanel({ session, context, location }: Props) {
                     )}
                     {!turn.result && !turn.preview && (
                       <Text size="sm" c="dimmed">
-                        Готовим ответ…
+                        Думаю…
                       </Text>
                     )}
                     {turn.result?.kind === 'proposal' && (
