@@ -63,7 +63,7 @@ test('freshness is bounded by issuance, token expiry and the absolute lifetime',
   );
   expect(await readSession(pool, session.token)).toBeUndefined();
   const late = await attempt(pool);
-  late.started_at = new Date(Date.now() - 300_000);
+  late.started_at = new Date(late.started_at.getTime() - 300_000);
   await expect(
     acceptIdentity(pool, late, identity, 'editor', future()),
   ).rejects.toThrow();
