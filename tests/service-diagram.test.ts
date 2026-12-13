@@ -11,7 +11,9 @@ import { createPool } from '@/server/db/client';
 import { applyMigrations } from '@/server/db/migrate';
 import {
   createEntity,
+  getEntity,
   operateEntity,
+  previewArchive,
   updateEntity,
 } from '@/server/domain/catalog';
 import { DomainError } from '@/server/domain/errors';
@@ -119,7 +121,7 @@ test('service diagram keeps neighbours inside their servers and saves the view',
     name: 'Старый',
     dependencies: [{ depends_on_service_id: center.id }],
   });
-  const linked = await updateEntity(
+  await updateEntity(
     pool,
     'Service',
     center.id,
@@ -146,7 +148,10 @@ test('service diagram keeps neighbours inside their servers and saves the view',
     'Service',
     archived.id,
     'archive',
-    { expected_revision: 1 },
+    {
+      plan_id: (await previewArchive(pool, 'Service', archived.id)).plan_id,
+      expected_revision: 1,
+    },
     context,
   );
   await operateEntity(
@@ -154,7 +159,11 @@ test('service diagram keeps neighbours inside their servers and saves the view',
     'DataResource',
     retiredData.id,
     'archive',
-    { expected_revision: 1 },
+    {
+      plan_id: (await previewArchive(pool, 'DataResource', retiredData.id))
+        .plan_id,
+      expected_revision: 1,
+    },
     context,
   );
   await operateEntity(
@@ -162,7 +171,10 @@ test('service diagram keeps neighbours inside their servers and saves the view',
     'Host',
     retired.id,
     'archive',
-    { expected_revision: 1 },
+    {
+      plan_id: (await previewArchive(pool, 'Host', retired.id)).plan_id,
+      expected_revision: 1,
+    },
     context,
   );
   await operateEntity(
@@ -170,7 +182,12 @@ test('service diagram keeps neighbours inside their servers and saves the view',
     'KubernetesCluster',
     retiredCluster.id,
     'archive',
-    { expected_revision: 1 },
+    {
+      plan_id: (
+        await previewArchive(pool, 'KubernetesCluster', retiredCluster.id)
+      ).plan_id,
+      expected_revision: 1,
+    },
     context,
   );
 
@@ -360,12 +377,11 @@ test('service diagram keeps neighbours inside their servers and saves the view',
     {
       name: center.name,
       product_id: product.id,
-      expected_revision: linked.revision,
+      expected_revision: (await getEntity(pool, 'Service', center.id)).revision,
       dependencies: [
         partner,
         foreign,
         unowned,
-        archived,
         clustered,
         clusteredMate,
         added,
@@ -436,12 +452,15 @@ test('service diagram keeps neighbours inside their servers and saves the view',
     'Service',
     closed.id,
     'archive',
-    { expected_revision: 1 },
+    {
+      plan_id: (await previewArchive(pool, 'Service', closed.id)).plan_id,
+      expected_revision: 1,
+    },
     context,
   );
-  expect(
-    (await getServiceDiagram(pool, closed.id)).nodes.map((item) => item.id),
-  ).toEqual([closed.id]);
+  await expect(getServiceDiagram(pool, closed.id)).rejects.toMatchObject({
+    status: 404,
+  });
   await expect(
     getServiceDiagram(pool, crypto.randomUUID()),
   ).rejects.toBeInstanceOf(DomainError);

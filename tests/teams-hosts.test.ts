@@ -12,6 +12,7 @@ import {
   listChanges,
   listEntities,
   operateEntity,
+  previewArchive,
   updateEntity,
 } from '@/server/domain/catalog';
 import {
@@ -78,7 +79,10 @@ for (const type of ['Team', 'Host'] as const)
       type,
       first.id,
       'archive',
-      { expected_revision: 2 },
+      {
+        plan_id: (await previewArchive(pool, type, first.id)).plan_id,
+        expected_revision: 2,
+      },
       context,
     );
     expect(archived.archived_at).toBeTruthy();
@@ -265,7 +269,10 @@ test('combined filters are applied before pagination; literals, contact, hostnam
     'Host',
     first.items[0].id,
     'archive',
-    { expected_revision: 1 },
+    {
+      plan_id: (await previewArchive(pool, 'Host', first.items[0].id)).plan_id,
+      expected_revision: 1,
+    },
     context,
   );
   expect(
@@ -367,17 +374,19 @@ test('relations, inherited responsibility, related audit, archive restrictions, 
     'Team',
     team.id,
     'archive',
-    { expected_revision: team.revision },
+    {
+      plan_id: (await previewArchive(pool, 'Team', team.id)).plan_id,
+      expected_revision: team.revision,
+    },
     context,
   );
-  expect((await getRelations(pool, 'Team', team.id)).incoming).toHaveLength(2);
-  host = await updateEntity(
-    pool,
-    'Host',
-    host.id,
-    { ...editable('Host', host), description: 'Существующая связь сохранена' },
-    context,
-  );
+  expect((await getRelations(pool, 'Team', team.id)).incoming).toHaveLength(0);
+  host = await getEntity(pool, 'Host', host.id);
+  expect(host).toMatchObject({ revision: 4, owner_team_id: null });
+  expect(await getEntity(pool, 'Hosting', account.id)).toMatchObject({
+    revision: 2,
+    owner_team_id: null,
+  });
   await expect(
     createEntity(
       pool,
@@ -386,27 +395,18 @@ test('relations, inherited responsibility, related audit, archive restrictions, 
       context,
     ),
   ).rejects.toMatchObject({ body: { code: 'INVALID_RELATION' } });
-  host = await updateEntity(
+  host = await operateEntity(
     pool,
     'Host',
     host.id,
-    { ...editable('Host', host), owner_team_id: null },
+    'revert',
+    { expected_revision: host.revision, target_revision: 3 },
     context,
   );
+  expect(host).toMatchObject({ owner_team_id: null, revision: 5 });
   await expect(
-    operateEntity(
-      pool,
-      'Host',
-      host.id,
-      'revert',
-      { expected_revision: host.revision, target_revision: 3 },
-      context,
-    ),
-  ).rejects.toMatchObject({ body: { code: 'INVALID_RELATION' } });
-  await expect(
-    pool.query('DELETE FROM teams WHERE id=$1', [team.id]),
+    pool.query('DELETE FROM hostings WHERE id=$1', [account.id]),
   ).rejects.toMatchObject({ code: '23001' });
-  expect((await getEntity(pool, 'Host', host.id)).revision).toBe(host.revision);
   const rows = await pool.query(
     'SELECT object_type FROM catalog_objects ORDER BY object_type',
   );
@@ -493,22 +493,43 @@ test('Team keys support edits, archive and revert', async () => {
     'Team',
     original.id,
     'archive',
-    { expected_revision: changed.revision },
+    {
+      plan_id: (await previewArchive(pool, 'Team', original.id)).plan_id,
+      expected_revision: changed.revision,
+    },
     context,
   );
   expect(archived.external_keys).toEqual(changed.external_keys);
+  await expect(
+    operateEntity(
+      pool,
+      'Team',
+      original.id,
+      'revert',
+      { expected_revision: archived.revision, target_revision: 1 },
+      context,
+    ),
+  ).rejects.toMatchObject({ body: { code: 'ARCHIVED_OBJECT' } });
+  const restored = await operateEntity(
+    pool,
+    'Team',
+    original.id,
+    'restore',
+    { expected_revision: archived.revision },
+    context,
+  );
   const reverted = await operateEntity(
     pool,
     'Team',
     original.id,
     'revert',
-    { expected_revision: archived.revision, target_revision: 1 },
+    { expected_revision: restored.revision, target_revision: 1 },
     context,
   );
   expect(reverted.external_keys).toEqual(original.external_keys);
   expect(
     (await getEntityHistory(pool, 'Team', original.id)).items,
-  ).toHaveLength(4);
+  ).toHaveLength(5);
 });
 
 test('concurrent writes have one winner and one audit event', async () => {
@@ -699,7 +720,10 @@ test('list summaries match detail relations, inheritance, archives and page boun
     'Host',
     hosts[0].id,
     'archive',
-    { expected_revision: 1 },
+    {
+      plan_id: (await previewArchive(pool, 'Host', hosts[0].id)).plan_id,
+      expected_revision: 1,
+    },
     context,
   );
   await operateEntity(
@@ -707,7 +731,10 @@ test('list summaries match detail relations, inheritance, archives and page boun
     'Team',
     owner.id,
     'archive',
-    { expected_revision: 1 },
+    {
+      plan_id: (await previewArchive(pool, 'Team', owner.id)).plan_id,
+      expected_revision: 1,
+    },
     context,
   );
   for (const [type, items] of [
@@ -715,7 +742,11 @@ test('list summaries match detail relations, inheritance, archives and page boun
     ['Hosting', [account]],
     ['Team', [owner, secondOwner, empty]],
   ] as const) {
-    const summaries = await getListSummaries(pool, type, [...items]);
+    const summaries = await getListSummaries(
+      pool,
+      type,
+      await Promise.all(items.map((item) => getEntity(pool, type, item.id))),
+    );
     expect(Object.keys(summaries)).toEqual(items.map((item) => item.id));
     for (const item of items) {
       const detail = await getRelations(pool, type, item.id);
@@ -724,12 +755,14 @@ test('list summaries match detail relations, inheritance, archives and page boun
       );
       expect(summaries[item.id].responsibility).toEqual(detail.responsibility);
     }
-    if (type === 'Hosting') expect(summaries[account.id].hosts).toBe(3);
+    if (type === 'Hosting') expect(summaries[account.id].hosts).toBe(2);
     if (type === 'Team') expect(summaries[empty.id].relations).toBe(0);
   }
-  const page = await getListSummaries(pool, 'Host', [hosts[0]]);
+  const page = await getListSummaries(pool, 'Host', [
+    await getEntity(pool, 'Host', hosts[0].id),
+  ]);
   expect(Object.keys(page)).toEqual([hosts[0].id]);
-  expect(page[hosts[0].id].responsibility.owner?.archived_at).toBeTruthy();
+  expect(page[hosts[0].id].responsibility.owner).toBeNull();
   expect(await getListSummaries(pool, 'Host', [])).toEqual({});
 });
 
@@ -808,31 +841,20 @@ test('DataResource replaces its one placement, tracks reverse links and checks a
     'KubernetesCluster',
     cluster.id,
     'archive',
-    { expected_revision: 1 },
+    {
+      plan_id: (await previewArchive(pool, 'KubernetesCluster', cluster.id))
+        .plan_id,
+      expected_revision: 1,
+    },
     context,
   );
-  expect(
-    await updateEntity(
-      pool,
-      'DataResource',
-      resource.id,
-      {
-        ...fields,
-        kubernetes_cluster_id: cluster.id,
-        expected_revision: 2,
-      },
-      context,
-    ),
-  ).toMatchObject({ kubernetes_cluster_id: cluster.id, revision: 3 });
+  expect(await getEntity(pool, 'DataResource', resource.id)).toMatchObject({
+    kubernetes_cluster_id: null,
+    revision: 3,
+  });
   expect(
     (await getRelations(pool, 'DataResource', resource.id)).outgoing,
-  ).toEqual([
-    expect.objectContaining({
-      target_id: cluster.id,
-      target_archived_at: expect.any(String),
-    }),
-  ]);
-
+  ).toEqual([]);
   expect(
     await operateEntity(
       pool,
@@ -847,21 +869,27 @@ test('DataResource replaces its one placement, tracks reverse links and checks a
     host_id: host.id,
     kubernetes_cluster_id: null,
   });
-  await expect(
-    operateEntity(
+  await operateEntity(
+    pool,
+    'KubernetesCluster',
+    cluster.id,
+    'restore',
+    { expected_revision: 2 },
+    context,
+  );
+  expect(
+    await operateEntity(
       pool,
       'DataResource',
       resource.id,
       'revert',
-      { expected_revision: 4, target_revision: 3 },
+      { expected_revision: 4, target_revision: 2 },
       context,
     ),
-  ).rejects.toMatchObject({
-    body: { code: 'INVALID_RELATION' },
-  });
-  expect(await getEntity(pool, 'DataResource', resource.id)).toMatchObject({
-    revision: 4,
+  ).toMatchObject({
+    revision: 5,
     host_id: host.id,
+    kubernetes_cluster_id: null,
   });
 });
 
@@ -1154,7 +1182,7 @@ test('Product and Service: organization, ownership inheritance and cycles stay i
   ).toEqual({ owner: null, inherited_from: null });
 });
 
-test('Service preserves archived links, rejects invalid additions and rolls back link changes with audit', async () => {
+test('Service removes archived links, rejects invalid additions and rolls back link changes with audit', async () => {
   const host = await createEntity(
     pool,
     'Host',
@@ -1173,34 +1201,22 @@ test('Service preserves archived links, rejects invalid additions and rolls back
     { name: 'SHOP API', hosts: [{ host_id: host.id }] },
     context,
   );
-  const originalFields = editable('Service', initial);
   await operateEntity(
     pool,
     'Host',
     host.id,
     'archive',
-    { expected_revision: host.revision },
-    context,
-  );
-  const changed = await updateEntity(
-    pool,
-    'Service',
-    initial.id,
     {
-      ...originalFields,
-      hosts: [{ host_id: host.id.toUpperCase(), runtime: 'swarm' }],
+      plan_id: (await previewArchive(pool, 'Host', host.id)).plan_id,
+      expected_revision: host.revision,
     },
     context,
   );
-  expect(
-    (await getRelations(pool, 'Service', initial.id)).outgoing,
-  ).toMatchObject([
-    {
-      target_id: host.id,
-      target_archived_at: expect.any(String),
-      runtime: 'swarm',
-    },
-  ]);
+  const changed = await getEntity(pool, 'Service', initial.id);
+  expect(changed).toMatchObject({ hosts: [], revision: 2 });
+  expect((await getRelations(pool, 'Service', initial.id)).outgoing).toEqual(
+    [],
+  );
   await expect(
     createEntity(
       pool,
@@ -1262,12 +1278,12 @@ test('Service preserves archived links, rejects invalid additions and rolls back
     context,
   );
   expect(restored).toMatchObject({
-    hosts: [{ host_id: host.id, runtime: null }],
+    hosts: [],
     revision: 3,
   });
   expect((await getEntityHistory(pool, 'Host', host.id)).items).toEqual(
     expect.arrayContaining([
-      expect.objectContaining({ action: 'revert', object_id: initial.id }),
+      expect.objectContaining({ action: 'create', object_id: initial.id }),
       expect.objectContaining({ action: 'update', object_id: initial.id }),
     ]),
   );

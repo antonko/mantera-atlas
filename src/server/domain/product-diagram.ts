@@ -41,7 +41,7 @@ async function readDiagram(db: Pool | PoolClient, id: string) {
       COALESCE(d.revision,0) AS revision,
       CASE WHEN d.id IS NOT NULL THEN jsonb_build_object('viewport',d.viewport,'positions',
         COALESCE((SELECT jsonb_object_agg(n.object_id,jsonb_build_object('x',n.x,'y',n.y)) FROM diagram_nodes n WHERE n.diagram_id=d.id),'{}')) END AS layout
-      FROM products p LEFT JOIN diagrams d ON d.object_id=p.id WHERE p.id=$1`,
+      FROM products p LEFT JOIN diagrams d ON d.object_id=p.id WHERE p.id=$1 AND p.archived_at IS NULL`,
     [id],
   );
   if (!row)

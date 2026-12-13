@@ -2,15 +2,20 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeEach, expect, test } from 'vitest';
 import {
   entityOperation,
+  loadArchivePlan,
   loadEntityHistory,
-  loadEntityRelations,
   saveEntity,
 } from '@/app/catalog/actions';
 import { createPool, getDatabasePool } from '@/server/db/client';
 import { applyMigrations } from '@/server/db/migrate';
 import { getEntity, getEntityHistory } from '@/server/domain/catalog';
 import { loginAs } from './auth-fixtures';
-import { callTool, clearCatalog, mcpRequest } from './catalog-fixtures';
+import {
+  callTool,
+  clearCatalog,
+  confirmArchiveTool,
+  mcpRequest,
+} from './catalog-fixtures';
 
 const original = process.env.DATABASE_URL;
 afterEach(() => {
@@ -157,7 +162,7 @@ test('MCP exposes Team and Host lifecycle, filters, relations and shared history
     ).toBe('REVISION_CONFLICT');
     expect(
       (
-        await call(`archive_${singular}`, {
+        await confirmArchiveTool<ToolData>(`archive_${singular}`, {
           id: entity.id,
           expected_revision: 2,
         })
@@ -229,15 +234,18 @@ test('web actions use the same validation, revisions, relations and audit as MCP
     ok: false,
     error: { code: 'REVISION_CONFLICT', current: { id: host.value.id } },
   });
-  const relations = await loadEntityRelations('Team', team.value.id);
-  expect(relations.ok && relations.value.incoming).toHaveLength(1);
+  const relations = await loadArchivePlan('Team', team.value.id);
+  expect(relations.ok && relations.value.relations.incoming).toHaveLength(1);
   const history = await loadEntityHistory('Host', host.value.id, {});
   expect(history.ok && history.value.items[0]).toMatchObject({
     origin: 'web',
     actor_kind: 'user',
   });
+  const plan = await loadArchivePlan('Host', host.value.id);
+  if (!plan.ok) throw Error(plan.error.message);
   expect(
     await entityOperation('Host', host.value.id, 'archive', {
+      plan_id: plan.value.plan_id,
       expected_revision: 1,
     }),
   ).toMatchObject({ ok: true, value: { revision: 2 } });
@@ -364,7 +372,7 @@ test('MCP finds exact keys across catalog types and preserves omitted keys', asy
     data: lookup,
   });
   await expect(
-    call('archive_team', {
+    confirmArchiveTool<ToolData>('archive_team', {
       id: team.id,
       expected_revision: 2,
     }),
@@ -436,7 +444,12 @@ test('Repository shares URL uniqueness, revisions, search and history between we
   });
   expect(stale.data.error?.code).toBe('REVISION_CONFLICT');
   expect(
-    (await call('archive_repository', { id, expected_revision: 2 })).data,
+    (
+      await confirmArchiveTool<ToolData>('archive_repository', {
+        id,
+        expected_revision: 2,
+      })
+    ).data,
   ).toMatchObject({ revision: 3 });
   expect(
     (await call('create_repository', { ...fields, name: 'Another duplicate' }))
@@ -597,7 +610,7 @@ test('MCP DataResource and ExternalSystem share web validation, revision and aud
     ['external_system', ext.data.id, 1] as const,
   ]) {
     expect(
-      await call(`archive_${tool}`, {
+      await confirmArchiveTool<ToolData>(`archive_${tool}`, {
         id: objectId,
         expected_revision: revision,
       }),
@@ -733,7 +746,12 @@ test('organization CRUD and its three source relations share validation and audi
     ).data.error?.code,
   ).toBe('REVISION_CONFLICT');
   expect(
-    (await call('archive_organization', { id, expected_revision: 2 })).ok,
+    (
+      await confirmArchiveTool<ToolData>('archive_organization', {
+        id,
+        expected_revision: 2,
+      })
+    ).ok,
   ).toBe(true);
   expect(
     (await call('list_organizations', { archive: 'archived' })).data.total,
@@ -760,36 +778,17 @@ test('organization CRUD and its three source relations share validation and audi
       expected_revision: team.value.revision,
       organization_id: id,
     }),
-  ).toMatchObject({ ok: true });
+  ).toMatchObject({
+    ok: false,
+    error: { code: 'REVISION_CONFLICT', current: { organization_id: null } },
+  });
   expect(
-    (await call('get_object_relations', { object_type: 'Organization', id }))
-      .data.incoming,
-  ).toHaveLength(3);
-  const unlink = [
-    [
-      'update_team',
-      { id: team.value.id, name: team.value.name, expected_revision: 2 },
-    ],
-    [
-      'update_hosting',
-      {
-        id: account.data.id,
-        name: 'Cloud',
-        hosting_kind: 'cloud-rental',
-        provider: 'Selectel',
-        expected_revision: 1,
-        owner_team_id: team.value.id,
-      },
-    ],
-    [
-      'update_external_system',
-      { id: external.data.id, name: 'OPERA API', expected_revision: 1 },
-    ],
-  ] as const;
-  for (const [tool, input] of unlink)
-    expect((await call(tool, { ...input, organization_id: null })).ok).toBe(
-      true,
-    );
+    (await call('get_hosting', { id: account.data.id })).data,
+  ).toMatchObject({
+    owner_team_id: team.value.id,
+    organization_id: null,
+    revision: 2,
+  });
   expect(
     (await call('get_object_relations', { object_type: 'Organization', id }))
       .data.incoming,
@@ -1152,4 +1151,35 @@ test('MCP manages attention and filters before pagination', async () => {
       }),
     ]),
   );
+});
+
+test('MCP requires fresh confirmation even when a team initially has no links', async () => {
+  const { data: team } = await call('create_team', { name: 'Дежурные' });
+  const args = { id: team.id, expected_revision: 1 };
+  const preview = await callTool<{ plan_id: string }>('archive_team', args);
+  expect(preview.data).toMatchObject({
+    confirmation_required: true,
+    relations: { incoming: [], outgoing: [] },
+  });
+  const host = await call('create_host', {
+    name: 'Сервер',
+    owner_team_id: team.id,
+  });
+  if (!host.data.id) throw Error(host.raw);
+  const stale = await call('archive_team', {
+    ...args,
+    plan_id: preview.data.plan_id,
+  });
+  expect(stale.data.error?.code).toBe('PROPOSAL_CHANGED');
+  expect(await getEntity(pool, 'Host', host.data.id)).toMatchObject({
+    owner_team_id: team.id,
+    revision: 1,
+  });
+  expect(
+    await confirmArchiveTool<ToolData>('archive_team', args),
+  ).toMatchObject({ ok: true });
+  expect(await getEntity(pool, 'Host', host.data.id)).toMatchObject({
+    owner_team_id: null,
+    revision: 2,
+  });
 });

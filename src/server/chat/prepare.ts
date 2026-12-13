@@ -1,8 +1,8 @@
-import { createHash } from 'node:crypto';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import type { ChatMessage, ChatProposal, ChatResponse } from '@/chat/contract';
 import { requireChatSession } from '@/server/auth/chat-session';
+import { archivePlan } from '@/server/domain/archive';
 import {
   applyCatalogChanges,
   catalogMutation,
@@ -15,7 +15,11 @@ import {
   objectRelations,
   requireCatalogAccess,
 } from '@/server/domain/catalog-operations';
-import { entityPaths, objectTypeSchema } from '@/server/domain/catalog-schema';
+import {
+  entityLabels,
+  entityPaths,
+  objectTypeSchema,
+} from '@/server/domain/catalog-schema';
 import { desiredStateSchema } from '@/server/domain/desired-state';
 import {
   type ChatCatalogRead,
@@ -39,11 +43,6 @@ const clarify = (text: string): ChatResponse => ({
   kind: 'clarification',
   text,
 });
-
-export const archiveConsequenceHash = (
-  relations: Awaited<ReturnType<typeof objectRelations.handler>>,
-) =>
-  createHash('sha256').update(JSON.stringify(relations.incoming)).digest('hex');
 
 export async function prepareChange(
   pool: Pool,
@@ -177,19 +176,35 @@ export async function prepareChange(
   const card = entry
     ? await read(entityCard(entry), { id })
     : await read(hostingCard, { id });
+  if (card.archived_at && action !== 'restore')
+    return clarify('Объект в архиве. Сначала восстанови его.');
   const revisions = [{ type, id, revision: card.revision }];
 
   const operation = catalogMutation(type, action);
   let consequences: string;
-  let evidence: string | undefined;
-  const args = { id, expected_revision: card.revision };
+  const args: { id: string; expected_revision: number; plan_id?: string } = {
+    id,
+    expected_revision: card.revision,
+  };
   if (action === 'archive') {
     const relations = await read(objectRelations, { id, object_type: type });
-    evidence = archiveConsequenceHash(relations);
-    const incoming = relations.incoming.map(
-      (edge) => `${edge.source_name} (${edge.relation_type})`,
-    );
-    consequences = `Архивировать «${card.name}». Входящие связи: ${incoming.join(', ') || 'отсутствуют'}.`;
+    const plan = archivePlan(type, id, card.revision, card.name, relations);
+    args.plan_id = plan.plan_id;
+    const affected = [
+      ...relations.incoming.map(
+        (edge) =>
+          `Входящая · ${entityLabels[edge.source_type]} · ${edge.source_name} (${edge.source_slug})`,
+      ),
+      ...relations.outgoing.map(
+        (edge) =>
+          `Исходящая · ${entityLabels[edge.target_type]} · ${edge.target_name} (${edge.target_slug})`,
+      ),
+    ];
+    consequences = [plan.message, ...affected].join('\n');
+    if (consequences.length > 12000)
+      return clarify(
+        'Список связей слишком велик для чата. Проверь и подтверди архивирование в карточке объекта.',
+      );
   } else if (action === 'restore') {
     consequences = `Вернуть «${card.name}» из архива.`;
   } else {
@@ -204,6 +219,5 @@ export async function prepareChange(
     arguments: z.record(z.string(), z.json()).parse(input),
     revisions,
     consequences: redact(consequences),
-    ...(evidence && { evidence }),
   });
 }

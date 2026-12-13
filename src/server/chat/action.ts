@@ -9,7 +9,7 @@ import {
   finishChatReceipt,
   reserveChatReceipt,
 } from '@/server/db/chat-receipts';
-import { getEntity, getRelations, tables } from '@/server/domain/catalog';
+import { getEntity } from '@/server/domain/catalog';
 import {
   applyCatalogChanges,
   applyObjectPatch,
@@ -18,7 +18,7 @@ import {
 } from '@/server/domain/catalog-operations';
 import { DomainError } from '@/server/domain/errors';
 import { chatObjectHref } from './message';
-import { archiveConsequenceHash, prepareChange } from './prepare';
+import { prepareChange } from './prepare';
 import { chatRedactor } from './privacy';
 import { matchesProposal } from './proposal';
 
@@ -133,27 +133,6 @@ export async function resolveChatAction(
             transaction_id,
           };
           if (operation) {
-            if (operation.action === 'archive') {
-              const { id } = operation.schema.parse(proposal.arguments) as {
-                id: string;
-              };
-              await client.query(
-                `SELECT id FROM ${tables[operation.type]} WHERE id=$1 FOR UPDATE`,
-                [id],
-              );
-              const current = await getEntity(client, operation.type, id);
-              if (
-                current.revision === proposal.revisions[0]?.revision &&
-                archiveConsequenceHash(
-                  await getRelations(client, operation.type, id),
-                ) !== proposal.evidence
-              )
-                throw new DomainError(409, {
-                  code: 'PROPOSAL_CHANGED',
-                  message: 'Входящие связи изменились. Дай новое поручение.',
-                });
-            }
-
             const { after } =
               operation.action === 'update'
                 ? await applyObjectPatch(
@@ -211,8 +190,12 @@ export async function resolveChatAction(
         } catch (error) {
           if (!(error instanceof DomainError)) throw error;
           if (
-            batch &&
-            ['PLAN_CHANGED', 'PLAN_HAS_ERRORS'].includes(error.body.code)
+            (batch &&
+              ['PLAN_CHANGED', 'PLAN_HAS_ERRORS'].includes(error.body.code)) ||
+            (operation?.action === 'archive' &&
+              ['PROPOSAL_CHANGED', 'REVISION_CONFLICT'].includes(
+                error.body.code,
+              ))
           ) {
             await client.query('ROLLBACK TO SAVEPOINT chat_write');
             changed = error;
@@ -275,7 +258,13 @@ export async function resolveChatAction(
         context: { section: '/' },
         history: [],
       },
-      selection?.candidate ?? { action: 'apply_changes', desired },
+      operation?.action === 'archive'
+        ? {
+            action: 'archive',
+            type: operation.type,
+            target: proposal.arguments.id,
+          }
+        : (selection?.candidate ?? { action: 'apply_changes', desired }),
       AbortSignal.timeout(60_000),
       () => {},
     );

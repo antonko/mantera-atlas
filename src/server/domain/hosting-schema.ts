@@ -142,6 +142,12 @@ export const operationSchema = z.strictObject({
   expected_revision: revisionSchema,
   comment: nullableText(2000).optional(),
 });
+export const archiveSchema = operationSchema.extend({
+  plan_id: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .optional(),
+});
 export const revertSchema = operationSchema.extend({
   target_revision: revisionSchema,
 });

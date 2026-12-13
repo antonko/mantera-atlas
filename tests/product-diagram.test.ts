@@ -2,7 +2,11 @@ import { afterAll, expect, test } from 'vitest';
 import { restorePositions } from '@/components/diagrams/positions';
 import { createPool } from '@/server/db/client';
 import { applyMigrations } from '@/server/db/migrate';
-import { createEntity, operateEntity } from '@/server/domain/catalog';
+import {
+  createEntity,
+  operateEntity,
+  previewArchive,
+} from '@/server/domain/catalog';
 import {
   getProductDiagram,
   saveProductLayout,
@@ -55,7 +59,10 @@ test('product graph scopes dependencies and integrations, restores only current 
     'DataResource',
     old.id,
     'archive',
-    { expected_revision: 1 },
+    {
+      plan_id: (await previewArchive(pool, 'DataResource', old.id)).plan_id,
+      expected_revision: 1,
+    },
     { origin: 'import' },
   );
   const graph = await getProductDiagram(pool, product.id);

@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, expect, test } from 'vitest';
 import { createPool } from '@/server/db/client';
 import { applyMigrations } from '@/server/db/migrate';
-import { createEntity } from '@/server/domain/catalog';
+import { createEntity, previewArchive } from '@/server/domain/catalog';
 import {
   createHosting,
   getHosting,
@@ -248,7 +248,10 @@ test('slug and external key conflicts include owner, archive retains uniqueness'
     pool,
     account.id,
     'archive',
-    { expected_revision: 1 },
+    {
+      plan_id: (await previewArchive(pool, 'Hosting', account.id)).plan_id,
+      expected_revision: 1,
+    },
     context,
   );
   await expect(createHosting(pool, base, context)).rejects.toMatchObject({
@@ -308,7 +311,10 @@ test('archive, restore and revert append history with correct snapshots, filters
     pool,
     account.id,
     'archive',
-    { expected_revision: changed.revision },
+    {
+      plan_id: (await previewArchive(pool, 'Hosting', account.id)).plan_id,
+      expected_revision: changed.revision,
+    },
     context,
   );
   expect(archived.archived_at).not.toBeNull();

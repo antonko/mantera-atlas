@@ -2,9 +2,12 @@
 
 import {
   ActionIcon,
+  Alert,
   Anchor,
   Badge,
+  Button,
   Group,
+  Modal,
   Stack,
   Tabs,
   Text,
@@ -23,6 +26,7 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { type ReactNode, useRef, useState, useTransition } from 'react';
+import { entityOperation } from '@/app/catalog/actions';
 import {
   AttentionBadge,
   ListResponsibility,
@@ -141,12 +145,13 @@ export function EntityDetails({
   ).length;
   const searchParams = useSearchParams();
   const requestedTab = searchParams.get('tab');
-  const hasDiagram = type === 'Product' || type === 'Service';
-  const hasImpact = type === 'Service';
+  const hasDiagram =
+    !entity.archived_at && (type === 'Product' || type === 'Service');
+  const hasImpact = !entity.archived_at && type === 'Service';
   const activeTab =
     (hasDiagram && requestedTab === 'diagram') ||
     (hasImpact && requestedTab === 'impact') ||
-    requestedTab === 'relations' ||
+    (!entity.archived_at && requestedTab === 'relations') ||
     requestedTab === 'history'
       ? requestedTab
       : 'overview';
@@ -174,7 +179,7 @@ export function EntityDetails({
     });
   }
   function editButton(section: EditorScope) {
-    if (!canEdit) return null;
+    if (!canEdit || entity.archived_at) return null;
     const label =
       section === 'details' ? editLabels[type] : 'Редактировать связи';
     return (
@@ -673,7 +678,11 @@ export function EntityDetails({
         id={entity.id}
         tab={activeTab}
       />
-      <PageHeader title={entity.name} preserveCase />
+      <PageHeader title={entity.name} preserveCase>
+        {canEdit && entity.archived_at && (
+          <RestoreEntity entity={entity} type={type} />
+        )}
+      </PageHeader>
       <Tabs
         className={presentation.detail}
         value={activeTab}
@@ -692,12 +701,14 @@ export function EntityDetails({
           >
             Обзор
           </Tabs.Tab>
-          <Tabs.Tab
-            value="relations"
-            leftSection={<GraphIcon size={18} aria-hidden="true" />}
-          >
-            Связи · {relationCount}
-          </Tabs.Tab>
+          {!entity.archived_at && (
+            <Tabs.Tab
+              value="relations"
+              leftSection={<GraphIcon size={18} aria-hidden="true" />}
+            >
+              Связи · {relationCount}
+            </Tabs.Tab>
+          )}
           {hasDiagram && (
             <Tabs.Tab
               value="diagram"
@@ -816,6 +827,71 @@ export function EntityDetails({
           onUpdate={refreshEditor}
         />
       )}
+    </>
+  );
+}
+
+function RestoreEntity({ type, entity }: { type: ObjectType; entity: Entity }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function restore() {
+    setBusy(true);
+    try {
+      const result = await entityOperation(type, entity.id, 'restore', {
+        expected_revision: entity.revision,
+      });
+      if (!result.ok) {
+        setError(result.error.message);
+        return;
+      }
+      setOpen(false);
+      router.refresh();
+    } catch {
+      setError(
+        'Не удалось восстановить объект. Обновите страницу и повторите попытку.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <Button
+        onClick={() => {
+          setOpen(true);
+          setError('');
+        }}
+      >
+        Вернуть из архива
+      </Button>
+      <Modal
+        opened={open}
+        onClose={() => {
+          if (!busy) setOpen(false);
+        }}
+        title="Вернуть объект из архива?"
+        closeButtonProps={{ 'aria-label': 'Закрыть подтверждение' }}
+      >
+        <Stack>
+          <Text>«{entity.name}» вернётся в каталог без прежних связей.</Text>
+          {error && <Alert color="red">{error}</Alert>}
+          <Group justify="end">
+            <Button
+              variant="default"
+              data-autofocus
+              disabled={busy}
+              onClick={() => setOpen(false)}
+            >
+              Отмена
+            </Button>
+            <Button loading={busy} onClick={restore}>
+              Восстановить
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
     </>
   );
 }

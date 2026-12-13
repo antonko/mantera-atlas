@@ -87,3 +87,12 @@ export async function testEditor(pool: Pool) {
     actor_label: String(user.display_name),
   };
 }
+
+export async function confirmArchiveTool<T>(
+  name: string,
+  args: { id: string | undefined; expected_revision: number; comment?: string },
+) {
+  const preview = await callTool<{ plan_id: string }>(name, args);
+  if (!preview.ok || !preview.data.plan_id) throw Error(preview.raw);
+  return callTool<T>(name, { ...args, plan_id: preview.data.plan_id });
+}

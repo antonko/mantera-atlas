@@ -2,6 +2,12 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import {
+  archivePlan,
+  cleanupActor,
+  detach,
+  protectArchiveChanges,
+} from './archive';
+import {
   catalogEventSchema,
   catalogSearchSchema,
   createSchemas,
@@ -18,6 +24,7 @@ import {
 } from './catalog-schema';
 import { DomainError, parseStored } from './errors';
 import {
+  archiveSchema,
   changesQuerySchema,
   externalKeysQuerySchema,
   historyQuerySchema,
@@ -534,6 +541,29 @@ export async function operateEntity(
   return writeEntity(pool, type, uuidSchema.parse(id), action, input, context);
 }
 
+export async function previewArchive(
+  pool: Connection,
+  type: ObjectType,
+  id: string,
+) {
+  const object = await getEntity(pool, type, id);
+  if (object.archived_at) throw archivedError();
+  return archivePlan(
+    type,
+    object.id,
+    object.revision,
+    object.name,
+    await getEntityRelations(pool, type, object),
+  );
+}
+function archivedError() {
+  return new DomainError(409, {
+    code: 'ARCHIVED_OBJECT',
+    message: 'Объект в архиве. Сначала восстановите его.',
+  });
+}
+const referenceColumns = Object.keys(referenceTargets);
+
 type WriteAction = 'create' | 'update' | 'archive' | 'restore' | 'revert';
 
 async function writeEntity(
@@ -571,6 +601,18 @@ export async function writeObject(
   input: unknown,
   rawContext: WriteContext & { transaction_id: string },
 ) {
+  return persistObject(client, type, id, action, input, rawContext);
+}
+
+async function persistObject(
+  client: PoolClient,
+  type: ObjectType,
+  id: string | null,
+  action: WriteAction,
+  input: unknown,
+  rawContext: WriteContext & { transaction_id: string },
+  unlink?: Set<string>,
+) {
   objectTypeSchema.parse(type);
   const { transaction_id, ...author } = rawContext;
   const context = contextSchema.parse(author);
@@ -581,7 +623,9 @@ export async function writeObject(
         ? updateSchemas[type].parse(input)
         : action === 'revert'
           ? revertSchema.parse(input)
-          : operationSchema.parse(input);
+          : action === 'archive'
+            ? archiveSchema.parse(input)
+            : operationSchema.parse(input);
   let fields: Record<string, unknown> | undefined;
   await client.query('SAVEPOINT write_object');
   try {
@@ -603,6 +647,13 @@ export async function writeObject(
         code: 'REVISION_CONFLICT',
         message: 'Объект изменён другим посетителем. Сравните версии.',
         current: before,
+      });
+    if (before?.archived_at && action !== 'restore' && !unlink)
+      throw archivedError();
+    if (action === 'restore' && !before?.archived_at)
+      throw new DomainError(409, {
+        code: 'NOT_ARCHIVED',
+        message: 'Объект уже вне архива.',
       });
     let archivedAt = before?.archived_at ?? null;
     let targetRevision: number | null = null;
@@ -655,7 +706,49 @@ export async function writeObject(
           ),
         ),
       });
-      if (action === 'archive') archivedAt = new Date().toISOString();
+      if (action === 'archive') {
+        // Блокировка цели запрещает новые ссылки. Повторное чтение после блокировки
+        // источников учитывает параллельное снятие или изменение существующих связей.
+        const sources = await client.query<{
+          source_type: ObjectType;
+          source_id: string;
+        }>(
+          'SELECT DISTINCT source_type,source_id FROM graph_edges WHERE target_type=$1 AND target_id=$2 ORDER BY source_type,source_id',
+          [type, before.id],
+        );
+        for (const { source_type, source_id } of sources.rows)
+          await client.query(
+            `SELECT id FROM ${tables[source_type]} WHERE id=$1 FOR UPDATE`,
+            [source_id],
+          );
+        const plan = archivePlan(
+          type,
+          before.id,
+          before.revision,
+          before.name,
+          await getEntityRelations(client, type, before),
+        );
+        if (!('plan_id' in parsed) || parsed.plan_id !== plan.plan_id)
+          throw new DomainError(409, {
+            code: 'PROPOSAL_CHANGED',
+            message:
+              'Проверьте актуальные связи и подтвердите архивирование заново.',
+          });
+        const targets = new Set([before.id]);
+        for (const source of new Map(
+          plan.relations.incoming.map((row) => [row.source_id, row]),
+        ).values()) {
+          await unlinkSource(
+            client,
+            source.source_type,
+            source.source_id,
+            targets,
+            rawContext,
+          );
+        }
+        detach(fields, referenceColumns);
+        archivedAt = new Date().toISOString();
+      }
       if (action === 'restore') archivedAt = null;
       if (action === 'revert' && 'target_revision' in parsed) {
         targetRevision = revertSchema.parse(parsed).target_revision;
@@ -673,7 +766,7 @@ export async function writeObject(
           revision: _pastRevision,
           created_at: _pastCreated,
           updated_at: _pastUpdated,
-          archived_at,
+          archived_at: _pastArchived,
           ...pastFields
         } = snapshot;
         fields = entityFieldsSchemas[type].parse({
@@ -683,9 +776,18 @@ export async function writeObject(
             ),
           ),
         });
-        archivedAt = archived_at;
+        await protectArchiveChanges(
+          client,
+          type,
+          before.id,
+          targetRevision,
+          fields,
+          { ...before },
+          referenceColumns,
+        );
       }
     }
+    if (unlink) detach(fields, referenceColumns, unlink);
     if (!fields.needs_attention) fields.attention_note = null;
     const externalKeys = fields.external_keys as Entity['external_keys'];
     const keys = externalKeys.map(({ key }) => key);
@@ -705,10 +807,7 @@ export async function writeObject(
           `SELECT archived_at FROM ${tables[targetType]} WHERE id=$1 FOR SHARE`,
           [target],
         );
-        if (
-          !found.rows[0] ||
-          (found.rows[0].archived_at && previous !== target)
-        )
+        if (!found.rows[0] || found.rows[0].archived_at)
           throw invalidRelation([column]);
       }
       if (previous !== target)
@@ -919,7 +1018,7 @@ export async function getEntityRelations(
 ) {
   const { id } = object;
   const result = await pool.query(
-    `SELECT e.*, s.name AS source_name, s.slug AS source_slug, s.archived_at AS source_archived_at, t.name AS target_name, t.slug AS target_slug, t.archived_at AS target_archived_at FROM graph_edges e JOIN catalog_objects s ON s.object_type=e.source_type AND s.id=e.source_id JOIN catalog_objects t ON t.object_type=e.target_type AND t.id=e.target_id WHERE (e.source_type=$1 AND e.source_id=$2) OR (e.target_type=$1 AND e.target_id=$2) ORDER BY e.relation_type,s.name,t.name`,
+    `SELECT e.*, s.name AS source_name, s.slug AS source_slug, s.archived_at AS source_archived_at, t.name AS target_name, t.slug AS target_slug, t.archived_at AS target_archived_at FROM graph_edges e JOIN catalog_objects s ON s.object_type=e.source_type AND s.id=e.source_id JOIN catalog_objects t ON t.object_type=e.target_type AND t.id=e.target_id WHERE (e.source_type=$1 AND e.source_id=$2) OR (e.target_type=$1 AND e.target_id=$2) ORDER BY e.relation_type,s.name,t.name,e.source_id,e.target_id`,
     [type, id],
   );
   const relations = result.rows.map((row) => ({
@@ -997,7 +1096,7 @@ export async function relationOptions(
   ids: readonly string[] = [],
 ) {
   const result = await pool.query(
-    'SELECT object_type,id,name,slug,archived_at FROM catalog_objects WHERE object_type=ANY($1::text[]) OR id=ANY($2::uuid[]) ORDER BY name,id',
+    'SELECT object_type,id,name,slug,archived_at FROM catalog_objects WHERE archived_at IS NULL AND (object_type=ANY($1::text[]) OR id=ANY($2::uuid[])) ORDER BY name,id',
     [types, ids],
   );
   return result.rows.map((row) => ({
@@ -1142,4 +1241,49 @@ export async function getListSummaries(
       ];
     }),
   );
+}
+
+async function unlinkSource(
+  client: PoolClient,
+  type: ObjectType,
+  id: string,
+  targets: Set<string>,
+  context: WriteContext & { transaction_id: string },
+) {
+  const source = await readEntity(client, type, id);
+  await persistObject(
+    client,
+    type,
+    id,
+    'update',
+    {
+      ...editableFields(type, source),
+      expected_revision: source.revision,
+      comment: 'Удаление связей при архивировании',
+    },
+    context,
+    targets,
+  );
+}
+
+export async function cleanArchivedRelations(client: PoolClient) {
+  const sources = await client.query<{
+    source_type: ObjectType;
+    source_id: string;
+    targets: string[];
+  }>(`
+ SELECT e.source_type,e.source_id,array_agg(e.target_id) AS targets FROM graph_edges e
+ JOIN catalog_objects s ON s.id=e.source_id AND s.object_type=e.source_type
+ JOIN catalog_objects t ON t.id=e.target_id AND t.object_type=e.target_type
+ WHERE s.archived_at IS NOT NULL OR t.archived_at IS NOT NULL
+ GROUP BY e.source_type,e.source_id ORDER BY e.source_type,e.source_id`);
+  const transaction_id = randomUUID();
+  for (const row of sources.rows)
+    await unlinkSource(
+      client,
+      row.source_type,
+      row.source_id,
+      new Set(row.targets),
+      { origin: 'import', actor_label: cleanupActor, transaction_id },
+    );
 }

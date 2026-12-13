@@ -14,7 +14,12 @@ import {
 } from '@/server/domain/catalog-schema';
 import { creationOrder } from '@/server/domain/desired-state';
 import { loginAs } from './auth-fixtures';
-import { callTool, clearCatalog, mcpRequest } from './catalog-fixtures';
+import {
+  callTool,
+  clearCatalog,
+  confirmArchiveTool,
+  mcpRequest,
+} from './catalog-fixtures';
 
 const original = process.env.DATABASE_URL;
 afterEach(() => {
@@ -271,7 +276,7 @@ test('every MCP list filters archives before counting and paginating', async () 
     if (!old) throw Error(type + ': ' + result.raw);
     expect(
       (
-        await call(catalogMutation(type, 'archive').name, {
+        await confirmArchiveTool<Plan>(catalogMutation(type, 'archive').name, {
           id: old.id,
           expected_revision: 1,
         })
@@ -320,7 +325,7 @@ test('web search ranks matches across all object types before limiting the page'
   if (!host || !archived) throw Error('Search fixtures are missing');
   expect(
     (
-      await call('archive_team', {
+      await confirmArchiveTool<Plan>('archive_team', {
         id: archived.id,
         expected_revision: archived.revision,
       })
@@ -397,7 +402,10 @@ test('batch lookup resolves 40 exact keys including archived and missing ones', 
   expect((await apply(objects, planned.plan_id)).ok).toBe(true);
   const team = await bySlug('teams', 'object-0');
   if (!team) throw Error('object-0 is missing');
-  await call('archive_team', { id: team.id, expected_revision: team.revision });
+  await confirmArchiveTool<Plan>('archive_team', {
+    id: team.id,
+    expected_revision: team.revision,
+  });
   const keys = [
     ...objects.map((_, index) => `system:item/${index}`),
     'SYSTEM:item/1',
@@ -619,7 +627,7 @@ test('desired state refuses stale plans, errors and duplicates without partial w
 
   const redis = await bySlug('data_resources', 'shop-redis');
   if (!redis) throw Error('shop-redis is missing');
-  await call('archive_data_resource', {
+  await confirmArchiveTool<Plan>('archive_data_resource', {
     id: redis.id,
     expected_revision: redis.revision,
   });
@@ -672,5 +680,5 @@ test('desired state refuses stale plans, errors and duplicates without partial w
   const rejected = await apply(broken, failed.plan_id);
   expect(rejected.data.error?.code).toBe('PLAN_HAS_ERRORS');
   expect(await bySlug('teams', 'ok-team')).toBeUndefined();
-  expect(await changesCount()).toBe(baseline + 2);
+  expect(await changesCount()).toBe(baseline + 3);
 });

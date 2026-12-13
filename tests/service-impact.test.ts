@@ -5,6 +5,7 @@ import { applyMigrations } from '@/server/db/migrate';
 import {
   createEntity,
   operateEntity,
+  previewArchive,
   updateEntity,
 } from '@/server/domain/catalog';
 import {
@@ -146,7 +147,11 @@ test('service impact lists dependents without changing the catalog', async () =>
     'Product',
     retiredProduct.id,
     'archive',
-    { expected_revision: retiredProduct.revision },
+    {
+      plan_id: (await previewArchive(pool, 'Product', retiredProduct.id))
+        .plan_id,
+      expected_revision: retiredProduct.revision,
+    },
     context,
   );
   await operateEntity(
@@ -154,7 +159,10 @@ test('service impact lists dependents without changing the catalog', async () =>
     'Service',
     retired.id,
     'archive',
-    { expected_revision: retired.revision },
+    {
+      plan_id: (await previewArchive(pool, 'Service', retired.id)).plan_id,
+      expected_revision: retired.revision,
+    },
     context,
   );
 
@@ -231,7 +239,7 @@ test('service impact lists dependents without changing the catalog', async () =>
   expect(serviceNamed(impact, 'Наследник')).toMatchObject({
     path: ['Авторизация', 'Наследник'],
     strength: 'обязательная',
-    team: { name: 'Наследие' },
+    team: null,
   });
   const listed = impact.groups.flatMap((group) =>
     group.services.map((service) => service.name),
@@ -302,18 +310,16 @@ test('service impact lists dependents without changing the catalog', async () =>
     'Service',
     auth.id,
     'archive',
-    { expected_revision: updated.revision },
+    {
+      plan_id: (await previewArchive(pool, 'Service', auth.id)).plan_id,
+      expected_revision: updated.revision,
+    },
     context,
   );
-  const archivedImpact = await getServiceImpact(pool, auth.id);
   expect(archived.source.archived).toBe(false);
-  expect(archivedImpact.source.archived).toBe(true);
-  expect(
-    archivedImpact.groups.flatMap((group) =>
-      group.services.map((service) => service.name),
-    ),
-  ).toEqual(listed);
-
+  await expect(getServiceImpact(pool, auth.id)).rejects.toMatchObject({
+    status: 404,
+  });
   const empty = await create('Service', { name: 'Пустой' });
   expect(await getServiceImpact(pool, empty.id)).toMatchObject({
     source: { name: 'Пустой', team: null, archived: false },

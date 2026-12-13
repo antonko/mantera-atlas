@@ -8,6 +8,7 @@ import {
 import {
   createEntity,
   operateEntity,
+  previewArchive,
   updateEntity,
 } from '@/server/domain/catalog';
 import { clearCatalog, testEditor } from './catalog-fixtures';
@@ -38,7 +39,10 @@ test('overview counts current objects and previews the latest open attention mar
     'Team',
     archived.id,
     'archive',
-    { expected_revision: archived.revision },
+    {
+      plan_id: (await previewArchive(pool, 'Team', archived.id)).plan_id,
+      expected_revision: archived.revision,
+    },
     context,
   );
   await createEntity(pool, 'Team', { name: 'Без отметки' }, context);

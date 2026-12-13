@@ -39,11 +39,13 @@ export async function EntityPage({
   try {
     const pool = getDatabasePool();
     const object = await getPageEntity(type, slug);
-    const relations = await getEntityRelations(pool, type, object);
+    const relations = object.archived_at
+      ? undefined
+      : await getEntityRelations(pool, type, object);
     return (
       <EntityDetails
         canEdit={canEdit}
-        key={object.id}
+        key={object.id + String(!!object.archived_at)}
         entity={object}
         type={type}
         relations={relations}
@@ -53,18 +55,18 @@ export async function EntityPage({
           ) : null
         }
         diagram={
-          type === 'Product' && tab === 'diagram' ? (
+          !object.archived_at && type === 'Product' && tab === 'diagram' ? (
             <ProductDiagramView
               canEdit={canEdit}
               id={object.id}
               name={object.name}
             />
-          ) : type === 'Service' && tab === 'diagram' ? (
+          ) : !object.archived_at && type === 'Service' && tab === 'diagram' ? (
             <ServiceDiagramView canEdit={canEdit} id={object.id} />
           ) : null
         }
         impact={
-          type === 'Service' && tab === 'impact' ? (
+          !object.archived_at && type === 'Service' && tab === 'impact' ? (
             <Suspense
               key="impact"
               fallback={
@@ -91,7 +93,11 @@ export async function EntityPage({
                 />
               }
             >
-              <EntityHistory canEdit={canEdit} object={object} type={type} />
+              <EntityHistory
+                canEdit={canEdit && !object.archived_at}
+                object={object}
+                type={type}
+              />
             </Suspense>
           )
         }

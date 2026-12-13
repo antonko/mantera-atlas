@@ -10,7 +10,11 @@ import {
 import { revokeSession, sessionMarker, tokenHash } from '@/server/db/auth';
 import { createPool, getDatabasePool } from '@/server/db/client';
 import { applyMigrations } from '@/server/db/migrate';
-import { createEntity, operateEntity } from '@/server/domain/catalog';
+import {
+  createEntity,
+  operateEntity,
+  previewArchive,
+} from '@/server/domain/catalog';
 import { loginAs, setTestCookie } from './auth-fixtures';
 import { clearCatalog, testEditor } from './catalog-fixtures';
 
@@ -105,7 +109,10 @@ test('chat search only offers cards from the requested archive mode', async () =
     'Host',
     old.id,
     'archive',
-    { expected_revision: 1 },
+    {
+      plan_id: (await previewArchive(pool, 'Host', old.id)).plan_id,
+      expected_revision: 1,
+    },
     actor,
   );
   for (const [text, archive, expected] of [

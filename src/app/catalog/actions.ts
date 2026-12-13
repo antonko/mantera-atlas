@@ -6,9 +6,9 @@ import {
   createEntity,
   getEntityHistory,
   getEntityRelationOptions,
-  getRelations,
   listChanges,
   operateEntity,
+  previewArchive,
   searchCatalog,
   updateEntity,
 } from '@/server/domain/catalog';
@@ -72,9 +72,9 @@ export async function loadEntityHistory(
   );
 }
 
-export async function loadEntityRelations(rawType: unknown, id: string) {
-  return run('loadEntityRelations', () =>
-    getRelations(getDatabasePool(), objectTypeSchema.parse(rawType), id),
+export async function loadArchivePlan(rawType: unknown, id: string) {
+  return run('loadArchivePlan', () =>
+    previewArchive(getDatabasePool(), objectTypeSchema.parse(rawType), id),
   );
 }
 

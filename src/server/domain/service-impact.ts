@@ -88,14 +88,14 @@ export async function getServiceImpact(
       `SELECT s.id, s.name, s.slug, s.archived_at, s.product_id,
               t.id AS team_id, t.name AS team_name, t.slug AS team_slug
        FROM services s
-       LEFT JOIN products p ON p.id = s.product_id
-       LEFT JOIN teams t ON t.id = COALESCE(s.owner_team_id, p.owner_team_id)`,
+       LEFT JOIN products p ON p.id = s.product_id AND p.archived_at IS NULL
+       LEFT JOIN teams t ON t.id = COALESCE(s.owner_team_id, p.owner_team_id) AND t.archived_at IS NULL WHERE s.archived_at IS NULL`,
     ),
     pool.query<ProductRow>(
       `SELECT p.id, p.name, p.slug, p.archived_at,
               t.id AS team_id, t.name AS team_name, t.slug AS team_slug
        FROM products p
-       LEFT JOIN teams t ON t.id = p.owner_team_id`,
+       LEFT JOIN teams t ON t.id = p.owner_team_id AND t.archived_at IS NULL WHERE p.archived_at IS NULL`,
     ),
     pool.query<{
       source_id: string;

@@ -20,7 +20,7 @@ async function readDiagram(db: Pool | PoolClient, id: string) {
   }>(
     `WITH center AS (
       SELECT id, name, slug, kind AS service_kind, web_exposure, links
-      FROM services WHERE id=$1),
+      FROM services WHERE id=$1 AND archived_at IS NULL),
     edges AS (
       SELECT g.source_id AS source, g.target_id AS target, g.target_type, g.relation_type AS relation, g.purpose
       FROM graph_edges g JOIN center c ON c.id=g.source_id

@@ -11,6 +11,7 @@ import {
   getRelations,
   listChanges,
   listEntities,
+  previewArchive,
   readEntity,
   searchCatalog,
   type WriteContext,
@@ -34,6 +35,7 @@ import {
 } from './desired-state';
 import { DomainError, parseStored } from './errors';
 import {
+  archiveSchema,
   changesQuerySchema,
   createHostingSchema,
   externalKeysQuerySchema,
@@ -181,9 +183,12 @@ export function catalogMutation(type: ObjectType, action: Mutation) {
         ? type === 'Hosting'
           ? updateHostingSchema.extend(id.shape)
           : updateSchemas[type].safeExtend(id.shape)
-        : (action === 'revert' ? revertSchema : operationSchema).extend(
-            id.shape,
-          );
+        : (action === 'revert'
+            ? revertSchema
+            : action === 'archive'
+              ? archiveSchema
+              : operationSchema
+          ).extend(id.shape);
   const hostingDescriptions = {
     create: 'Создать площадку. Повтор занятого slug не создаёт второй объект.',
     update: 'Заменить поля площадки. Нужна актуальная expected_revision.',
@@ -215,12 +220,19 @@ export function catalogMutation(type: ObjectType, action: Mutation) {
     name: `${action}_${singular}`,
     type,
     action,
-    description,
+    description:
+      action === 'archive'
+        ? 'Сначала вызови без plan_id. Покажи пользователю список удаляемых связей и последствия. Только после подтверждения повтори с полученными expected_revision и plan_id. При изменениях запроси подтверждение заново.'
+        : description,
     schema,
     access: 'editor' as const,
     write,
     handler: (pool: Pool, input: unknown, user: UserSession) =>
       inTransaction(pool, async (client) => {
+        if (action === 'archive') {
+          const params = archiveSchema.extend(id.shape).parse(input);
+          if (!params.plan_id) return previewArchive(client, type, params.id);
+        }
         const { after } = await write(client, input, {
           ...mcpContext(user),
           transaction_id: randomUUID(),

@@ -88,10 +88,6 @@ export const chatProposal = z.strictObject({
         .optional(),
     })
     .optional(),
-  evidence: z
-    .string()
-    .regex(/^[0-9a-f]{64}$/)
-    .optional(),
   expires: z.number().int(),
   signature: requestFields.session,
 });

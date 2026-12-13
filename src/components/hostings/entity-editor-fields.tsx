@@ -544,20 +544,17 @@ export function EntityRelationFields({
     }
   }, [autoFocus]);
   const schemaFields = entityFieldsSchemas[type].shape;
-  const relationChoices = (
-    target: ObjectType,
-    selected: readonly (string | null)[],
-  ) =>
+  const relationChoices = (target: ObjectType) =>
     choices
       .filter(
         (choice) =>
           choice.object_type === target &&
           choice.id !== objectId &&
-          (!choice.archived_at || selected.includes(choice.id)),
+          !choice.archived_at,
       )
       .map((choice) => ({
         value: choice.id,
-        label: `${choice.name} · ${choice.slug}${choice.archived_at ? ' (в архиве)' : ''}`,
+        label: `${choice.name} · ${choice.slug}`,
       }));
   return (
     <>
@@ -578,7 +575,7 @@ export function EntityRelationFields({
           openOnFocus={!autoFocus}
           clearable
           clearButtonProps={{ 'aria-label': 'Очистить команду' }}
-          data={relationChoices('Team', [form.values.owner_team_id])}
+          data={relationChoices('Team')}
           {...form.getInputProps('owner_team_id')}
         />
       )}
@@ -593,7 +590,7 @@ export function EntityRelationFields({
           clearable
           clearButtonProps={{ 'aria-label': 'Очистить организацию' }}
           nothingFoundMessage="Организации не найдены"
-          data={relationChoices('Organization', [form.values.organization_id])}
+          data={relationChoices('Organization')}
           {...form.getInputProps('organization_id')}
         />
       )}
@@ -604,9 +601,7 @@ export function EntityRelationFields({
           searchable
           clearable
           clearButtonProps={{ 'aria-label': 'Очистить организацию-заказчика' }}
-          data={relationChoices('Organization', [
-            form.values.customer_organization_id,
-          ])}
+          data={relationChoices('Organization')}
           {...form.getInputProps('customer_organization_id')}
         />
       )}
@@ -618,7 +613,7 @@ export function EntityRelationFields({
             searchable
             clearable
             clearButtonProps={{ 'aria-label': 'Очистить продукт' }}
-            data={relationChoices('Product', [form.values.product_id])}
+            data={relationChoices('Product')}
             {...form.getInputProps('product_id')}
           />
           <ServiceRelationFields choicesFor={relationChoices} />
@@ -638,9 +633,7 @@ export function EntityRelationFields({
               host_id: 'Серверы',
               kubernetes_cluster_id: 'Kubernetes-кластеры',
             }[field],
-            items: relationChoices(placementTargets[field], [
-              form.values[field],
-            ]),
+            items: relationChoices(placementTargets[field]),
           }))}
           value={
             form.values.hosting_id ??
@@ -674,7 +667,7 @@ export function EntityRelationFields({
             clearButtonProps={{
               'aria-label': 'Очистить площадку',
             }}
-            data={relationChoices('Hosting', [form.values.hosting_id])}
+            data={relationChoices('Hosting')}
             {...form.getInputProps('hosting_id')}
           />
         )
@@ -696,10 +689,7 @@ const { kubernetes: _kubernetes, ...hostRuntimeLabels } = runtimeLabels;
 function ServiceRelationFields({
   choicesFor,
 }: {
-  choicesFor: (
-    target: ObjectType,
-    selected: string[],
-  ) => { value: string; label: string }[];
+  choicesFor: (target: ObjectType) => { value: string; label: string }[];
 }) {
   const form = useEditorFormContext();
   return serviceRelationFields.map((field) => {
@@ -709,7 +699,7 @@ function ServiceRelationFields({
       string | boolean | null
     >[];
     const ids = links.map((link) => String(link[key]));
-    const data = choicesFor(target, ids);
+    const data = choicesFor(target);
     const label = serviceRelationLabels[field];
     const linkError = ids.findIndex(
       (_, index) => form.errors[`${field}.${index}.${key}`],

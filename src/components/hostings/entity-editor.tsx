@@ -18,13 +18,13 @@ import { useRouter } from 'next/navigation';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import {
   entityOperation,
+  loadArchivePlan,
   loadEntityRelationOptions,
-  loadEntityRelations,
   saveEntity,
 } from '@/app/catalog/actions';
 import { RelationsList } from '@/components/catalog/relations';
 import { ContentState } from '@/components/ui/content-state';
-import type { RelationOptions, Relations } from '@/server/domain/catalog';
+import type { previewArchive, RelationOptions } from '@/server/domain/catalog';
 import {
   createSchemas,
   type Entity,
@@ -187,14 +187,15 @@ function EntityEditorForm({
   const router = useRouter();
   const [opened, setOpened] = useState(false);
   const [entity, setEntity] = useState(initial);
-  const [currentRelations, setRelations] = useState<Relations>();
+  const [plan, setPlan] =
+    useState<Awaited<ReturnType<typeof previewArchive>>>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<DomainErrorBody | null>(null);
   const [success, setSuccess] = useState('');
   const noticeRef = useRef<string | null>(null);
   const [comment, setComment] = useState('');
   const [confirm, setConfirm] = useState<{
-    action: 'archive' | 'restore' | 'reload' | 'leave' | 'close';
+    action: 'archive' | 'reload' | 'leave' | 'close';
     href?: string;
     navigationKey?: string;
   } | null>(null);
@@ -356,23 +357,29 @@ function EntityEditorForm({
       setBusy(false);
     }
   }
-  async function requestArchive() {
+  async function requestArchive(changed = false) {
     if (!entity) return;
-    if (entity.archived_at) {
-      setConfirm({ action: 'restore' });
-      return;
-    }
+
     setBusy(true);
     try {
-      const result = await loadEntityRelations(type, entity.id);
+      const result = await loadArchivePlan(type, entity.id);
       if (result.ok) {
-        setRelations(result.value);
+        setPlan(
+          changed || result.value.expected_revision !== entity.revision
+            ? {
+                ...result.value,
+                message:
+                  'Объект или связи изменились. Проверьте данные ещё раз. ' +
+                  result.value.message,
+              }
+            : result.value,
+        );
         setConfirm({ action: 'archive' });
       } else failure(result.error);
     } catch {
       failure({
         code: 'NETWORK_ERROR',
-        message: 'Не удалось проверить входящие связи. Повторите попытку.',
+        message: 'Не удалось проверить связи. Повторите попытку.',
       });
     } finally {
       setBusy(false);
@@ -417,12 +424,18 @@ function EntityEditorForm({
     setError(null);
     try {
       const result = await entityOperation(type, entity.id, confirm.action, {
-        expected_revision: entity.revision,
+        expected_revision: plan?.expected_revision,
+        plan_id: plan?.plan_id,
         comment: comment || null,
       });
       if (result.ok) {
         accepted(result.value, 'Изменение сохранено', true);
         setConfirm(null);
+      } else if (
+        ['PROPOSAL_CHANGED', 'REVISION_CONFLICT'].includes(result.error.code)
+      ) {
+        setConfirm(null);
+        await requestArchive(true);
       } else {
         failure(result.error);
         setConfirm(null);
@@ -451,11 +464,15 @@ function EntityEditorForm({
         <div>
           <Title order={3}>Архив</Title>
           <Text size="sm" c="dimmed">
-            Архивация сохраняет объект, связи, привязки и историю.
+            При архивировании все связи объекта удаляются. История сохраняется.
           </Text>
         </div>
-        <Button variant="default" disabled={busy} onClick={requestArchive}>
-          {entity.archived_at ? 'Вернуть из архива' : 'Архивировать'}
+        <Button
+          variant="default"
+          disabled={busy}
+          onClick={() => requestArchive()}
+        >
+          Архивировать
         </Button>
       </Group>
     </section>
@@ -576,6 +593,7 @@ function EntityEditorForm({
   const confirmation = (
     <Modal
       opened={Boolean(confirm)}
+      styles={{ header: { position: 'static' } }}
       onClose={() => {
         if (!busy) setConfirm(null);
       }}
@@ -586,9 +604,7 @@ function EntityEditorForm({
             ? 'Покинуть страницу?'
             : confirm?.action === 'reload'
               ? 'Загрузить актуальную версию?'
-              : confirm?.action === 'archive'
-                ? 'Архивировать объект?'
-                : 'Вернуть объект из архива?'
+              : 'Архивировать объект?'
       }
       closeButtonProps={{ 'aria-label': 'Закрыть подтверждение' }}
       closeOnEscape={!busy}
@@ -598,23 +614,22 @@ function EntityEditorForm({
         <Text>
           {confirm && ['close', 'reload', 'leave'].includes(confirm.action)
             ? 'Несохранённые изменения будут потеряны. Можно отменить действие и вернуться к черновику.'
-            : 'Данные и существующие связи останутся в каталоге и истории.'}
+            : plan?.message}
         </Text>
-        {confirm?.action === 'archive' && currentRelations && (
-          <RelationsList data={currentRelations} incomingOnly />
+        {confirm?.action === 'archive' && plan && (
+          <RelationsList data={plan.relations} />
         )}
-        {dirty &&
-          (confirm?.action === 'archive' || confirm?.action === 'restore') && (
-            <Alert color="yellow">
-              Есть несохранённые правки. После операции они будут заменены
-              сохранёнными данными.
-            </Alert>
-          )}
+        {dirty && confirm?.action === 'archive' && (
+          <Alert color="yellow">
+            Есть несохранённые правки. После операции они будут заменены
+            сохранёнными данными.
+          </Alert>
+        )}
         <Group justify="end">
           <Button
             variant="default"
             disabled={busy}
-            data-autofocus
+            data-autofocus={confirm?.action === 'archive' ? undefined : true}
             onClick={() => setConfirm(null)}
           >
             Отмена

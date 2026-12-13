@@ -15,6 +15,7 @@ import {
   createEntity,
   getEntity,
   operateEntity,
+  previewArchive,
   updateEntity,
 } from '@/server/domain/catalog';
 import { attempt, loginAs, setTestCookie } from './auth-fixtures';
@@ -575,7 +576,10 @@ test('chat edits the active namesake and restores the archived one by name', asy
     'Service',
     archived.id,
     'archive',
-    { expected_revision: 1 },
+    {
+      plan_id: (await previewArchive(pool, 'Service', archived.id)).plan_id,
+      expected_revision: 1,
+    },
     actor,
   );
   const active = await createEntity(
@@ -1134,7 +1138,10 @@ test('a new incoming edge invalidates archive preparation without changing the t
   );
   expect(
     await (await send({ kind: 'execute', proposal, id })).json(),
-  ).toMatchObject({ code: 'PROPOSAL_CHANGED' });
+  ).toMatchObject({
+    kind: 'proposal',
+    proposal: { consequences: expect.stringContaining('Новый клиент') },
+  });
   expect(await getEntity(pool, 'Service', svc.id)).toMatchObject({
     revision: 1,
     archived_at: null,

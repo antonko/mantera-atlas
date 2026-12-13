@@ -1,10 +1,10 @@
 import { afterAll, beforeEach, expect, test } from 'vitest';
 import {
+  loadArchivePlan,
   loadCatalogSearch,
   loadChanges,
   loadEntityHistory,
   loadEntityRelationOptions,
-  loadEntityRelations,
 } from '@/app/catalog/actions';
 import HostingsPage from '@/app/hostings/page';
 import { arrangeDiagram } from '@/app/products/diagram-actions';
@@ -54,7 +54,7 @@ test('metadata, loaders and read actions check the current session on every requ
       loadCatalogSearch('Закрытый'),
       loadChanges({}),
       loadEntityHistory('Service', service.id, {}),
-      loadEntityRelations('Service', service.id),
+      loadArchivePlan('Service', service.id),
       loadEntityRelationOptions('Service'),
     ]);
   for (const mode of ['guest', 'expired', 'revoked']) {

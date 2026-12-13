@@ -5,7 +5,7 @@ import { createPool, getDatabasePool } from '@/server/db/client';
 import { applyMigrations } from '@/server/db/migrate';
 import { getHosting } from '@/server/domain/hostings';
 import { browserToken, loginAs } from './auth-fixtures';
-import { callTool, clearCatalog } from './catalog-fixtures';
+import { callTool, clearCatalog, confirmArchiveTool } from './catalog-fixtures';
 
 const original = process.env.DATABASE_URL;
 afterEach(() => {
@@ -87,7 +87,7 @@ test('MCP repeats the hosting cycle and records the authenticated owner', async 
   expect((await getHosting(pool, account.id)).name).toBe('Changed');
   expect(
     (
-      await call('archive_hosting', {
+      await confirmArchiveTool<ToolData>('archive_hosting', {
         id: account.id,
         expected_revision: 2,
       })
