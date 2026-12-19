@@ -134,7 +134,7 @@ export function AppShell({
         <div className={styles.brandBlock}>
           <Brand />
           <Text size="sm" c="dimmed">
-            Каталог архитектуры
+            Каталог инфраструктуры
           </Text>
         </div>
         {links()}
