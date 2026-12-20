@@ -1,6 +1,7 @@
 import type { DiagramRelation, Point } from '@/server/domain/diagram-layout';
+import type { DiagramFrame } from './frames';
 import { type Box, gap, route } from './orthogonal-path';
-import { height, width } from './positions';
+import { frameBounds, height, width } from './positions';
 
 function svgPath(points: Point[]) {
   return points.map((p, i) => `${i ? 'L' : 'M'} ${p.x} ${p.y}`).join(' ');
@@ -166,4 +167,26 @@ export function routeRelations(
       };
     },
   );
+}
+
+export function diagramGeometry(
+  locations: Record<string, Point>,
+  relations: DiagramRelation[],
+  frames: DiagramFrame[],
+) {
+  const bounds = frames.map((frame) => ({
+    ...frame,
+    ...frameBounds(frame.members.map((id) => locations[id])),
+  }));
+  const headers = bounds.map(({ x, y, width }) => ({
+    x,
+    y,
+    width,
+    height: 32,
+  }));
+  return {
+    frames: bounds,
+    headers,
+    routes: routeRelations(locations, relations, headers),
+  };
 }

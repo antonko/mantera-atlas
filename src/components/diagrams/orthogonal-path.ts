@@ -42,6 +42,16 @@ export function simplify(points: Point[]) {
   });
 }
 
+export function segmentBlocked(a: Point, b: Point, boxes: Box[]) {
+  return boxes.some(
+    (p) =>
+      Math.max(a.x, b.x) > p.x &&
+      Math.min(a.x, b.x) < p.x + p.width &&
+      Math.max(a.y, b.y) > p.y &&
+      Math.min(a.y, b.y) < p.y + p.height,
+  );
+}
+
 export function route(
   start: Point,
   end: Point,
@@ -50,14 +60,7 @@ export function route(
   boxes: Box[],
   previous: Point[][],
 ) {
-  const blocked = (a: Point, b: Point) =>
-    boxes.some(
-      (p) =>
-        Math.max(a.x, b.x) > p.x &&
-        Math.min(a.x, b.x) < p.x + p.width &&
-        Math.max(a.y, b.y) > p.y &&
-        Math.min(a.y, b.y) < p.y + p.height,
-    );
+  const blocked = (a: Point, b: Point) => segmentBlocked(a, b, boxes);
   let best: Point[] | undefined;
   let bestScore = Infinity;
   function consider(turns: Point[]) {

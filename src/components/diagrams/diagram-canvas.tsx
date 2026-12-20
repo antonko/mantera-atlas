@@ -27,8 +27,8 @@ import css from './diagram-canvas.module.css';
 import { DiagramCard } from './diagram-card';
 import { DiagramPanel } from './diagram-panel';
 import { type DiagramFrame, placementLabel } from './frames';
-import { diagramGrid, frameBounds, height, width } from './positions';
-import { routeRelations } from './route';
+import { diagramGrid, height, width } from './positions';
+import { diagramGeometry } from './route';
 
 import { type SaveResult, useDiagramSave } from './use-diagram-save';
 
@@ -148,21 +148,7 @@ export function DiagramCanvas({
       ...initial,
       ...Object.fromEntries(nodes.map((n) => [n.id, n.position])),
     };
-    const bounds = frames.map(({ key, label, members }) => ({
-      key,
-      label,
-      ...frameBounds(members.map((id) => locations[id])),
-    }));
-    const headers = bounds.map(({ x, y, width }) => ({
-      x,
-      y,
-      width,
-      height: 32,
-    }));
-    return {
-      frames: bounds,
-      routes: routeRelations(locations, relations, headers),
-    };
+    return diagramGeometry(locations, relations, frames);
   }, [initial, nodes, relations, frames]);
   const names = useMemo(
     () => new Map(objects.map((n) => [n.id, n.name])),

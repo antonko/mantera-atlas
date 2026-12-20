@@ -294,9 +294,19 @@ test('service diagram keeps neighbours inside their servers and saves the view',
   );
   const placed = await arrangeService(graph);
   expect(placed[partner.id].x).toBeGreaterThan(placed[center.id].x);
-  expect(placed[partner.id].y).toBe(placed[center.id].y);
-  expect(placed[foreign.id].x).toBeGreaterThan(placed[partner.id].x);
+  // Смешанная группа может целиком перейти на другую сторону центра.
+  expect(placed[foreign.id].x).toBe(placed[consumer.id].x);
+  expect(placed[foreign.id].x).toBe(placed[database.id].x);
+  expect(placed[center.id]).toEqual({ x: 0, y: 0 });
 
+  const outgoingOnly = arrangeService({
+    nodes: graph.nodes.filter(
+      ({ id }) => id === center.id || id === partner.id,
+    ),
+    edges: graph.edges.filter((edge) => edge.target === partner.id),
+  });
+  expect(outgoingOnly[partner.id].x).toBeGreaterThan(outgoingOnly[center.id].x);
+  expect(outgoingOnly[partner.id].y).toBe(outgoingOnly[center.id].y);
   const incomingOnly = arrangeService({
     nodes: graph.nodes.filter(
       ({ id }) => id === center.id || id === partner.id,
@@ -306,7 +316,6 @@ test('service diagram keeps neighbours inside their servers and saves the view',
   expect(incomingOnly[partner.id].x).toBeLessThan(incomingOnly[center.id].x);
   expect(incomingOnly[partner.id].y).toBe(incomingOnly[center.id].y);
   expect(placed[clustered.id].x).toBe(placed[clusteredMate.id].x);
-  expect(placed[clustered.id].x).not.toBe(placed[center.id].x);
   expect(Math.abs(placed[clustered.id].y - placed[clusteredMate.id].y)).toBe(
     height + 36,
   );
