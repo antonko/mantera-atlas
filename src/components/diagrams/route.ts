@@ -65,10 +65,9 @@ function labelPosition(path: Point[], label: string, occupied: Box[]) {
   return undefined;
 }
 
-export function routeRelations(
+export function relationPorts(
   locations: Record<string, Point>,
   relations: DiagramRelation[],
-  headers: Box[] = [],
 ) {
   function port(node: Point, side: Side, offset: number): Point {
     if (horizontal(side))
@@ -76,10 +75,6 @@ export function routeRelations(
     return { x: offset, y: node.y + (side === 'bottom' ? height : 0) };
   }
 
-  const boxes = [
-    ...Object.values(locations).map((p) => ({ ...p, width, height })),
-    ...headers,
-  ];
   const groups = new Map<string, Endpoint[]>();
   function endpoint(id: string, side: Side, neighbor: Point) {
     const node = locations[id];
@@ -130,30 +125,45 @@ export function routeRelations(
         Math.min(origin(e) + span(e) - gap, offset),
       );
   }
-  const previous: Point[][] = [];
-  const occupied = [...boxes];
   return pairs.map(({ relation, a, b }) => {
     const common = (a.offset + b.offset) / 2;
     align(a, b.single ? common : b.offset);
     align(b, a.offset);
     const start = port(a.node, a.side, a.offset),
       end = port(b.node, b.side, b.offset);
-    const path = route(
-      start,
-      end,
-      stub(start, a.side),
-      stub(end, b.side),
-      boxes,
-      previous,
-    );
-    previous.push(path);
-    const label = relation.purpose?.trim() ?? '';
     return {
       relation,
-      path,
-      svg: svgPath(path),
-      label,
-      labelAt: label ? labelPosition(path, label, occupied) : undefined,
+      start,
+      end,
+      from: stub(start, a.side),
+      to: stub(end, b.side),
     };
   });
+}
+
+export function routeRelations(
+  locations: Record<string, Point>,
+  relations: DiagramRelation[],
+  headers: Box[] = [],
+) {
+  const boxes = [
+    ...Object.values(locations).map((p) => ({ ...p, width, height })),
+    ...headers,
+  ];
+  const previous: Point[][] = [];
+  const occupied = [...boxes];
+  return relationPorts(locations, relations).map(
+    ({ relation, start, end, from, to }) => {
+      const path = route(start, end, from, to, boxes, previous);
+      previous.push(path);
+      const label = relation.purpose?.trim() ?? '';
+      return {
+        relation,
+        path,
+        svg: svgPath(path),
+        label,
+        labelAt: label ? labelPosition(path, label, occupied) : undefined,
+      };
+    },
+  );
 }

@@ -1,6 +1,9 @@
 import { expect, it } from 'vitest';
 import { fitFrames } from '@/app/architecture/frame-geometry';
 import { layoutGraph } from '@/app/architecture/layout-graph';
+import { drawLines, intersects } from '@/app/architecture/lines';
+import { createRouter } from '@/app/architecture/routing-grid';
+import { snapDiagramPoint } from '@/components/diagrams/positions';
 import { getArchitecture } from '@/server/db/architecture';
 import { createPool } from '@/server/db/client';
 import { applyMigrations } from '@/server/db/migrate';
@@ -113,7 +116,7 @@ it('сохраняет общую раскладку и отклоняет па�
         [`unplaced/${service.id}`]: { x: 50, y: 80 },
         unplaced: { x: 4, y: 8 },
       },
-      viewport: { x: 5, y: 6, zoom: 1 },
+      viewport: { x: 5, y: 6, zoom: 0.018 },
     };
     const author = await testEditor(pool);
     const results = await Promise.allSettled([
@@ -269,3 +272,141 @@ it('показывает зависимость сайта от CMS между �
     await pool.end();
   }
 });
+
+it('при попадании в кеш раскладки возвращает свежие карточки и связи, учитывает перенос на другой сервер', async () => {
+  const nodes = [
+    node('Host', 'h'),
+    node('Host', 'second'),
+    node('Service', 's'),
+    node('DataResource', 'r'),
+  ];
+  const snapshot: ArchitectureSnapshot = {
+    nodes,
+    edges: [
+      { source: 's', target: 'h', relation: 'runs_on' },
+      { source: 's', target: 'r', relation: 'uses' },
+    ],
+  };
+  const first = await layoutGraph(projectArchitecture(snapshot));
+  snapshot.nodes[2] = { ...nodes[2], name: 'Новое имя' };
+  snapshot.edges[1].purpose = 'Чтение';
+  const second = await layoutGraph(projectArchitecture(snapshot));
+  expect(second.nodes.map((n) => n.position)).toEqual(
+    first.nodes.map((n) => n.position),
+  );
+  expect(second.nodes.find((n) => n.object?.id === 's')?.object?.name).toBe(
+    'Новое имя',
+  );
+  expect(second.lines[0].purpose).toBe('Чтение');
+  snapshot.edges[0].target = 'second';
+  const moved = await layoutGraph(projectArchitecture(snapshot));
+  expect(moved.nodes.find((n) => n.object?.id === 's')?.parentId).toBe(
+    'unplaced/second',
+  );
+  expect(moved.lines[0].source).toBe('unplaced/second/s');
+});
+
+it('пересчитывает путь под перемещённой рамкой, сохраняя незатронутые линии', () => {
+  const nodes = ['a', 'b', 'c', 'd', 'h'].map((id, i) => ({
+    id,
+    object: node(i === 4 ? 'Host' : 'Service', id),
+    width: 240,
+    height: 108,
+    position: {
+      x: i === 4 ? 300 : (i % 2) * 600,
+      y: i === 4 ? 600 : Math.floor(i / 2) * 250,
+    },
+  }));
+  const layout = {
+    nodes,
+    lines: [
+      {
+        source: 'a',
+        target: 'b',
+        relation: 'depends_on' as const,
+        purpose: null,
+      },
+      {
+        source: 'c',
+        target: 'd',
+        relation: 'depends_on' as const,
+        purpose: null,
+      },
+    ],
+    startId: 'a',
+  };
+  const drawing = drawLines(layout, nodes);
+  for (const line of drawing.lines) line.precise = true;
+  const unchanged = drawLines(layout, nodes, drawing);
+  expect(unchanged.lines[0]).toBe(drawing.lines[0]);
+  nodes[4].position.y = 0;
+  const moved = drawLines(layout, nodes, drawing);
+  expect(moved.lines[0].precise).toBe(false);
+  expect(moved.lines[1]).toBe(drawing.lines[1]);
+  nodes[2].position.x = 60;
+  expect(drawLines(layout, nodes, moved).lines[1].precise).toBe(false);
+});
+
+// Те же размещения и зависимости, что в локальном демокаталоге 3×.
+// Без случайных UUID и замеров времени на неодинаковых машинах CI.
+it('прокладывает все 1711 стрелок большой схемы вне карточек и заголовков', async () => {
+  const snapshot: ArchitectureSnapshot = { nodes: [], edges: [] };
+  function add(kind: ArchitectureNode['kind'], count: number) {
+    return Array.from({ length: count }, (_, i) => {
+      const id = kind + '-' + i;
+      snapshot.nodes.push(node(kind, id));
+      return id;
+    });
+  }
+  function link(
+    source: string,
+    target: string,
+    relation: ArchitectureSnapshot['edges'][number]['relation'],
+  ) {
+    snapshot.edges.push({ source, target, relation });
+  }
+  const sites = add('Hosting', 27),
+    hosts = add('Host', 138),
+    clusters = add('KubernetesCluster', 6);
+  for (const [i, id] of hosts.entries()) link(id, sites[i % 27], 'hosted_in');
+  for (const [i, id] of clusters.entries()) link(id, sites[i * 4], 'hosted_in');
+  const data = add('DataResource', 360);
+  for (const [i, id] of data.entries()) {
+    if (i % 2) link(id, hosts[Math.floor(i / 2) % 138], 'runs_on');
+    else link(id, sites[i % 27], 'hosted_in');
+  }
+  const services = add('Service', 567);
+  services.forEach((id, i) => {
+    const product = i % 156,
+      role = Math.floor(i / 156);
+    const host = (product + 31 * role) % 138;
+    if (i % 5 < 2) link(id, clusters[(product + role) % 6], 'runs_on');
+    else {
+      link(id, hosts[host], 'runs_on');
+      if (i % 7 === 0) link(id, hosts[(host + 1) % 138], 'runs_on');
+    }
+    if (role !== 1) {
+      link(id, data[product], 'uses');
+      link(id, data[156 + product], 'uses');
+      if (role === 2) link(id, data[312 + (product % 48)], 'uses');
+    }
+    if (role)
+      link(id, services[role === 3 ? product + 312 : product], 'depends_on');
+    else if (product % 12) link(id, services[product - 1], 'depends_on');
+  });
+  const layout = await layoutGraph(projectArchitecture(snapshot));
+  expect(layout.nodes).toHaveLength(1146);
+  expect(layout.lines).toHaveLength(1711);
+  const positions = Object.fromEntries(
+    layout.nodes.map((n) => [n.id, snapDiagramPoint(n.position)]),
+  );
+  const drawing = drawLines(layout, fitFrames(layout.nodes, positions));
+  const boxes = Array.from(drawing.boxes.values());
+  const ports = drawing.lines.map((l) => l.ports);
+  const route = createRouter(boxes, ports);
+  const failed = drawing.lines.filter((line) => {
+    const path = route(line.ports);
+    return !path || boxes.some((box) => intersects(path, box));
+  });
+  expect(failed.map((l) => l.id)).toEqual([]);
+}, 30000);

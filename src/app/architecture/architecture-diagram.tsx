@@ -3,11 +3,7 @@ import '@xyflow/react/dist/style.css';
 import {
   applyNodeChanges,
   Background,
-  BaseEdge,
   Controls,
-  type Edge,
-  type EdgeProps,
-  MarkerType,
   type Node,
   type NodeProps,
   ReactFlow,
@@ -19,20 +15,23 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ObjectIcon } from '@/components/catalog/object-icon';
 import { DiagramCard } from '@/components/diagrams/diagram-card';
 import { DiagramPanel } from '@/components/diagrams/diagram-panel';
-import type { Box } from '@/components/diagrams/orthogonal-path';
 import { diagramGrid, snapDiagramPoint } from '@/components/diagrams/positions';
-import { routeRelations } from '@/components/diagrams/route';
 import { useDiagramSave } from '@/components/diagrams/use-diagram-save';
-import type { ArchitectureNode } from '@/server/domain/architecture';
+import {
+  type ArchitectureNode,
+  architectureMinZoom,
+} from '@/server/domain/architecture';
 import { entityLabels, entityPaths } from '@/server/domain/catalog-schema';
 import type { DiagramLayout, Point } from '@/server/domain/diagram-layout';
 import { saveArchitecture } from './actions';
-import { blockWidth, fitFrames, header } from './frame-geometry';
+import { ArchitectureLines, useRoutes } from './architecture-lines';
+import { fitFrames } from './frame-geometry';
 import type { ArchitectureLayout } from './layout-graph';
+import { drawLines } from './lines';
 import styles from './page.module.css';
 
 type Block = Node<{ object?: ArchitectureNode }, 'block'>;
-type Arrow = Edge<{ path: string; caption: string }, 'routed'>;
+
 function BlockNode({ data, selected }: NodeProps<Block>) {
   const o = data.object;
   if (o?.kind === 'Service' || o?.kind === 'DataResource')
@@ -67,23 +66,17 @@ function BlockNode({ data, selected }: NodeProps<Block>) {
   );
 }
 const nodeTypes = { block: BlockNode };
-const edgeTypes = {
-  routed: ({ data, markerEnd, style }: EdgeProps<Arrow>) =>
-    data && (
-      <g>
-        <title>{data.caption}</title>
-        <BaseEdge path={data.path} markerEnd={markerEnd} style={style} />
-      </g>
-    ),
-};
 function blocks(
   layout: ArchitectureLayout,
-  positions: Record<string, Point>,
+  geometry: ReturnType<typeof fitFrames>,
 ): Block[] {
-  const geometry = fitFrames(layout.nodes, positions);
   return layout.nodes.map((n, i) => ({
     id: n.id,
     type: 'block',
+    zIndex:
+      n.object?.kind === 'Service' || n.object?.kind === 'DataResource'
+        ? 5
+        : undefined,
     parentId: n.parentId,
     ...geometry[i],
     data: { object: n.object },
@@ -119,9 +112,19 @@ export function ArchitectureDiagram({
     [layout, saved, automatic],
   );
   const positions = useRef<Record<string, Point>>(initial);
-  const [nodes, setNodes] = useState(() => blocks(layout, initial));
+  const [initialGeometry] = useState(() => fitFrames(layout.nodes, initial));
+  const [nodes, setNodes] = useState(() => blocks(layout, initialGeometry));
   const current = useRef(nodes);
+  const [drawing, setDrawing] = useState(() =>
+    drawLines(layout, initialGeometry),
+  );
+  const [dragging, setDragging] = useState(false);
+  const { output, status, viewport } = useRoutes(drawing, dragging);
+  const lastLayout = useRef(layout);
+
   useLayoutEffect(() => {
+    if (lastLayout.current === layout) return;
+    lastLayout.current = layout;
     const previous = new Map(current.current.map((node) => [node.id, node]));
     const next = Object.fromEntries(
       layout.nodes.map((node) => [
@@ -132,14 +135,22 @@ export function ArchitectureDiagram({
       ]),
     );
     positions.current = next;
-    const reconciled = blocks(layout, next).map((node) => ({
+    const geometry = fitFrames(layout.nodes, next);
+    const reconciled = blocks(layout, geometry).map((node) => ({
       ...node,
       selected: previous.get(node.id)?.selected,
     }));
     current.current = reconciled;
     setNodes(reconciled);
-  }, [initial, layout]);
-  const flow = useRef<ReactFlowInstance<Block, Arrow>>(null);
+    setDrawing(drawLines(layout, geometry, output));
+  }, [initial, layout, output]);
+  const flow = useRef<ReactFlowInstance<Block>>(null);
+  // fitView ставит смену камеры в очередь. Фиксируем уже применённую
+  // камеру в onMoveEnd, исключая программное центрирование при входе.
+  const controlMove = useRef(false);
+  function markControlMove() {
+    controlMove.current = true;
+  }
   const saveState = useDiagramSave(canEdit, revision, saveArchitecture);
   const { persist, conflict } = saveState;
   function save(view = flow.current?.getViewport()) {
@@ -149,58 +160,7 @@ export function ArchitectureDiagram({
         viewport: view,
       });
   }
-  const edges = useMemo(() => {
-    const absolute: Record<string, Point> = {};
-    const leaves: Record<string, Point> = {};
-    const obstacles: Box[] = [];
-    const names = new Map<string, string>();
-    for (const node of nodes) {
-      const parent = node.parentId ? absolute[node.parentId] : undefined;
-      const point = {
-        x: node.position.x + (parent?.x ?? 0),
-        y: node.position.y + (parent?.y ?? 0),
-      };
-      absolute[node.id] = point;
-      if (node.data.object) names.set(node.id, node.data.object.name);
-      if (
-        node.data.object?.kind === 'Service' ||
-        node.data.object?.kind === 'DataResource'
-      )
-        leaves[node.id] = point;
-      else
-        obstacles.push({
-          ...point,
-          width: node.width ?? blockWidth,
-          height: header,
-        });
-    }
-    return routeRelations(leaves, layout.lines, obstacles).map(
-      ({ relation, svg, label }): Arrow => {
-        const { source, target } = relation;
-        const caption = `${names.get(source)} → ${names.get(target)}${label ? ` · ${label}` : ''}`;
-        return {
-          id: `${relation.relation}:${source}>${target}`,
-          source,
-          target,
-          type: 'routed',
-          ariaLabel: caption,
-          zIndex: 5,
-          data: { path: svg, caption },
-          markerEnd: {
-            type: MarkerType.ArrowClosed,
-            color: 'var(--atlas-link)',
-          },
-          style: {
-            stroke: 'var(--atlas-link)',
-            strokeWidth: 1.75,
-            strokeDasharray:
-              relation.relation === 'depends_on' ? '6 4' : undefined,
-          },
-        };
-      },
-    );
-  }, [nodes, layout.lines]);
-  function showStart(api: ReactFlowInstance<Block, Arrow>) {
+  function showStart(api: ReactFlowInstance<Block>) {
     const places = new Map<string, Point>();
     for (const node of layout.nodes) {
       const parent = node.parentId ? places.get(node.parentId) : undefined;
@@ -224,24 +184,33 @@ export function ArchitectureDiagram({
         <span className={styles.legend}>
           <span>Использует ресурс данных</span>
           <span className={styles.dependency}>Зависит от сервиса</span>
+          <small role="status" data-routing={status}>
+            {status === 'failed'
+              ? 'Часть линий показана упрощённо'
+              : !dragging && status === 'pending'
+                ? 'Уточняем связи…'
+                : ''}
+          </small>
         </span>
       }
       saveState={saveState}
       onRetry={() => save()}
       onArrange={async () => {
         positions.current = automatic;
-        const next = blocks(layout, automatic);
+        const geometry = fitFrames(layout.nodes, automatic);
+        const next = blocks(layout, geometry);
         current.current = next;
         setNodes(next);
+        setDrawing(drawLines(layout, geometry, output));
+        setDragging(false);
         if (flow.current) await showStart(flow.current);
         save();
       }}
     >
-      <ReactFlow<Block, Arrow>
+      <ReactFlow<Block>
         nodes={nodes}
-        edges={edges}
+        onlyRenderVisibleElements
         nodeTypes={nodeTypes}
-        edgeTypes={edgeTypes}
         nodesDraggable={canEdit && !conflict}
         snapToGrid
         snapGrid={diagramGrid}
@@ -251,7 +220,7 @@ export function ArchitectureDiagram({
         multiSelectionKeyCode={null}
         elevateNodesOnSelect={false}
         defaultViewport={saved?.viewport}
-        minZoom={0.05}
+        minZoom={architectureMinZoom}
         maxZoom={3}
         onInit={(instance) => {
           flow.current = instance;
@@ -276,7 +245,17 @@ export function ArchitectureDiagram({
             }
             positions.current = updated;
             const geometry = fitFrames(layout.nodes, updated);
-            next = next.map((n, i) => ({ ...n, ...geometry[i] }));
+            next = next.map((n, i) => {
+              const g = geometry[i];
+              return n.width === g.width &&
+                n.height === g.height &&
+                n.position.x === g.position.x &&
+                n.position.y === g.position.y
+                ? n
+                : { ...n, ...g };
+            });
+            setDragging(moves.some((m) => m.dragging));
+            setDrawing(drawLines(layout, geometry, output));
           }
           current.current = next;
           setNodes(next);
@@ -288,7 +267,8 @@ export function ArchitectureDiagram({
             save();
         }}
         onMoveEnd={(event, v: Viewport) => {
-          if (event) save(v);
+          if (event || controlMove.current) save(v);
+          controlMove.current = false;
         }}
         proOptions={{ hideAttribution: true }}
         ariaLabelConfig={{
@@ -298,12 +278,13 @@ export function ArchitectureDiagram({
           'node.a11yDescription.default': 'Стрелки перемещают выбранный блок.',
         }}
       >
+        <ArchitectureLines drawing={output} viewport={viewport} />
         <Background gap={22} />
         <Controls
           showInteractive={false}
-          onZoomIn={() => requestAnimationFrame(() => save())}
-          onZoomOut={() => requestAnimationFrame(() => save())}
-          onFitView={() => requestAnimationFrame(() => save())}
+          onZoomIn={markControlMove}
+          onZoomOut={markControlMove}
+          onFitView={markControlMove}
         />
       </ReactFlow>
     </DiagramPanel>

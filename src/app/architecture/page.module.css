@@ -91,3 +91,19 @@
 .legend > .dependency::before {
   border-top-style: dashed;
 }
+
+.routes {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 4;
+  stroke: var(--atlas-link);
+  stroke-width: 1.75;
+  fill: none;
+}
+
+.routes > path {
+  pointer-events: stroke;
+}

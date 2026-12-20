@@ -1,12 +1,15 @@
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import { getArchitecture } from '@/server/db/architecture';
-import type { Placement } from './architecture';
+import { architectureMinZoom, type Placement } from './architecture';
 import type { WebContext } from './catalog';
 import { diagramPoint, layoutSchema } from './diagram-layout';
 import { DomainError } from './errors';
 
 const schema = layoutSchema.extend({
+  viewport: layoutSchema.shape.viewport.extend({
+    zoom: z.number().min(architectureMinZoom).max(3),
+  }),
   positions: z.record(z.string().max(128), diagramPoint),
 });
 export async function saveArchitectureLayout(

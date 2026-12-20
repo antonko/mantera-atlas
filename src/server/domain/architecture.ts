@@ -1,5 +1,8 @@
 import type { DiagramCardData, DiagramRelation } from './diagram-layout';
 
+// Общая схема может быть шире 50 000 единиц даже на обычном каталоге.
+export const architectureMinZoom = 0.003;
+
 export type ArchitectureNode =
   | (Pick<DiagramCardData, 'id' | 'name' | 'slug'> & {
       kind: 'Hosting' | 'Host' | 'KubernetesCluster';

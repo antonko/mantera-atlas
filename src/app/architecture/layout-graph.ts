@@ -17,18 +17,24 @@ import {
 
 const root = 'architecture';
 
+// Кеш ограничен одной геометрией на процесс. Права, данные карточек,
+// назначения связей и ручные позиции читаются заново при каждом запросе.
+type Geometry = Omit<LayoutItem, 'object'>;
+let cached: { key: string; geometry: Promise<Geometry[]> } | undefined;
+
 export async function layoutGraph(
   graph: ReturnType<typeof projectArchitecture>,
 ) {
-  const nodes: LayoutItem[] = [];
+  const objects = new Map<string, Placement['object']>();
   const paths = new Map<string, readonly string[]>();
   const edgesByGroup = new Map<string, Map<string, ElkExtendedEdge>>();
-  const elk = new ELK();
+
   let startId: string | undefined;
 
   function collect(item: Placement, ancestors: readonly string[]) {
     const path = [...ancestors, item.id];
     paths.set(item.id, path);
+    objects.set(item.id, item.object);
     if (
       item.object?.kind === 'KubernetesCluster' &&
       item.children.some((child) => child.object?.kind === 'Service')
@@ -55,6 +61,37 @@ export async function layoutGraph(
     edgesByGroup.set(group, edges);
   }
 
+  const key = JSON.stringify([
+    Array.from(objects, ([id, o]) => [id, o?.kind]),
+    graph.relations.map((r) => [r.source, r.target]),
+  ]);
+  if (cached?.key !== key) {
+    const geometry = computeGeometry(graph.sites, edgesByGroup);
+    cached = { key, geometry };
+    geometry.catch(() => {
+      if (cached?.geometry === geometry) cached = undefined;
+    });
+  }
+  const nodes = (await cached.geometry).map((n) => ({
+    ...n,
+    object: objects.get(n.id),
+  }));
+  return {
+    nodes,
+    lines: graph.relations,
+    startId:
+      startId ??
+      nodes.find((n) => n.object?.kind === 'Service')?.id ??
+      graph.sites[0]?.id,
+  };
+}
+
+async function computeGeometry(
+  sites: Placement[],
+  edgesByGroup: Map<string, Map<string, ElkExtendedEdge>>,
+) {
+  const nodes = new Map<string, Geometry>();
+  const elk = new ELK();
   async function arrange(id: string, children: ElkNode[]): Promise<ElkNode> {
     const top = id === root ? inset : header + inset;
     if (children.length === 1) {
@@ -80,6 +117,9 @@ export async function layoutGraph(
         layoutOptions: {
           ...layoutOptions,
           'elk.algorithm': 'layered',
+          // Итоговые маршруты строит клиент. Здесь достаточно одного прохода
+          // оптимизации порядка, особенно для связей между площадками.
+          'elk.layered.thoroughness': '1',
           'elk.direction': 'RIGHT',
           'elk.layered.spacing.nodeNodeBetweenLayers': '56',
           'elk.spacing.componentComponent': '40',
@@ -108,21 +148,17 @@ export async function layoutGraph(
     });
   }
 
-  async function build(
-    item: Placement,
-    parentId?: string,
-  ): Promise<LayoutItem> {
+  async function build(item: Placement, parentId?: string): Promise<Geometry> {
     const card =
       item.object?.kind === 'Service' || item.object?.kind === 'DataResource';
-    const node: LayoutItem = {
+    const node: Geometry = {
       id: item.id,
-      object: item.object,
       parentId,
       position: { x: 0, y: 0 },
       width: card ? width : blockWidth,
       height: card ? height : blockHeight,
     };
-    nodes.push(node);
+    nodes.set(node.id, node);
     if (item.children.length) {
       const bounds = await place(item.id, item.children);
       node.width = Math.max(node.width, bounds.width ?? 0);
@@ -132,38 +168,26 @@ export async function layoutGraph(
   }
 
   async function place(id: string, placements: Placement[]) {
-    const group = new Map<string, LayoutItem>();
-    for (const placement of placements) {
-      group.set(
-        placement.id,
-        await build(placement, id === root ? undefined : id),
-      );
-    }
+    const children = await Promise.all(
+      placements.map((p) => build(p, id === root ? undefined : id)),
+    );
     const bounds = await arrange(
       id,
-      Array.from(group.values(), ({ id, width, height }) => ({
+      Array.from(children, ({ id, width, height }) => ({
         id,
         width,
         height,
       })),
     );
     for (const child of bounds.children ?? []) {
-      const node = group.get(child.id);
+      const node = nodes.get(child.id);
       if (node) node.position = { x: child.x ?? 0, y: child.y ?? 0 };
     }
     return bounds;
   }
 
-  if (graph.sites.length) await place(root, graph.sites);
+  if (sites.length) await place(root, sites);
 
-  return {
-    nodes,
-    lines: graph.relations,
-    startId:
-      startId ??
-      nodes.find((n) => n.object?.kind === 'Service')?.id ??
-      graph.sites[0]?.id,
-  };
+  return Array.from(nodes.values());
 }
-
 export type ArchitectureLayout = Awaited<ReturnType<typeof layoutGraph>>;

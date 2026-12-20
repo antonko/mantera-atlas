@@ -27,7 +27,7 @@ function intersections(path: Point[], previous: Point[][]) {
 }
 
 // Убираем промежуточные точки только после проверки, что маршрут не разворачивается внутрь карточки.
-function simplify(points: Point[]) {
+export function simplify(points: Point[]) {
   const unique = points.filter(
     (p, i) => !i || p.x !== points[i - 1].x || p.y !== points[i - 1].y,
   );
