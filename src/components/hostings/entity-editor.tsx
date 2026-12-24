@@ -67,6 +67,16 @@ export function CreateEntityEditor(
 }
 
 export function EditEntityDetails({ initial, type, ...drawer }: EditProps) {
+  if (type === 'ExternalSystem')
+    return (
+      <EntityEditorWithRelations
+        {...drawer}
+        initial={initial}
+        type={type}
+        title="Редактирование сведений"
+      />
+    );
+
   return (
     <EntityEditorForm
       type={type}
@@ -92,6 +102,7 @@ export function EditEntityRelations({ initial, type, ...drawer }: EditProps) {
   return (
     <EntityEditorWithRelations
       {...drawer}
+      section="relations"
       initial={initial}
       type={type}
       title={
@@ -107,8 +118,13 @@ export function EditEntityRelations({ initial, type, ...drawer }: EditProps) {
 function EntityEditorWithRelations({
   initial,
   type,
+  section = 'details',
   ...drawer
-}: DrawerOptions & { initial: Entity | null; type: ObjectType }) {
+}: DrawerOptions & {
+  initial: Entity | null;
+  type: ObjectType;
+  section?: 'details' | 'relations';
+}) {
   const [choices, setChoices] = useState<RelationOptions>();
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
@@ -134,7 +150,7 @@ function EntityEditorWithRelations({
       type={type}
       choices={choices}
       objectId={initial?.id}
-      autoFocus={!!initial}
+      autoFocus={section === 'relations'}
     />
   ) : (
     <ContentState
@@ -158,14 +174,15 @@ function EntityEditorWithRelations({
       initial={initial}
       drawer={drawer}
       canSave={!!choices}
+      archive={!!initial && section === 'details'}
       requireHostingKind={!initial}
     >
-      {initial ? (
+      {section === 'relations' ? (
         <Stack gap="md">{relations}</Stack>
       ) : (
         <>
           {!choices && relations}
-          <EntityDetailsFields type={type} autoFocus>
+          <EntityDetailsFields type={type} existing={!!initial} autoFocus>
             {choices && relations}
           </EntityDetailsFields>
         </>
