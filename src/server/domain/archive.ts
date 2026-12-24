@@ -90,6 +90,8 @@ export async function protectArchiveChanges(
       } else fields[column] = current[column];
     }
     if (type !== 'Service') continue;
+    // Репозитории принадлежат сервису независимо от состава его окружений.
+    protectLinks('repositories', fields, before, after, current);
     const configs = (row: Fields) => [
       row,
       ...((row.other_environments ?? []) as Fields[]),
@@ -102,28 +104,35 @@ export async function protectArchiveChanges(
       const next = configs(after).find(same);
       const now = configs(current).find(same);
       if (!old || !next) continue;
-      for (const field of serviceRelationFields) {
-        if (field === 'repositories' && config !== fields) continue;
-        const { key } = serviceRelations[field];
-        const remaining = new Set(
-          (next[field] as Links).map((link) => link[key]),
-        );
-        const removed = new Set(
-          (old[field] as Links)
-            .map((link) => link[key])
-            .filter((value) => !remaining.has(value)),
-        );
-        const past = config[field] as Links;
-        if (!past.some((link) => removed.has(link[key]))) continue;
-        const kept = past.filter((link) => !removed.has(link[key]));
-        const restored = new Set(kept.map((link) => link[key]));
-        config[field] = [
-          ...kept,
-          ...((now?.[field] ?? []) as Links).filter(
-            (link) => !restored.has(link[key]),
-          ),
-        ];
-      }
+      for (const field of serviceRelationFields)
+        if (field !== 'repositories')
+          protectLinks(field, config, old, next, now);
     }
   }
+}
+
+function protectLinks(
+  field: keyof typeof serviceRelations,
+  config: Fields,
+  old: Fields,
+  next: Fields,
+  now?: Fields,
+) {
+  const { key } = serviceRelations[field];
+  const remaining = new Set((next[field] as Links).map((link) => link[key]));
+  const removed = new Set(
+    (old[field] as Links)
+      .map((link) => link[key])
+      .filter((value) => !remaining.has(value)),
+  );
+  const past = config[field] as Links;
+  if (!past.some((link) => removed.has(link[key]))) return;
+  const kept = past.filter((link) => !removed.has(link[key]));
+  const restored = new Set(kept.map((link) => link[key]));
+  config[field] = [
+    ...kept,
+    ...((now?.[field] ?? []) as Links).filter(
+      (link) => !restored.has(link[key]),
+    ),
+  ];
 }
