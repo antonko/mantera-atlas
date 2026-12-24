@@ -36,6 +36,12 @@ export const navigation = [
         description: 'Продукты и технические системы',
       },
       {
+        href: '/environments',
+        label: 'Окружения',
+        icon: GraphIcon,
+        description: 'Справочник окружений сервисов',
+      },
+      {
         href: '/services',
         label: 'Сервисы',
         icon: DiamondsFourIcon,

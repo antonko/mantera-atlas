@@ -155,11 +155,14 @@ export function EntityDetailsFields({
           </>
         )}
         <TextInput
-          label="Slug"
+          label={type === 'Environment' ? 'Код окружения' : 'Slug'}
+          readOnly={existing && type === 'Environment'}
           description={
-            existing
-              ? 'Меняется только явно. Старый адрес перестанет работать.'
-              : 'Если оставить пустым, получим из названия.'
+            existing && type === 'Environment'
+              ? 'Постоянный код используется в связях и ссылках.'
+              : existing
+                ? 'Меняется только явно. Старый адрес перестанет работать.'
+                : 'Если оставить пустым, получим из названия.'
           }
           value={form.values.slug ?? ''}
           onChange={(event) =>
@@ -413,47 +416,8 @@ export function EntityDetailsFields({
           />
         )}
       </Stack>
-      <div>
-        <Group justify="space-between">
-          <Title order={3}>Ссылки</Title>
-          <Button
-            variant="default"
-            size="sm"
-            disabled={form.values.links.length >= 50}
-            onClick={() => form.insertListItem('links', { title: '', url: '' })}
-          >
-            Добавить ссылку
-          </Button>
-        </Group>
-        <Text size="sm" c="dimmed" mt="xs">
-          Документация, консоли и адреса staging; только http/https без логина и
-          пароля.
-        </Text>
-        {form.values.links.map((_link, index) => (
-          <div
-            key={form.key(`links.${index}`)}
-            className={`${styles.row} ${styles.entry}`}
-          >
-            <TextInput
-              className={styles.rowField}
-              label={`Название ссылки ${index + 1}`}
-              {...form.getInputProps(`links.${index}.title`)}
-            />
-            <TextInput
-              className={styles.rowField}
-              label={`URL ссылки ${index + 1}`}
-              {...form.getInputProps(`links.${index}.url`)}
-            />
-            <Button
-              variant="default"
-              onClick={() => form.removeListItem('links', index)}
-              aria-label={`Удалить ссылку ${index + 1}`}
-            >
-              Удалить
-            </Button>
-          </div>
-        ))}
-      </div>
+      <LinkFields field="links" />
+      {type === 'Service' && <LinkFields field="environment_links" />}
       {showsExternalKeys(type) && (
         <div className={styles.externalKeys}>
           <Group justify="space-between">
@@ -464,6 +428,9 @@ export function EntityDetailsFields({
               disabled={form.values.external_keys.length >= 50}
               onClick={() =>
                 form.insertListItem('external_keys', {
+                  ...(type === 'Service' && {
+                    environment: form.values.environment,
+                  }),
                   key: '',
                   url: null,
                 })
@@ -476,39 +443,42 @@ export function EntityDetailsFields({
             Укажите внешний ID. Если он уникален только внутри источника,
             поставьте ID источника перед двоеточием.
           </Text>
-          {form.values.external_keys.map((entry, index) => (
-            <div
-              className={`${styles.row} ${styles.entry}`}
-              key={form.key(`external_keys.${index}`)}
-            >
-              <TextInput
-                className={styles.rowField}
-                label={`Внешний ключ ${index + 1}`}
-                placeholder="Например, 84721"
-                withAsterisk
-                {...form.getInputProps(`external_keys.${index}.key`)}
-              />
-              <TextInput
-                className={styles.rowField}
-                label={`URL внешнего ресурса ${index + 1}`}
-                {...form.getInputProps(`external_keys.${index}.url`)}
-                value={entry.url ?? ''}
-                onChange={(event) =>
-                  form.setFieldValue(
-                    `external_keys.${index}.url`,
-                    event.currentTarget.value || null,
-                  )
-                }
-              />
-              <Button
-                variant="default"
-                onClick={() => form.removeListItem('external_keys', index)}
-                aria-label={`Удалить внешний ключ ${index + 1}`}
+          {form.values.external_keys.map((entry, index) =>
+            entry.environment &&
+            entry.environment !== form.values.environment ? null : (
+              <div
+                className={`${styles.row} ${styles.entry}`}
+                key={form.key(`external_keys.${index}`)}
               >
-                Удалить
-              </Button>
-            </div>
-          ))}
+                <TextInput
+                  className={styles.rowField}
+                  label={`Внешний ключ ${index + 1}`}
+                  placeholder="Например, 84721"
+                  withAsterisk
+                  {...form.getInputProps(`external_keys.${index}.key`)}
+                />
+                <TextInput
+                  className={styles.rowField}
+                  label={`URL внешнего ресурса ${index + 1}`}
+                  {...form.getInputProps(`external_keys.${index}.url`)}
+                  value={entry.url ?? ''}
+                  onChange={(event) =>
+                    form.setFieldValue(
+                      `external_keys.${index}.url`,
+                      event.currentTarget.value || null,
+                    )
+                  }
+                />
+                <Button
+                  variant="default"
+                  onClick={() => form.removeListItem('external_keys', index)}
+                  aria-label={`Удалить внешний ключ ${index + 1}`}
+                >
+                  Удалить
+                </Button>
+              </div>
+            ),
+          )}
         </div>
       )}
     </>
@@ -553,7 +523,7 @@ export function EntityRelationFields({
           !choice.archived_at,
       )
       .map((choice) => ({
-        value: choice.id,
+        value: target === 'Environment' ? choice.slug : choice.id,
         label: `${choice.name} · ${choice.slug}`,
       }));
   return (
@@ -607,6 +577,25 @@ export function EntityRelationFields({
       )}
       {type === 'Service' && (
         <>
+          {!objectId && (
+            <Select
+              label="Окружение"
+              searchable
+              allowDeselect={false}
+              data={relationChoices('Environment')}
+              {...form.getInputProps('environment')}
+              onChange={(code) => {
+                if (code)
+                  form.setValues({
+                    environment: code,
+                    external_keys: form.values.external_keys.map((k) => ({
+                      ...k,
+                      environment: code,
+                    })),
+                  });
+              }}
+            />
+          )}
           <Select
             label="Продукт"
             placeholder="Не указан"
@@ -616,7 +605,10 @@ export function EntityRelationFields({
             data={relationChoices('Product')}
             {...form.getInputProps('product_id')}
           />
-          <ServiceRelationFields choicesFor={relationChoices} />
+          <ServiceRelationFields
+            choicesFor={relationChoices}
+            choices={choices}
+          />
         </>
       )}
       {type === 'DataResource' ? (
@@ -686,12 +678,68 @@ const serviceRelationLabels = {
 };
 const { kubernetes: _kubernetes, ...hostRuntimeLabels } = runtimeLabels;
 
+function LinkFields({ field }: { field: 'links' | 'environment_links' }) {
+  const form = useEditorFormContext();
+  return (
+    <div>
+      <Group justify="space-between">
+        <Title order={3}>
+          {field === 'links' ? 'Общие ссылки' : 'Ссылки окружения'}
+        </Title>
+        <Button
+          variant="default"
+          size="sm"
+          disabled={form.values[field].length >= 50}
+          onClick={() => form.insertListItem(field, { title: '', url: '' })}
+        >
+          Добавить ссылку
+        </Button>
+      </Group>
+      <Text size="sm" c="dimmed" mt="xs">
+        Документация, консоли и адреса приложений. Только http/https без логина
+        и пароля.
+      </Text>
+      {form.values[field].map((_link, index) => (
+        <div
+          key={form.key(`${field}.${index}`)}
+          className={`${styles.row} ${styles.entry}`}
+        >
+          <TextInput
+            className={styles.rowField}
+            label={`Название ссылки ${index + 1}`}
+            {...form.getInputProps(`${field}.${index}.title`)}
+          />
+          <TextInput
+            className={styles.rowField}
+            label={`URL ссылки ${index + 1}`}
+            {...form.getInputProps(`${field}.${index}.url`)}
+          />
+          <Button
+            variant="default"
+            onClick={() => form.removeListItem(field, index)}
+            aria-label={`Удалить ссылку ${index + 1}`}
+          >
+            Удалить
+          </Button>
+        </div>
+      ))}
+    </div>
+  );
+}
 function ServiceRelationFields({
+  choices,
   choicesFor,
 }: {
+  choices: RelationOptions;
   choicesFor: (target: ObjectType) => { value: string; label: string }[];
 }) {
   const form = useEditorFormContext();
+  const targets = new Map(
+    choices
+      .filter((x) => x.object_type === 'Service')
+      .map((x) => [x.id, x.environments]),
+  );
+  const environments = choicesFor('Environment');
   return serviceRelationFields.map((field) => {
     const { target, key, attributes } = serviceRelations[field];
     const links = form.values[field] as Record<
@@ -739,6 +787,45 @@ function ServiceRelationFields({
               <Text size="sm" fw={500}>
                 {data.find((choice) => choice.value === id)?.label ?? id}
               </Text>
+              {field === 'dependencies' && (
+                <Select
+                  label="Окружение зависимости"
+                  error={
+                    !targets
+                      .get(id)
+                      ?.includes(
+                        String(
+                          links[index].target_environment ??
+                            form.values.environment,
+                        ),
+                      )
+                      ? 'Нет конфигурации в этом окружении. Выберите другую цель или окружение.'
+                      : undefined
+                  }
+                  searchable
+                  allowDeselect={false}
+                  data={environments.filter((e) =>
+                    targets.get(id)?.includes(e.value),
+                  )}
+                  value={String(
+                    links[index].target_environment ?? form.values.environment,
+                  )}
+                  onChange={(v) =>
+                    form.setFieldValue(
+                      `dependencies.${index}.target_environment`,
+                      v === form.values.environment
+                        ? undefined
+                        : (v ?? undefined),
+                    )
+                  }
+                  description={
+                    links[index].target_environment &&
+                    links[index].target_environment !== form.values.environment
+                      ? 'Связь с другим окружением'
+                      : undefined
+                  }
+                />
+              )}
               {attributes.map((attribute) => {
                 const path = `${field}.${index}.${attribute}`;
                 if (attribute === 'runtime')

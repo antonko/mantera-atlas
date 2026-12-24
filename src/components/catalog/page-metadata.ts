@@ -10,6 +10,7 @@ import { slugSchema } from '@/server/domain/hosting-schema';
 export const catalogTitles = {
   Hosting: 'Площадки',
   Team: 'Команды',
+  Environment: 'Окружения',
   Organization: 'Организации',
   Product: 'Продукты',
   Service: 'Сервисы',

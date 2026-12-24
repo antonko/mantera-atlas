@@ -47,6 +47,7 @@ import { showsExternalKeys } from './labels';
 import { SnapshotDiff } from './snapshot-diff';
 
 type DrawerOptions = {
+  copying?: boolean;
   title: string;
   onClose: () => void;
   onUpdate: (slug: string) => void;
@@ -75,7 +76,9 @@ export function EditEntityDetails({ initial, type, ...drawer }: EditProps) {
         title:
           type === 'KubernetesCluster'
             ? 'Редактирование кластера'
-            : 'Редактирование сведений',
+            : 'environment' in initial
+              ? 'Сведения · ' + initial.environment
+              : 'Редактирование сведений',
       }}
       archive
       requireHostingKind
@@ -91,7 +94,12 @@ export function EditEntityRelations({ initial, type, ...drawer }: EditProps) {
       {...drawer}
       initial={initial}
       type={type}
-      title="Редактирование связей"
+      title={
+        'environment' in initial
+          ? (drawer.copying ? 'Проверка копии · ' : 'Связи · ') +
+            initial.environment
+          : 'Редактирование связей'
+      }
     />
   );
 }
@@ -219,7 +227,8 @@ function EntityEditorForm({
         { sync: true },
       )(editable(type, values)),
   });
-  const dirty = form.isDirty() || comment.length > 0;
+  const dirty =
+    (drawer.copying && !success) || form.isDirty() || comment.length > 0;
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
   const formRef = useRef<HTMLFormElement>(null);

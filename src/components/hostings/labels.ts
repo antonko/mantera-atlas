@@ -43,7 +43,7 @@ import type {
 } from '@/server/domain/catalog-schema';
 
 export const showsExternalKeys = (type: ObjectType) =>
-  type !== 'Team' && type !== 'Organization';
+  type !== 'Team' && type !== 'Organization' && type !== 'Environment';
 
 export const dataResourceKindLabels = {
   postgres: 'PostgreSQL',

@@ -137,6 +137,7 @@ export function EntityList({
     'lifecycle',
     'criticality',
     'owner_team_id',
+    'environment',
     'product_id',
     'customer_organization_id',
   ].filter((key) => isFilterSet(key, filters[key])).length;
@@ -164,6 +165,7 @@ export function EntityList({
   );
   const mainFilter = {
     Team: null,
+    Environment: null,
     Organization: null,
     Product: null,
     Service: { label: 'Вид сервиса', field: 'kind', labels: serviceKindLabels },
@@ -246,6 +248,7 @@ export function EntityList({
                   DataResource: 'Название, движок, стек, внешний ключ',
                   KubernetesCluster: 'Название, стек, внешний ключ',
                   ExternalSystem: 'Название, описание или внешний ключ',
+                  Environment: 'Название или код',
                   Organization: 'Название или описание',
                   Product: 'Название, заказчик или внешний ключ',
                   Service: 'Название, продукт, стек или внешний ключ',
@@ -344,34 +347,47 @@ export function EntityList({
                   onChange={(value) => change('kind', value)}
                 />
               )}
-              {type !== 'Repository' && type !== 'Organization' && (
-                <>
-                  <Select
-                    label="Состояние"
-                    data={options(lifecycleLabels)}
-                    clearable
-                    clearButtonProps={{ 'aria-label': 'Очистить фильтр' }}
-                    value={filters.lifecycle || null}
-                    onChange={(value) => change('lifecycle', value)}
-                  />
-                  <Select
-                    label="Критичность"
-                    data={options(criticalityLabels)}
-                    clearable
-                    clearButtonProps={{ 'aria-label': 'Очистить фильтр' }}
-                    value={filters.criticality || null}
-                    onChange={(value) => change('criticality', value)}
-                  />
-                  <RelationFilter
-                    choices={choices}
-                    target="Team"
-                    label="Собственный владелец"
-                    clearButtonProps={{ 'aria-label': 'Очистить фильтр' }}
-                    value={filters.owner_team_id || null}
-                    onChange={(value) => change('owner_team_id', value)}
-                  />
-                </>
+              {type === 'Service' && (
+                <RelationFilter
+                  choices={choices}
+                  target="Environment"
+                  label="Окружение"
+                  placeholder="Все окружения"
+                  clearButtonProps={{ 'aria-label': 'Очистить окружение' }}
+                  value={filters.environment || null}
+                  onChange={(value) => change('environment', value)}
+                />
               )}
+              {type !== 'Environment' &&
+                type !== 'Repository' &&
+                type !== 'Organization' && (
+                  <>
+                    <Select
+                      label="Состояние"
+                      data={options(lifecycleLabels)}
+                      clearable
+                      clearButtonProps={{ 'aria-label': 'Очистить фильтр' }}
+                      value={filters.lifecycle || null}
+                      onChange={(value) => change('lifecycle', value)}
+                    />
+                    <Select
+                      label="Критичность"
+                      data={options(criticalityLabels)}
+                      clearable
+                      clearButtonProps={{ 'aria-label': 'Очистить фильтр' }}
+                      value={filters.criticality || null}
+                      onChange={(value) => change('criticality', value)}
+                    />
+                    <RelationFilter
+                      choices={choices}
+                      target="Team"
+                      label="Собственный владелец"
+                      clearButtonProps={{ 'aria-label': 'Очистить фильтр' }}
+                      value={filters.owner_team_id || null}
+                      onChange={(value) => change('owner_team_id', value)}
+                    />
+                  </>
+                )}
             </div>
           </div>
         </form>
@@ -440,7 +456,7 @@ function RelationSelect({
       data={options
         .filter((choice) => choice.object_type === target)
         .map((choice) => ({
-          value: choice.id,
+          value: target === 'Environment' ? choice.slug : choice.id,
           label: choice.name + (choice.archived_at ? ' (в архиве)' : ''),
         }))}
     />
@@ -530,6 +546,7 @@ function EntityResults({
             {
               Host: 'Таблица серверов',
               Team: 'Таблица команд',
+              Environment: 'Справочник окружений',
               Organization: 'Таблица организаций',
               Product: 'Таблица продуктов',
               Service: 'Таблица сервисов',
@@ -555,6 +572,8 @@ function EntityResults({
                     <Table.Th>Контакт</Table.Th>
                     <Table.Th>Связи</Table.Th>
                   </>
+                ) : type === 'Environment' ? (
+                  <Table.Th>Сервисы</Table.Th>
                 ) : type === 'Organization' ? (
                   <Table.Th>Связи</Table.Th>
                 ) : type === 'Repository' ? (
@@ -585,13 +604,33 @@ function EntityResults({
               {data.items.map((item) => (
                 <Table.Tr key={item.id}>
                   <Table.Td>
-                    <Link href={`${entityPaths[type]}/${item.slug}`}>
+                    <Link
+                      href={`${entityPaths[type]}/${item.slug}${'environment' in item ? '?env=' + item.environment : ''}`}
+                    >
                       {highlight(item.name)}
                     </Link>
                     <Text size="sm" c="dimmed">
                       {highlight(item.slug)}
                     </Text>
                     {item.needs_attention && <AttentionBadge mt="xs" />}
+                    {'product_id' in item && (
+                      <Group gap="xs">
+                        {[item, ...item.other_environments].map(
+                          ({ environment }) => (
+                            <Link
+                              key={environment}
+                              href={`/services/${item.slug}?env=${environment}`}
+                            >
+                              {placementOptions.find(
+                                (x) =>
+                                  x.object_type === 'Environment' &&
+                                  x.slug === environment,
+                              )?.name ?? environment}
+                            </Link>
+                          ),
+                        )}
+                      </Group>
+                    )}
                     {'product_id' in item && item.kind && (
                       <Text size="sm" c="dimmed">
                         {serviceKindLabels[item.kind]}
@@ -619,14 +658,22 @@ function EntityResults({
                         />
                       </Text>
                     )}
-                    {(type === 'Team' || type === 'Organization') &&
+                    {(type === 'Team' ||
+                      type === 'Environment' ||
+                      type === 'Organization') &&
                       item.archived_at && (
                         <Badge color="gray" mt="xs">
                           В архиве
                         </Badge>
                       )}
                   </Table.Td>
-                  {type === 'Organization' ? (
+                  {type === 'Environment' ? (
+                    <Table.Td>
+                      <Link href={`/services?environment=${item.slug}`}>
+                        Сервисы окружения
+                      </Link>
+                    </Table.Td>
+                  ) : type === 'Organization' ? (
                     <Table.Td>
                       <ListRelations
                         href={`${entityPaths.Organization}/${item.slug}`}

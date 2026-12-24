@@ -23,9 +23,11 @@ import { entityOperation, loadEntityHistory } from '@/app/catalog/actions';
 import { fieldLabels } from '@/catalog-field-labels';
 import {
   type CatalogEvent as AuditEvent,
+  configurations,
   entityLabels,
   entityPaths,
   type ObjectType,
+  type Service,
 } from '@/server/domain/catalog-schema';
 import { ContentState } from '../ui/content-state';
 import styles from './hostings.module.css';
@@ -70,17 +72,68 @@ function eventTitle(event: AuditEvent) {
   return entityLabels[event.object_type] + ' · ' + event.after.name;
 }
 
-function visibleEventFields(event: AuditEvent) {
-  return event.object_type === 'Organization'
-    ? event.changed_fields.filter((field) => field !== 'external_keys')
-    : event.changed_fields;
+function eventDiff(event: AuditEvent) {
+  const { before, after, environment } = event;
+  if (event.object_type === 'Service' && environment && event.before) {
+    const scoped = (value: Service) => {
+      const config = configurations(value).find(
+        (c) => c.environment === environment,
+      );
+      return {
+        ...config,
+        external_keys: value.external_keys.filter(
+          (k) => !k.environment || k.environment === environment,
+        ),
+      };
+    };
+    const left = scoped(event.before),
+      right = scoped(event.after);
+    const fields = Array.from(
+      new Set([...Object.keys(left), ...Object.keys(right)]),
+    ).filter(
+      (key) =>
+        JSON.stringify(left[key as keyof typeof left]) !==
+        JSON.stringify(right[key as keyof typeof right]),
+    );
+    return { fields, before: left, after: right };
+  }
+  return {
+    before,
+    after,
+    fields:
+      event.object_type === 'Organization' ||
+      event.object_type === 'Environment'
+        ? event.changed_fields.filter((field) => field !== 'external_keys')
+        : event.changed_fields,
+  };
 }
 
 function incomingChanges(event: AuditEvent, id: string, name: string) {
-  const before = (event.before ?? {}) as Record<string, unknown>;
-  const after = event.after as Record<string, unknown>;
+  const diff = eventDiff(event);
+  const before = (diff.before ?? {}) as Record<string, unknown>;
+  const after = diff.after as Record<string, unknown>;
   const matches = (value: unknown): unknown => {
     if (value === id) return name;
+    if (
+      Array.isArray(value) &&
+      value.some(
+        (v) =>
+          v &&
+          typeof v === 'object' &&
+          'environment' in v &&
+          'dependencies' in v,
+      )
+    ) {
+      return value.flatMap((config) =>
+        Object.entries(config).flatMap(([field, links]) => {
+          if (!Array.isArray(links)) return [];
+          const filtered = matches(links) as unknown[];
+          return filtered.length
+            ? [{ environment: config.environment, [field]: filtered }]
+            : [];
+        }),
+      );
+    }
     if (Array.isArray(value))
       return value
         .filter(
@@ -101,7 +154,7 @@ function incomingChanges(event: AuditEvent, id: string, name: string) {
   };
   const hasMatch = (value: unknown) =>
     Array.isArray(value) ? value.length > 0 : value !== null;
-  const fields = event.changed_fields.filter((field) => {
+  const fields = diff.fields.filter((field) => {
     const oldValue = matches(before[field]);
     const newValue = matches(after[field]);
     return (
@@ -164,7 +217,7 @@ export function EventList({
           const fields =
             object && !own
               ? incomingChanges(event, object.id, object.name).fields
-              : visibleEventFields(event);
+              : eventDiff(event).fields;
           return (
             <li key={event.event_id}>
               <UnstyledButton
@@ -189,6 +242,11 @@ export function EventList({
                           ? incomingChanges(event, object.id, object.name).label
                           : `${actionLabels[event.action]} · версия ${event.revision}`}
                       </Text>
+                      {event.environment && (
+                        <Badge tt="none" color="gray">
+                          {event.environment}
+                        </Badge>
+                      )}
                       {current && (
                         <Badge size="sm" tt="none">
                           Текущая
@@ -365,21 +423,9 @@ function EventDrawer({
               Сравнение изменений
             </Title>
             <SnapshotDiff
-              before={
-                object && !own
-                  ? incomingChanges(event, object.id, object.name).before
-                  : event.before
-              }
-              after={
-                object && !own
-                  ? incomingChanges(event, object.id, object.name).after
-                  : event.after
-              }
-              fields={
-                object && !own
-                  ? incomingChanges(event, object.id, object.name).fields
-                  : visibleEventFields(event)
-              }
+              {...(object && !own
+                ? incomingChanges(event, object.id, object.name)
+                : eventDiff(event))}
             />
           </Stack>
           <Divider />
@@ -476,9 +522,11 @@ export function CatalogHistory({
   revision,
   name,
   initial,
+  environment,
 }: HistoryObject & {
   canEdit: boolean;
   slug: string;
+  environment?: string;
   initial: Record<'own' | 'incoming', HistoryPage>;
 }) {
   const router = useRouter();
@@ -502,6 +550,7 @@ export function CatalogHistory({
     try {
       const result = await loadEntityHistory(type, id, {
         cursor: data.next_cursor,
+        ...(scope === 'own' && { environment }),
         scope,
       });
       if (result.ok) {
@@ -571,6 +620,12 @@ export function CatalogHistory({
 
   return (
     <Stack>
+      {environment && (
+        <Text size="sm" c="dimmed">
+          Изменения выбранного окружения и общие изменения. Входящие связи
+          показаны для всех окружений. Откат восстанавливает сервис целиком.
+        </Text>
+      )}
       <SegmentedControl
         className={styles.historyScope}
         aria-label="Раздел истории"

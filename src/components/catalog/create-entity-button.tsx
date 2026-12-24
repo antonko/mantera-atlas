@@ -15,6 +15,7 @@ const CreateEntityEditor = dynamic(() =>
 const labels = {
   Hosting: 'Создать площадку',
   Team: 'Создать команду',
+  Environment: 'Создать окружение',
   Organization: 'Создать организацию',
   Product: 'Создать продукт',
   Service: 'Создать сервис',
