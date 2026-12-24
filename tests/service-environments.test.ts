@@ -109,6 +109,23 @@ test('Переименование в справочнике сохраняет 
   ).rejects.toMatchObject({ status: 400 });
   expect((await read(api.id)).revision).toBe(1);
 });
+test('Схема сервиса показывает только ссылки выбранного окружения', async () => {
+  const production = { title: 'API', url: 'https://api.example.test/' };
+  const qa = { title: 'QA', url: 'https://qa.example.test/' };
+  const api = await service({
+    name: 'API',
+    links: [{ title: 'Документация', url: 'https://docs.example.test/' }],
+    environment_links: [production],
+  });
+  await change(api.id, 'qa', { environment_links: [qa] });
+  expect((await getServiceDiagram(pool, api.id)).nodes[0].links).toEqual([
+    production,
+  ]);
+  expect((await getServiceDiagram(pool, api.id, 'qa')).nodes[0].links).toEqual([
+    qa,
+  ]);
+});
+
 test('Раздельные графы, раскладки, явный переход между средами и транзитивное влияние', async () => {
   const product = await createEntity(pool, 'Product', { name: 'Web' }, context);
   const db = await createEntity(
