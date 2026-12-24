@@ -147,16 +147,15 @@ const dependencyFields = {
   ...usageFields,
   protocol: z.string().trim().max(200).nullable().default(null),
 };
-export const serviceFieldsSchema = ownedFields.extend({
-  product_id: referenceId,
-  kind: z.enum(serviceKinds).nullable().default(null),
+export const serviceEnvironmentSchema = z.strictObject({
+  environment: slugSchema.default('production'),
+  environment_links: common.shape.links,
   web_exposure: z.enum(serviceWebExposures).nullable().default(null),
   monitoring_url: safeUrlSchema.nullable().default(null),
   metrics_url: safeUrlSchema.nullable().default(null),
   logs_url: safeUrlSchema.nullable().default(null),
   error_tracking_url: safeUrlSchema.nullable().default(null),
   stack: stackSchema.default([]),
-  repositories: z.strictObject({ repository_id: targetId }).array().default([]),
   hosts: z
     .strictObject({
       host_id: targetId,
@@ -177,9 +176,19 @@ export const serviceFieldsSchema = ownedFields.extend({
     .array()
     .default([]),
   dependencies: z
-    .strictObject({ depends_on_service_id: targetId, ...dependencyFields })
+    .strictObject({
+      depends_on_service_id: targetId,
+      target_environment: slugSchema.optional(),
+      ...dependencyFields,
+    })
     .array()
     .default([]),
+});
+export const serviceFieldsSchema = ownedFields.extend({
+  product_id: referenceId,
+  kind: z.enum(serviceKinds).nullable().default(null),
+  repositories: z.strictObject({ repository_id: targetId }).array().default([]),
+  ...serviceEnvironmentSchema.shape,
 });
 export const externalSystemFieldsSchema = ownedFields.extend({
   organization_id: referenceId,
@@ -266,7 +275,25 @@ export const organizationSchema = organizationFieldsSchema
   });
 export const hostSchema = hostFieldsSchema.extend(metadata.shape);
 export const productSchema = productFieldsSchema.extend(metadata.shape);
-export const serviceSchema = serviceFieldsSchema.extend(metadata.shape);
+export const serviceSchema = serviceFieldsSchema.extend({
+  ...metadata.shape,
+  other_environments: serviceEnvironmentSchema.array().default([]),
+});
+export type ServiceEnvironment = z.infer<typeof serviceEnvironmentSchema>;
+export const configurationFields = serviceEnvironmentSchema.strip();
+export function configurations(service: Service) {
+  return [configurationFields.parse(service), ...service.other_environments];
+}
+export function selectEnvironment(service: Service, code: string): Service {
+  if (service.environment === code) return service;
+  const all = configurations(service);
+  return {
+    ...service,
+    ...(all.find((x) => x.environment === code) ??
+      serviceEnvironmentSchema.parse({ environment: code })),
+    other_environments: all.filter((x) => x.environment !== code),
+  };
+}
 export const repositorySchema = repositoryFieldsSchema
   .extend(metadata.shape)
   .extend({
@@ -361,6 +388,7 @@ export const catalogEventSchema = z.discriminatedUnion('object_type', [
   }),
   objectEvent('Hosting', hostingSchema),
   objectEvent('Team', teamSchema),
+  objectEvent('Environment', organizationSchema),
   objectEvent('Organization', organizationSchema),
   objectEvent('Product', productSchema),
   objectEvent('Service', serviceSchema),
@@ -403,12 +431,14 @@ export const entityQuerySchemas = {
   Hosting: filters,
   Team: teamQuerySchema,
   Organization: filters,
+  Environment: filters,
   Product: infrastructureQuerySchema.omit({ hosting_id: true }).extend({
     customer_organization_id: uuidSchema.optional(),
   }),
   Service: infrastructureQuerySchema.omit({ hosting_id: true }).extend({
     product_id: uuidSchema.optional(),
     kind: z.enum(serviceKinds).optional(),
+    environment: slugSchema.optional(),
     placement: z.literal('kubernetes').optional(),
   }),
   Host: hostQuerySchema,
@@ -427,6 +457,7 @@ export const entityFieldsSchemas = {
   Hosting: hostingFieldsSchema,
   Team: teamFieldsSchema,
   Organization: organizationFieldsSchema,
+  Environment: organizationFieldsSchema,
   Product: productFieldsSchema,
   Service: serviceFieldsSchema,
   Host: hostFieldsSchema,
@@ -439,6 +470,7 @@ export const entitySchemas = {
   Hosting: hostingSchema,
   Team: teamSchema,
   Organization: organizationSchema,
+  Environment: organizationSchema,
   Product: productSchema,
   Service: serviceSchema,
   Host: hostSchema,
@@ -451,6 +483,7 @@ export const createSchemas = {
   Hosting: createHostingSchema,
   Team: createTeamSchema,
   Organization: createOrganizationSchema,
+  Environment: createOrganizationSchema,
   Product: createProductSchema,
   Service: createServiceSchema,
   Host: createHostSchema,
@@ -463,9 +496,29 @@ export const updateSchemas = {
   Hosting: updateHostingSchema,
   Team: updateTeamSchema,
   Organization: createOrganizationSchema.extend(updateMetadata),
+  Environment: createOrganizationSchema.extend(updateMetadata),
   Product: createProductSchema.extend(updateMetadata),
   Service: createServiceSchema.extend({
     ...updateMetadata,
+    kind: serviceFieldsSchema.shape.kind.removeDefault().optional(),
+    product_id: serviceFieldsSchema.shape.product_id.removeDefault().optional(),
+    owner_team_id: serviceFieldsSchema.shape.owner_team_id
+      .removeDefault()
+      .optional(),
+    links: serviceFieldsSchema.shape.links.removeDefault().optional(),
+    description: serviceFieldsSchema.shape.description
+      .removeDefault()
+      .optional(),
+    lifecycle: serviceFieldsSchema.shape.lifecycle.removeDefault().optional(),
+    criticality: serviceFieldsSchema.shape.criticality
+      .removeDefault()
+      .optional(),
+    remove_environment: z.boolean().optional(),
+    environment: slugSchema.optional(),
+    environment_links: serviceEnvironmentSchema.shape.environment_links
+      .removeDefault()
+      .optional(),
+    stack: stackSchema.optional(),
     web_exposure: serviceFieldsSchema.shape.web_exposure
       .removeDefault()
       .optional(),
@@ -506,6 +559,7 @@ export const entityPaths = {
   Hosting: '/hostings',
   Team: '/teams',
   Organization: '/organizations',
+  Environment: '/environments',
   Product: '/products',
   Service: '/services',
   Host: '/hosts',
@@ -518,6 +572,7 @@ export const entityLabels = {
   Hosting: 'Площадка',
   Team: 'Команда',
   Organization: 'Организация',
+  Environment: 'Окружение',
   Product: 'Продукт',
   Service: 'Сервис',
   Host: 'Сервер',

@@ -90,24 +90,40 @@ export async function protectArchiveChanges(
       } else fields[column] = current[column];
     }
     if (type !== 'Service') continue;
-    for (const field of serviceRelationFields) {
-      const { key } = serviceRelations[field];
-      const remaining = new Set(
-        (after[field] as Links).map((link) => link[key]),
-      );
-      const removed = new Set(
-        (before[field] as Links)
-          .map((link) => link[key])
-          .filter((value) => !remaining.has(value)),
-      );
-      const past = fields[field] as Links;
-      if (!past.some((link) => removed.has(link[key]))) continue;
-      const kept = past.filter((link) => !removed.has(link[key]));
-      const restored = new Set(kept.map((link) => link[key]));
-      fields[field] = [
-        ...kept,
-        ...(current[field] as Links).filter((link) => !restored.has(link[key])),
-      ];
+    const configs = (row: Fields) => [
+      row,
+      ...((row.other_environments ?? []) as Fields[]),
+    ];
+    for (const config of configs(fields)) {
+      const same = (row: Fields) =>
+        (row.environment ?? 'production') ===
+        (config.environment ?? 'production');
+      const old = configs(before).find(same);
+      const next = configs(after).find(same);
+      const now = configs(current).find(same);
+      if (!old || !next) continue;
+      for (const field of serviceRelationFields) {
+        if (field === 'repositories' && config !== fields) continue;
+        const { key } = serviceRelations[field];
+        const remaining = new Set(
+          (next[field] as Links).map((link) => link[key]),
+        );
+        const removed = new Set(
+          (old[field] as Links)
+            .map((link) => link[key])
+            .filter((value) => !remaining.has(value)),
+        );
+        const past = config[field] as Links;
+        if (!past.some((link) => removed.has(link[key]))) continue;
+        const kept = past.filter((link) => !removed.has(link[key]));
+        const restored = new Set(kept.map((link) => link[key]));
+        config[field] = [
+          ...kept,
+          ...((now?.[field] ?? []) as Links).filter(
+            (link) => !restored.has(link[key]),
+          ),
+        ];
+      }
     }
   }
 }

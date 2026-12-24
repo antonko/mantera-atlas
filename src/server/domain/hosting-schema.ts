@@ -8,6 +8,7 @@ export const objectTypes = [
   'Hosting',
   'Team',
   'Organization',
+  'Environment',
   'Product',
   'Service',
   'Host',
@@ -85,6 +86,7 @@ export const externalKeysQuerySchema = z.strictObject({
     ),
 });
 const externalKeyEntrySchema = z.strictObject({
+  environment: slugSchema.optional(),
   key: externalKeySchema,
   url: safeUrlSchema.nullable().default(null),
 });
@@ -164,6 +166,7 @@ export const listQuerySchema = z.strictObject({
   page_size: z.coerce.number().int().min(1).max(100).default(50),
 });
 export const historyQuerySchema = z.strictObject({
+  environment: slugSchema.optional(),
   scope: z.enum(['all', 'own', 'incoming']).default('all'),
   cursor: z
     .string()
@@ -196,6 +199,7 @@ export const changesQuerySchema = historyQuerySchema
     'Начало периода позже окончания',
   );
 export const eventSchema = z.strictObject({
+  environment: slugSchema.nullable().optional(),
   event_id: uuidSchema,
   seq: z.string(),
   occurred_at: z.iso.datetime(),
