@@ -715,6 +715,24 @@ export async function operateEntity(
   return writeEntity(pool, type, uuidSchema.parse(id), action, input, context);
 }
 
+export async function environmentArchiveReason(db: Connection, code: string) {
+  if (code === 'production')
+    return 'Базовое окружение Production нельзя архивировать.';
+  const {
+    rows: [{ total }],
+  } = await db.query<{ total: number }>(
+    'SELECT count(*)::int AS total FROM service_environments WHERE environment=$1',
+    [code],
+  );
+  return total
+    ? `Сервисов с этим окружением, включая архивные: ${total}. Сначала уберите окружение из сервисов.`
+    : null;
+}
+async function checkEnvironmentArchive(db: Connection, code: string) {
+  const reason = await environmentArchiveReason(db, code);
+  if (reason) throw invalidRelation(['slug'], reason);
+}
+
 export async function previewArchive(
   pool: Connection,
   type: ObjectType,
@@ -722,6 +740,7 @@ export async function previewArchive(
 ) {
   const object = await getEntity(pool, type, id);
   if (object.archived_at) throw archivedError();
+  if (type === 'Environment') await checkEnvironmentArchive(pool, object.slug);
   return archivePlan(
     type,
     object.id,
@@ -828,7 +847,10 @@ async function persistObject(
       throw new DomainError(409, {
         code: 'REVISION_CONFLICT',
         message: 'Объект изменён другим посетителем. Сравните версии.',
-        current: selected ?? before,
+        current:
+          service && configurations(service).some((c) => c.environment === code)
+            ? (selected ?? before)
+            : before,
       });
     if (before?.archived_at && action !== 'restore' && !unlink)
       throw archivedError();
@@ -838,17 +860,8 @@ async function persistObject(
         message: 'Объект уже вне архива.',
       });
     let others = structuredClone(selected?.other_environments ?? []);
-    if (type === 'Environment' && before && action === 'archive') {
-      const used = await client.query(
-        'SELECT 1 FROM service_environments WHERE environment=$1 LIMIT 1',
-        [before.slug],
-      );
-      if (used.rowCount || before.slug === 'production')
-        throw invalidRelation(
-          ['slug'],
-          'Нельзя архивировать базовое или используемое окружение.',
-        );
-    }
+    if (type === 'Environment' && before && action === 'archive')
+      await checkEnvironmentArchive(client, before.slug);
     let archivedAt = before?.archived_at ?? null;
     let targetRevision: number | null = null;
     if (action === 'create' || action === 'update') {

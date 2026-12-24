@@ -33,6 +33,7 @@ import {
   teamFieldsSchema,
 } from '@/server/domain/catalog-schema';
 import {
+  externalKeyLimit,
   hostingFieldsSchema,
   safeUrlSchema,
 } from '@/server/domain/hosting-schema';
@@ -428,7 +429,7 @@ export function EntityDetailsFields({
             <Button
               variant="default"
               size="sm"
-              disabled={form.values.external_keys.length >= 50}
+              disabled={form.values.external_keys.length >= externalKeyLimit}
               onClick={() =>
                 form.insertListItem('external_keys', {
                   ...(type === 'Service' && {
@@ -446,6 +447,13 @@ export function EntityDetailsFields({
             Укажите внешний ID. Если он уникален только внутри источника,
             поставьте ID источника перед двоеточием.
           </Text>
+          {type === 'Service' && (
+            <Text size="sm" c="dimmed">
+              {`Ключей во всех окружениях: ${form.values.external_keys.length} из ${externalKeyLimit}.`}
+              {form.values.external_keys.length >= externalKeyLimit &&
+                ' Лимит исчерпан. Чтобы добавить ключ, удалите один из существующих.'}
+            </Text>
+          )}
           {form.values.external_keys
             .map((entry, index) => ({ entry, index }))
             .filter(
@@ -495,11 +503,13 @@ export function EntityDetailsFields({
 export function EntityRelationFields({
   type,
   choices,
+  configurationOnly,
   objectId,
   autoFocus = false,
 }: {
   type: ObjectType;
   choices: RelationOptions;
+  configurationOnly?: boolean;
   objectId?: string;
   autoFocus?: boolean;
 }) {
@@ -533,6 +543,19 @@ export function EntityRelationFields({
         value: target === 'Environment' ? choice.slug : choice.id,
         label: `${choice.name} · ${choice.slug}`,
       }));
+  if (configurationOnly)
+    return (
+      <>
+        <Text size="sm" c="dimmed">
+          Продукт, команда и репозитории остаются общими для сервиса.
+        </Text>
+        <ServiceRelationFields
+          choicesFor={relationChoices}
+          choices={choices}
+          configurationOnly
+        />
+      </>
+    );
   return (
     <>
       {'owner_team_id' in schemaFields && (
@@ -733,9 +756,11 @@ function LinkFields({ field }: { field: 'links' | 'environment_links' }) {
 }
 function ServiceRelationFields({
   choices,
+  configurationOnly,
   choicesFor,
 }: {
   choices: RelationOptions;
+  configurationOnly?: boolean;
   choicesFor: (target: ObjectType) => { value: string; label: string }[];
 }) {
   const form = useEditorFormContext();
@@ -746,6 +771,7 @@ function ServiceRelationFields({
   );
   const environments = choicesFor('Environment');
   return serviceRelationFields.map((field) => {
+    if (configurationOnly && field === 'repositories') return null;
     const { target, key, attributes } = serviceRelations[field];
     const links = form.values[field] as Record<
       string,

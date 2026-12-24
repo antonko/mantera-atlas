@@ -47,7 +47,9 @@ import { showsExternalKeys } from './labels';
 import { SnapshotDiff } from './snapshot-diff';
 
 type DrawerOptions = {
+  archiveReason?: string | null;
   copying?: boolean;
+  initialEnvironment?: string;
   title: string;
   onClose: () => void;
   onUpdate: (slug: string) => void;
@@ -149,6 +151,7 @@ function EntityEditorWithRelations({
     <EntityRelationFields
       type={type}
       choices={choices}
+      configurationOnly={drawer.copying}
       objectId={initial?.id}
       autoFocus={section === 'relations'}
     />
@@ -232,7 +235,12 @@ function EntityEditorForm({
   useEffect(() => {
     if (confirm && noticeRef.current) notifications.hide(noticeRef.current);
   }, [confirm]);
-  const [initialValues] = useState(() => editorFields(initial));
+  const [initialValues] = useState(() => ({
+    ...editorFields(initial),
+    ...(drawer.initialEnvironment && {
+      environment: drawer.initialEnvironment,
+    }),
+  }));
   const form = useEditorForm({
     mode: 'controlled',
     initialValues,
@@ -422,8 +430,28 @@ function EntityEditorForm({
       return;
     }
     if (confirm.action === 'reload') {
-      if (error?.current)
-        accepted(error.current, 'Загружена актуальная версия');
+      if (error?.current) {
+        const current = error.current;
+        if (
+          entity &&
+          'environment' in entity &&
+          'environment' in current &&
+          entity.environment !== current.environment
+        ) {
+          const url = new URL(window.location.href);
+          url.pathname = entityPaths.Service + '/' + current.slug;
+          url.searchParams.set('env', current.environment);
+          dirtyRef.current = false;
+          setOpened(false);
+          router.replace(url.pathname + url.search, { scroll: false });
+          notifications.show({
+            color: 'orange',
+            message:
+              'Выбранное окружение больше недоступно. Открыто ' +
+              current.environment,
+          });
+        } else accepted(current, 'Загружена актуальная версия');
+      }
       setConfirm(null);
       return;
     }
@@ -490,12 +518,13 @@ function EntityEditorForm({
         <div>
           <Title order={3}>Архив</Title>
           <Text size="sm" c="dimmed">
-            При архивировании все связи объекта удаляются. История сохраняется.
+            {drawer.archiveReason ??
+              'При архивировании все связи объекта удаляются. История сохраняется.'}
           </Text>
         </div>
         <Button
           variant="default"
-          disabled={busy}
+          disabled={busy || !!drawer.archiveReason}
           onClick={() => requestArchive()}
         >
           Архивировать

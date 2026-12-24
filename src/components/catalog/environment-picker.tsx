@@ -15,6 +15,7 @@ import { useState } from 'react';
 import { saveEntity } from '@/app/catalog/actions';
 import type { RelationOptions } from '@/server/domain/catalog';
 import { configurations, type Service } from '@/server/domain/catalog-schema';
+import { environmentLabel } from './list-context';
 
 const Review = dynamic(() =>
   import('../hostings/entity-editor').then((m) => m.EditEntityRelations),
@@ -38,7 +39,10 @@ export function EnvironmentPicker({
   const codes = service
     ? configurations(service).map((c) => c.environment)
     : null;
-  const choices = options.map((o) => ({ value: o.slug, label: o.name }));
+  const choices = options.map((o) => ({
+    value: o.slug,
+    label: environmentLabel(o),
+  }));
   const available = choices.filter((o) => !codes || codes.includes(o.value));
   const free = choices.filter((o) => !codes?.includes(o.value));
   function close() {
@@ -49,7 +53,9 @@ export function EnvironmentPicker({
   function navigate(next: string) {
     const url = new URL(window.location.href);
     url.searchParams.set('env', next);
-    router.push(url.pathname + url.search, { scroll: false });
+    if (dialog === 'remove')
+      router.replace(url.pathname + url.search, { scroll: false });
+    else router.push(url.pathname + url.search, { scroll: false });
     if (dialog) router.refresh();
     close();
   }

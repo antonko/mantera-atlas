@@ -11,6 +11,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { requirePage } from '@/server/auth/session';
 import { getDatabasePool } from '@/server/db/client';
 import {
+  environmentArchiveReason,
   getEntityRelations,
   getListSummaries,
   listEntities,
@@ -79,6 +80,11 @@ export async function EntityPage({
     }
     return (
       <EntityDetails
+        archiveReason={
+          canEdit && type === 'Environment' && !object.archived_at
+            ? await environmentArchiveReason(pool, object.slug)
+            : null
+        }
         environment={environment}
         environments={environments}
         canEdit={canEdit}
@@ -177,7 +183,18 @@ export async function CatalogPage({
   return (
     <>
       <PageHeader title={catalogTitles[type]}>
-        {canEdit && <CreateEntityButton type={type} />}
+        {canEdit && (
+          <CreateEntityButton
+            type={type}
+            initialEnvironment={
+              type === 'Service' &&
+              typeof query.environment === 'string' &&
+              slugSchema.safeParse(query.environment).success
+                ? query.environment
+                : undefined
+            }
+          />
+        )}
       </PageHeader>
       <EntityList
         key={type}

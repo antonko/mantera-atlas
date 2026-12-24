@@ -98,6 +98,7 @@ const serviceOverviewRoles = [
 ];
 
 export function EntityDetails({
+  archiveReason,
   canEdit,
   entity,
   type,
@@ -111,6 +112,7 @@ export function EntityDetails({
 }: {
   canEdit: boolean;
   entity: Entity;
+  archiveReason?: string | null;
   type: ObjectType;
   relations?: Relations;
   description: ReactNode;
@@ -844,6 +846,7 @@ export function EntityDetails({
       </Tabs>
       {canEdit && editor === 'details' && (
         <EditEntityDetails
+          archiveReason={archiveReason}
           initial={entity}
           type={type}
           onClose={closeEditor}

@@ -85,6 +85,7 @@ export const externalKeysQuerySchema = z.strictObject({
       'Ключи не должны повторяться',
     ),
 });
+export const externalKeyLimit = 50;
 const externalKeyEntrySchema = z.strictObject({
   environment: slugSchema.optional(),
   key: externalKeySchema,
@@ -117,7 +118,10 @@ export const hostingFieldsSchema = z.strictObject({
   lifecycle: z.enum(lifecycles).default('active'),
   criticality: z.enum(criticalities).nullable().default(null),
   links: z.array(linkSchema).max(50).default([]),
-  external_keys: z.array(externalKeyEntrySchema).max(50).default([]),
+  external_keys: z
+    .array(externalKeyEntrySchema)
+    .max(externalKeyLimit)
+    .default([]),
 });
 export const createHostingSchema = hostingFieldsSchema.extend({
   hosting_kind: hostingKindSchema,
