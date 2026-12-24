@@ -261,6 +261,21 @@ export function catalogMutation(type: ObjectType, action: Mutation) {
           ...mcpContext(user),
           transaction_id: randomUUID(),
         });
+        if (
+          type === 'Service' &&
+          action === 'update' &&
+          'product_id' in after
+        ) {
+          const { environment, remove_environment } =
+            updateSchemas.Service.pick({
+              environment: true,
+              remove_environment: true,
+            })
+              .strip()
+              .parse(input);
+          if (environment && !remove_environment)
+            return selectEnvironment(after, environment);
+        }
         return type === 'Hosting' ? parseStored(hostingSchema, after) : after;
       }),
   };
