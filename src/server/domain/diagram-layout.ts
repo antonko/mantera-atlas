@@ -29,6 +29,8 @@ export type DiagramObject = {
   slug: string;
   kind: 'Service' | 'ExternalSystem' | 'DataResource';
   member: boolean;
+  environment?: string | null;
+  service_id?: string | null;
   center?: boolean;
   product_name: string | null;
   service_kind: (typeof serviceKinds)[number] | null;
@@ -46,6 +48,7 @@ export type DiagramCardData = Pick<
   | 'kind'
   | 'service_kind'
   | 'data_kind'
+  | 'environment'
   | 'web_exposure'
   | 'links'
 > &
@@ -69,7 +72,12 @@ export async function saveDiagramLayout(
   expected: number,
   input: unknown,
   author: WebContext,
-  read: (db: Pool | PoolClient, id: string) => Promise<DiagramSnapshot>,
+  read: (
+    db: Pool | PoolClient,
+    id: string,
+    environment: string,
+  ) => Promise<DiagramSnapshot>,
+  environment: string,
 ) {
   const id = z.uuid().parse(objectId);
   z.number().int().nonnegative().parse(expected);
@@ -83,7 +91,7 @@ export async function saveDiagramLayout(
         : 'SELECT id FROM services WHERE id=$1 FOR UPDATE',
       [id],
     );
-    const current = await read(db, id);
+    const current = await read(db, id, environment);
     if (
       current.revision !== expected ||
       Object.keys(layout.positions).length !== current.nodes.length ||
@@ -96,10 +104,10 @@ export async function saveDiagramLayout(
     const {
       rows: [diagram],
     } = await db.query(
-      `INSERT INTO diagrams(object_id,viewport) VALUES ($1,$2)
-      ON CONFLICT(object_id) DO UPDATE SET revision=diagrams.revision+1, viewport=excluded.viewport, updated_at=now()
+      `INSERT INTO diagrams(object_id,viewport,environment) VALUES ($1,$2,$3)
+      ON CONFLICT(object_id,environment) DO UPDATE SET revision=diagrams.revision+1, viewport=excluded.viewport, updated_at=now()
       RETURNING id,revision`,
-      [id, layout.viewport],
+      [id, layout.viewport, environment],
     );
     await db.query('DELETE FROM diagram_nodes WHERE diagram_id=$1', [
       diagram.id,
@@ -110,8 +118,8 @@ export async function saveDiagramLayout(
       [diagram.id, layout.positions],
     );
     await db.query(
-      `INSERT INTO audit_events(transaction_id,diagram_id,action,origin,actor_kind,revision,changed_fields,before,after,actor_user_id,actor_label)
-      VALUES(gen_random_uuid(),$1,$2,'web','user',$3,ARRAY['positions','viewport'],$4,$5,$6,$7)`,
+      `INSERT INTO audit_events(transaction_id,diagram_id,action,origin,actor_kind,revision,changed_fields,before,after,actor_user_id,actor_label,environment)
+      VALUES(gen_random_uuid(),$1,$2,'web','user',$3,ARRAY['positions','viewport'],$4,$5,$6,$7,$8)`,
       [
         diagram.id,
         expected ? 'update' : 'create',
@@ -120,6 +128,7 @@ export async function saveDiagramLayout(
         layout,
         author.actor_user_id,
         author.actor_label,
+        environment,
       ],
     );
     await db.query('COMMIT');

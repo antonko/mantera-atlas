@@ -1,6 +1,6 @@
 import type { Pool } from 'pg';
 import { DomainError } from './errors';
-import { uuidSchema } from './hosting-schema';
+import { slugSchema, uuidSchema } from './hosting-schema';
 
 const strengthLabels = [
   'обязательная',
@@ -10,6 +10,7 @@ const strengthLabels = [
 export type ImpactStrength = (typeof strengthLabels)[number];
 export type ImpactTeam = { id: string; name: string; slug: string };
 export type ImpactNode = {
+  environment?: string;
   id: string;
   name: string;
   slug: string;
@@ -29,6 +30,8 @@ export type ServiceImpact = {
 };
 
 type ServiceRow = {
+  environment: string;
+  node_id: string;
   id: string;
   name: string;
   slug: string;
@@ -81,15 +84,17 @@ function serviceStep(route: Route) {
 export async function getServiceImpact(
   pool: Pool,
   id: string,
+  environment = 'production',
 ): Promise<ServiceImpact> {
-  const serviceId = uuidSchema.parse(id);
+  const serviceId = uuidSchema.parse(id) + '/' + slugSchema.parse(environment);
   const [serviceRows, productRows, edgeRows] = await Promise.all([
     pool.query<ServiceRow>(
-      `SELECT s.id, s.name, s.slug, s.archived_at, s.product_id,
+      `SELECT s.id, se.environment,s.id::text || '/' || se.environment AS node_id, CASE WHEN se.environment=$1 THEN s.name ELSE s.name || ' · ' || se.environment END AS name, s.slug, s.archived_at, s.product_id,
               t.id AS team_id, t.name AS team_name, t.slug AS team_slug
-       FROM services s
+       FROM services s JOIN service_environments se ON se.service_id=s.id
        LEFT JOIN products p ON p.id = s.product_id AND p.archived_at IS NULL
        LEFT JOIN teams t ON t.id = COALESCE(s.owner_team_id, p.owner_team_id) AND t.archived_at IS NULL WHERE s.archived_at IS NULL`,
+      [environment],
     ),
     pool.query<ProductRow>(
       `SELECT p.id, p.name, p.slug, p.archived_at,
@@ -102,12 +107,12 @@ export async function getServiceImpact(
       target_id: string;
       required: boolean | null;
     }>(
-      `SELECT source_id, target_id, required FROM graph_edges
+      `SELECT source_id::text || '/' || environment AS source_id, target_id::text || '/' || target_environment AS target_id, required FROM graph_edges
        WHERE relation_type = 'depends_on'
          AND source_type = 'Service' AND target_type = 'Service'`,
     ),
   ]);
-  const services = new Map(serviceRows.rows.map((row) => [row.id, row]));
+  const services = new Map(serviceRows.rows.map((row) => [row.node_id, row]));
   const products = new Map(productRows.rows.map((row) => [row.id, row]));
   const source = services.get(serviceId);
   if (!source)
@@ -205,11 +210,12 @@ export async function getServiceImpact(
         : (products.get(step.id)?.name ?? ''),
     );
   const node = (
-    row: { id: string; name: string; slug: string },
+    row: { id: string; name: string; slug: string; environment?: string },
     route: Route,
     team: ImpactTeam | null,
   ): ImpactNode => ({
     id: row.id,
+    ...(row.environment && { environment: row.environment }),
     name: row.name,
     slug: row.slug,
     path: names(route.path),
