@@ -18,12 +18,13 @@ export function PublishChatPage({
   name,
   type,
   id,
+  environment,
   tab,
 }: Omit<ChatPage, 'object'> & ChatPage['object']) {
   const publish = useContext(ChatPageContext);
   useLayoutEffect(() => {
-    publish({ href, name, object: { type, id, tab } });
+    publish({ href, name, object: { type, id, tab, environment } });
     return () => publish();
-  }, [publish, href, name, type, id, tab]);
+  }, [publish, href, name, type, id, tab, environment]);
   return null;
 }

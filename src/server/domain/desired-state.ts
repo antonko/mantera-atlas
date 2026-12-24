@@ -12,17 +12,20 @@ import {
   writeObject,
 } from './catalog';
 import {
+  configurations,
   createSchemas,
   type Entity,
   entityFieldsSchemas,
   type ObjectType,
   objectTypeSchema,
+  selectEnvironment,
   serviceRelations,
 } from './catalog-schema';
 import { DomainError, publicError } from './errors';
 import { slugSchema } from './hosting-schema';
 
 export const creationOrder = [
+  'Environment',
   'Organization',
   'Team',
   'Hosting',
@@ -116,6 +119,7 @@ export function describeCatalog() {
     desired_state: {
       rules: [
         'plan_changes принимает objects: [{ object_type, slug?, fields }] и ничего не записывает.',
+        'Для Service поле environment задаёт код справочника Environment. Одна запись меняет одну конфигурацию. Для другой среды зависимости укажите target_environment явно.',
         'Объект ищется по object_type и slug; без slug он получается из name.',
         'Связи задаются slug цели в полях без суффикса _id; цель может создаваться в том же запросе.',
         'Указанные поля заменяют текущие, неуказанные сохраняются; списки связей сервиса и external_keys заменяются целиком.',
@@ -190,6 +194,11 @@ async function resolveReferences(
   };
   const result: Fields = {};
   for (const [key, value] of Object.entries(fields)) {
+    if (key === 'remove_environment')
+      throw new DomainError(400, {
+        code: 'VALIDATION_ERROR',
+        message: 'Для удаления конфигурации используйте update_service.',
+      });
     const column = `${key}_id`;
     if (key === 'slug' || (isReference(key) && key in shape)) {
       issues.push({
@@ -332,6 +341,7 @@ async function runDesiredState(
   const records: {
     item: Item;
     action: 'create' | 'update' | 'unchanged';
+    addedEnvironment: boolean;
     before: Entity | null;
     after: Entity;
   }[] = [];
@@ -358,6 +368,12 @@ async function runDesiredState(
           },
         });
       const fields = await resolveReferences(client, type, item.fields);
+      const selected =
+        existing &&
+        'product_id' in existing &&
+        typeof fields.environment === 'string'
+          ? selectEnvironment(existing, slugSchema.parse(fields.environment))
+          : existing;
       await client.query('SAVEPOINT desired_object');
       const { after, changed } = await writeObject(
         client,
@@ -366,7 +382,7 @@ async function runDesiredState(
         existing ? 'update' : 'create',
         existing
           ? {
-              ...editableFields(type, existing),
+              ...editableFields(type, selected ?? existing),
               ...fields,
               expected_revision: existing.revision,
               comment: input.comment,
@@ -380,11 +396,24 @@ async function runDesiredState(
           ? 'ROLLBACK TO SAVEPOINT desired_object'
           : 'RELEASE SAVEPOINT desired_object',
       );
+      const saved = unchanged && existing ? existing : after;
+      const added =
+        existing &&
+        'product_id' in existing &&
+        selected &&
+        'product_id' in selected &&
+        !configurations(existing).some(
+          (c) => c.environment === selected.environment,
+        );
       records.push({
         item,
         action: unchanged ? 'unchanged' : existing ? 'update' : 'create',
-        before: existing,
-        after: unchanged && existing ? existing : after,
+        before: selected,
+        after:
+          'product_id' in saved && typeof fields.environment === 'string'
+            ? selectEnvironment(saved, fields.environment)
+            : saved,
+        addedEnvironment: !!added,
       });
     } catch (error) {
       fail(item, item.index, error);
@@ -399,30 +428,34 @@ async function runDesiredState(
     [[...new Set(ids)]],
   );
   const slugs = new Map(rows.map(({ id, slug }) => [id, slug]));
-  const changes = records.map(({ item, action, before, after }) => {
-    const next = toDesired(item.object_type, after, slugs);
-    const previous = before ? toDesired(item.object_type, before, slugs) : {};
-    const fields = Object.fromEntries(
-      Object.entries(next)
-        .filter(([key, value]) =>
-          before
-            ? JSON.stringify(previous[key]) !== JSON.stringify(value)
-            : !isEmpty(value),
-        )
-        .map(([key, value]) => [
-          key,
-          { before: before ? previous[key] : null, after: value },
-        ]),
-    );
-    return {
-      index: item.index,
-      object_type: item.object_type,
-      slug: item.slug,
-      action,
-      revision: before?.revision ?? null,
-      fields,
-    };
-  });
+  const changes = records.map(
+    ({ item, action, before, after, addedEnvironment }) => {
+      const next = toDesired(item.object_type, after, slugs);
+      const previous = before ? toDesired(item.object_type, before, slugs) : {};
+      if (addedEnvironment) previous.environment = null;
+      const fields = Object.fromEntries(
+        Object.entries(next)
+          .filter(([key, value]) =>
+            before
+              ? JSON.stringify(previous[key]) !== JSON.stringify(value)
+              : !isEmpty(value),
+          )
+          .map(([key, value]) => [
+            key,
+            { before: before ? previous[key] : null, after: value },
+          ]),
+      );
+      return {
+        index: item.index,
+        ...('product_id' in after && { environment: after.environment }),
+        object_type: item.object_type,
+        slug: item.slug,
+        action,
+        revision: before?.revision ?? null,
+        fields,
+      };
+    },
+  );
   errors.sort((a, b) => a.index - b.index);
   const count = (action: string) =>
     changes.filter((change) => change.action === action).length;

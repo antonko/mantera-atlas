@@ -17,11 +17,13 @@ import {
   objectList,
 } from '@/server/domain/catalog-operations';
 import {
+  configurations,
   entityFieldsSchemas,
   entityLabels,
   entityPaths,
   type ObjectType,
   objectTypeSchema,
+  selectEnvironment,
   serviceRelations,
 } from '@/server/domain/catalog-schema';
 import { validationCorrections } from '@/server/domain/validation';
@@ -432,7 +434,17 @@ export async function prepareStructuredChange(
     const card = entry
       ? await read(entityCard(entry), { id: object.id })
       : await read(hostingCard, { id: object.id });
-    const previous = editableFields(type, card);
+    const environment =
+      fields.environment ??
+      (target === 'current' ? opened?.environment : undefined);
+    let selected = card;
+    if ('product_id' in card && typeof environment === 'string') {
+      if (!configurations(card).some((c) => c.environment === environment))
+        clarify('У сервиса нет выбранного окружения.');
+      selected = selectEnvironment(card, environment);
+      fields.environment = environment;
+    }
+    const previous = editableFields(type, selected);
     let relationTarget: { id: string; label: string } | undefined;
     if (relation) {
       const def =

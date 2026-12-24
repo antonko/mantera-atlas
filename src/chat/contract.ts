@@ -4,6 +4,7 @@ import { objectTypeSchema } from '@/server/domain/catalog-schema';
 export const chatSection = z.enum([
   '/',
   '/products',
+  '/environments',
   '/services',
   '/repositories',
   '/hostings',
@@ -31,6 +32,7 @@ export const chatContext = z.strictObject({
   object: z
     .strictObject({
       type: objectTypeSchema,
+      environment: z.string().max(100).optional(),
       id: z.uuid(),
       tab: z
         .enum(['overview', 'relations', 'diagram', 'impact', 'history'])

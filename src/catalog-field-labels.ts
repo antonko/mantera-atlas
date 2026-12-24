@@ -1,4 +1,8 @@
 export const fieldLabels: Record<string, string> = {
+  environment: 'Окружение',
+  environment_links: 'Ссылки окружения',
+  other_environments: 'Конфигурации окружений',
+  target_environment: 'Окружение зависимости',
   contact: 'Контакт',
   kind: 'Вид',
   web_exposure: 'Веб-доступ',

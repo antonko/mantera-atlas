@@ -101,7 +101,19 @@ export async function answerChatMessage(
         ? catalogSearch
         : readers.find((candidate) => candidate.name === name);
     if (!op) throw new Error('UNKNOWN_READ');
-    const args = op.schema.parse(input);
+    const active = message.context.object;
+    const requested = record(input);
+    const inScope =
+      active?.environment &&
+      active.id === requested.id &&
+      [
+        'get_service',
+        'get_product_dependencies',
+        'get_service_impact',
+      ].includes(name);
+    const args = op.schema.parse(
+      inScope ? { environment: active.environment, ...requested } : input,
+    );
     const trace: { name: string; total?: number; returned?: number } = { name };
     const raw = await executeCatalogOperation<unknown>(
       pool,
