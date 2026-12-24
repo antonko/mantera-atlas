@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
+import { serviceMatch } from '@/server/db/service-search';
 import {
   archivePlan,
   cleanupActor,
@@ -264,20 +265,25 @@ export async function findEntitiesByExternalKeys(pool: Pool, input: unknown) {
   const { keys, archive } = externalKeysQuerySchema.parse(input);
   const { rows } = await pool.query<{
     key: string;
+    environment: string | null;
     id: string;
     object_type: ObjectType;
     slug: string;
     archived_at: Date | null;
   }>(
-    `SELECT k.key, c.id, c.object_type, c.slug, c.archived_at
+    `SELECT k.key,k.environment, c.id, c.object_type, c.slug, c.archived_at
      FROM external_keys k JOIN catalog_objects c ON c.object_type=k.object_type AND c.id=k.object_id
      WHERE k.key=ANY($1::text[]) AND ($2='all' OR (c.archived_at IS NULL)=($2='active'))`,
     [keys, archive],
   );
   const owners = new Map(
-    rows.map(({ key, archived_at, ...owner }) => [
+    rows.map(({ key, environment, archived_at, ...owner }) => [
       key,
-      { ...owner, archived_at: archived_at?.toISOString() ?? null },
+      {
+        ...owner,
+        ...(environment && { environment }),
+        archived_at: archived_at?.toISOString() ?? null,
+      },
     ]),
   );
   return {
@@ -302,7 +308,21 @@ export async function listEntities(
   const query = entityQuerySchemas[type].parse(input);
   const values: unknown[] = [];
   const conditions = ['c.object_type = $1'];
+  let match = '';
+  const scoped =
+    type === 'Service' &&
+    'environment' in query &&
+    typeof query.environment === 'string'
+      ? query.environment
+      : undefined;
   values.push(type);
+  const kubernetes = 'placement' in query && query.placement === 'kubernetes';
+  if (type === 'Service' && (query.q || scoped || kubernetes)) {
+    const term = `$${values.push(query.q ?? '')}`;
+    const environment = scoped ? `$${values.push(scoped)}` : undefined;
+    match = serviceMatch(term, environment, kubernetes);
+    conditions.push('hit.environment IS NOT NULL');
+  }
   for (const [key, value] of Object.entries(
     query as Record<string, string | number | undefined>,
   )) {
@@ -324,28 +344,15 @@ export async function listEntities(
       conditions.push(`o.needs_attention = $${values.length}`);
       continue;
     }
-    if (key === 'environment') {
-      values.push(value);
-      conditions.push(
-        `EXISTS(SELECT 1 FROM service_environments se WHERE se.service_id=o.id AND se.environment=$${values.length})`,
-      );
+    if (type === 'Service' && ['environment', 'placement', 'q'].includes(key))
       continue;
-    }
-    if (key === 'placement') {
-      const code = 'environment' in query && query.environment;
-      if (code) values.push(code);
-      conditions.push(
-        `EXISTS (SELECT 1 FROM service_clusters sc WHERE sc.service_id=o.id${code ? ' AND sc.environment=$' + values.length : ''})`,
-      );
-      continue;
-    }
     values.push(value);
     const parameter = `$${values.length}`;
     if (key === 'q')
       conditions.push(`strpos(lower(c.search_text), lower(${parameter})) > 0`);
     else conditions.push(`o.${key} = ${parameter}`);
   }
-  const from = `FROM catalog_objects c JOIN ${tables[type]} o ON o.id=c.id WHERE ${conditions.join(' AND ')}`;
+  const from = `FROM catalog_objects c JOIN ${tables[type]} o ON o.id=c.id ${match} WHERE ${conditions.join(' AND ')}`;
   const client = await pool.connect();
   try {
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
@@ -353,15 +360,15 @@ export async function listEntities(
       await client.query(`SELECT count(*)::int AS count ${from}`, values)
     ).rows[0].count as number;
     const { rows } = await client.query<EntityRow>(
-      `SELECT ${entityColumns(type)} ${from} ORDER BY c.name, c.id LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+      `SELECT ${entityColumns(type)} ${match ? ',hit.environment matched_environment' : ''} ${from} ORDER BY c.name, c.id LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
       [...values, query.page_size, (query.page - 1) * query.page_size],
     );
     const items = rows.map((row) => {
+      const code = row.matched_environment ?? scoped;
+      delete row.matched_environment;
       const item = parseEntityRow(type, row);
-      return 'environment' in item &&
-        'environment' in query &&
-        typeof query.environment === 'string'
-        ? selectEnvironment(item, query.environment)
+      return 'environment' in item && typeof code === 'string'
+        ? selectEnvironment(item, code)
         : item;
     });
     await client.query('COMMIT');
@@ -375,6 +382,7 @@ export async function listEntities(
 }
 
 type CatalogSearchRow = Pick<Entity, 'id' | 'slug' | 'name'> & {
+  environment: string | null;
   object_type: ObjectType;
   archived_at: Date | null;
 };
@@ -386,7 +394,8 @@ export async function searchCatalog(
 ) {
   const query = catalogSearchSchema.parse(input);
   const values: unknown[] = [query.q];
-  const textMatch = 'strpos(lower(search_text), lower($1)) > 0';
+  const textMatch =
+    "(CASE WHEN c.object_type='Service' THEN hit.environment IS NOT NULL ELSE strpos(lower(c.search_text),lower($1))>0 END)";
   const exactMatches = ['lower(name) = lower($1)', 'slug = lower($1)'];
   const conditions = [textMatch];
   if (uuidSchema.safeParse(query.q).success) {
@@ -408,7 +417,7 @@ export async function searchCatalog(
     values.push(query.attention === 'required');
     conditions.push(`needs_attention = $${values.length}`);
   }
-  const where = `FROM catalog_objects WHERE ${conditions.join(' AND ')}`;
+  const where = `FROM catalog_objects c ${serviceMatch('$1')} WHERE ${conditions.join(' AND ')}`;
   const sort =
     order === 'relevance'
       ? `(${exactMatches.join(' OR ')}) DESC, (archived_at IS NOT NULL), name, id`
@@ -416,13 +425,14 @@ export async function searchCatalog(
   const [count, page] = await Promise.all([
     pool.query(`SELECT count(*)::int AS count ${where}`, values),
     pool.query<CatalogSearchRow>(
-      `SELECT object_type, id, slug, name, archived_at ${where} ORDER BY ${sort} LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+      `SELECT object_type, id, slug, name, archived_at, hit.environment ${where} ORDER BY ${sort} LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
       [...values, query.page_size, (query.page - 1) * query.page_size],
     ),
   ]);
   return {
-    items: page.rows.map((row) => ({
+    items: page.rows.map(({ environment, ...row }) => ({
       ...row,
+      ...(environment && { environment }),
       archived_at: row.archived_at?.toISOString() ?? null,
     })),
     total: count.rows[0].count as number,

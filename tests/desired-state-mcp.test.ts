@@ -231,6 +231,7 @@ test('search finds link domains, hostings by q and objects across types', async 
       object_type: 'Service',
       id: expect.any(String),
       slug: 'travel-site',
+      environment: 'production',
       name: 'Travel site',
       archived_at: null,
     },
