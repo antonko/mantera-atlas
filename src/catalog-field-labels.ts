@@ -1,4 +1,6 @@
 export const fieldLabels: Record<string, string> = {
+  positions: 'Положение узлов',
+  viewport: 'Область просмотра и масштаб',
   environment: 'Окружение',
   environment_links: 'Ссылки',
   other_environments: 'Конфигурации окружений',

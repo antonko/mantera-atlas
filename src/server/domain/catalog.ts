@@ -1193,6 +1193,7 @@ async function persistObject(
 export async function listChanges(pool: Pool, input: unknown = {}) {
   const query = changesQuerySchema.parse(input);
   const values: unknown[] = [objectTypes];
+  let objectParam: string | undefined;
   const conditions = [
     '(object_type = ANY($1::text[]) OR diagram_id IS NOT NULL)',
   ];
@@ -1215,34 +1216,62 @@ export async function listChanges(pool: Pool, input: unknown = {}) {
           : key === 'from' || key === 'to'
             ? 'occurred_at'
             : key;
+      const param = `$${values.length}`;
+      if (key !== 'object_id') {
+        if (key === 'object_type' && objectParam) {
+          conditions.push(
+            `(object_type=${param} OR (diagram_id IS NOT NULL AND EXISTS(SELECT 1 FROM catalog_objects c WHERE c.id=${objectParam} AND c.object_type=${param})))`,
+          );
+        } else conditions.push(`${column} ${operator} ${param}`);
+        continue;
+      }
+      objectParam = param;
+      const own = `(object_id=${param} OR diagram_id IN (SELECT id FROM diagrams WHERE object_id=${param}))`;
+      const incoming = `(object_id<>${param} AND ${param}::uuid=ANY(related_object_ids))`;
       conditions.push(
-        key === 'object_id'
-          ? query.scope === 'own'
-            ? `object_id = $${values.length}`
-            : query.scope === 'incoming'
-              ? `(object_id <> $${values.length} AND $${values.length}::uuid = ANY(related_object_ids))`
-              : `(object_id = $${values.length} OR $${values.length}::uuid = ANY(related_object_ids))`
-          : `${column} ${operator} $${values.length}`,
+        query.scope === 'own'
+          ? own
+          : query.scope === 'incoming'
+            ? incoming
+            : `(${own} OR ${incoming})`,
       );
     }
   }
   if (query.environment) {
     values.push(query.environment);
-    conditions.push(`(environment IS NULL OR environment=$${values.length})`);
+    const env = `$${values.length}`;
+    const source = `(environment IS NULL OR environment=${env})`;
+    if (objectParam && query.scope !== 'own') {
+      // Для входящих зависимостей учитываем среду цели. Одинаковые строки
+      // до и после изменения исключаются, в том числе при смене основной среды.
+      conditions.push(`CASE WHEN object_type='Service' AND object_id<>${objectParam}
+        AND EXISTS(SELECT 1 FROM services WHERE id=${objectParam})
+        THEN EXISTS(
+          SELECT 1 FROM (VALUES (audit_events.before),(audit_events.after)) snapshots(s)
+          CROSS JOIN LATERAL jsonb_array_elements(jsonb_build_array(s)||coalesce(s->'other_environments','[]')) cfg
+          CROSS JOIN LATERAL jsonb_array_elements(cfg->'dependencies') dep
+          WHERE dep->>'depends_on_service_id'=${objectParam}::uuid::text
+          AND coalesce(dep->>'target_environment',cfg->>'environment','production')=${env}
+          GROUP BY coalesce(cfg->>'environment','production'),dep HAVING count(*)=1
+        ) ELSE ${source} END`);
+    } else conditions.push(source);
   }
   values.push(query.limit + 1);
   const result = await pool.query(
-    `SELECT audit_events.*, (SELECT d.object_id FROM diagrams d WHERE d.id=audit_events.diagram_id) AS owner_id FROM audit_events WHERE ${conditions.join(' AND ')} ORDER BY seq DESC LIMIT $${values.length}`,
+    `SELECT audit_events.*, (SELECT d.object_id FROM diagrams d WHERE d.id=audit_events.diagram_id) AS owner_id,
+      (SELECT c.name FROM diagrams d JOIN catalog_objects c ON c.id=d.object_id WHERE d.id=audit_events.diagram_id) AS owner_name FROM audit_events WHERE ${conditions.join(' AND ')} ORDER BY seq DESC LIMIT $${values.length}`,
     values,
   );
-  const items = result.rows.slice(0, query.limit).map(({ owner_id, ...row }) =>
-    parseStored(catalogEventSchema, {
-      ...row,
-      ...(row.diagram_id ? { owner_id } : {}),
-      seq: String(row.seq),
-      occurred_at: row.occurred_at.toISOString(),
-    }),
-  );
+  const items = result.rows
+    .slice(0, query.limit)
+    .map(({ owner_id, owner_name, ...row }) =>
+      parseStored(catalogEventSchema, {
+        ...row,
+        ...(row.diagram_id ? { owner_id, owner_name } : {}),
+        seq: String(row.seq),
+        occurred_at: row.occurred_at.toISOString(),
+      }),
+    );
   return {
     items,
     next_cursor:
