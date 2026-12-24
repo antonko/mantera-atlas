@@ -5,12 +5,16 @@ import { applyMigrations } from '@/server/db/migrate';
 import {
   createEntity,
   editableFields,
+  findEntitiesByExternalKeys,
   getEntity,
   getEntityHistory,
+  getListSummaries,
   getRelations,
+  listChanges,
   listEntities,
   operateEntity,
   previewArchive,
+  searchCatalog,
   updateEntity,
 } from '@/server/domain/catalog';
 import {
@@ -95,6 +99,9 @@ test('Переименование в справочнике сохраняет 
     ),
   ).rejects.toMatchObject({ status: 400 });
   await expect(
+    previewArchive(pool, 'Environment', env.id),
+  ).rejects.toMatchObject({ status: 400 });
+  await expect(
     operateEntity(
       pool,
       'Environment',
@@ -102,7 +109,7 @@ test('Переименование в справочнике сохраняет 
       'archive',
       {
         expected_revision: 2,
-        plan_id: (await previewArchive(pool, 'Environment', env.id)).plan_id,
+        plan_id: '0'.repeat(64),
       },
       context,
     ),
@@ -296,4 +303,208 @@ test('Желаемое состояние меняет только выбран
     context,
   );
   expect((await read(api.id)).other_environments[0].hosts).toEqual([]);
+});
+
+test.each([true, false])(
+  'Откат после архива сохраняет замену репозитория независимо от состава окружений (удаление QA %s)',
+  async (remove) => {
+    const repo = async (name: string) =>
+      createEntity(
+        pool,
+        'Repository',
+        { name, url: 'https://example.test/' + name },
+        context,
+      );
+    const first = await repo('first'),
+      replacement = await repo('replacement');
+    const api = await service({
+      name: 'API',
+      environment: 'qa',
+      repositories: [{ repository_id: first.id }],
+    });
+    await change(api.id, 'production', {});
+    if (remove) await change(api.id, 'qa', { remove_environment: true });
+    const plan = await previewArchive(pool, 'Service', api.id);
+    const archived = await operateEntity(
+      pool,
+      'Service',
+      api.id,
+      'archive',
+      { expected_revision: plan.expected_revision, plan_id: plan.plan_id },
+      context,
+    );
+    await operateEntity(
+      pool,
+      'Service',
+      api.id,
+      'restore',
+      { expected_revision: archived.revision },
+      context,
+    );
+    const repositories = [{ repository_id: replacement.id }];
+    const changed = await change(api.id, 'production', { repositories });
+    const result = await operateEntity(
+      pool,
+      'Service',
+      api.id,
+      'revert',
+      { expected_revision: changed.revision, target_revision: 1 },
+      context,
+    );
+    expect(result).toMatchObject({
+      environment: 'qa',
+      repositories,
+      other_environments: [],
+    });
+    expect(
+      (await getRelations(pool, 'Repository', first.id)).incoming,
+    ).toHaveLength(0);
+  },
+);
+
+test('Поиск и счётчик связей учитывают выбранную конфигурацию до пагинации', async () => {
+  const api = await service({
+    name: 'API',
+    stack: [{ name: 'node', version: '22' }],
+    links: [{ title: 'Скрытая', url: 'https://hidden.example.test/' }],
+  });
+  const host = await createEntity(pool, 'Host', { name: 'Server' }, context);
+  await change(api.id, 'qa', {
+    stack: [{ name: 'node', version: '24' }],
+    hosts: [{ host_id: host.id }],
+    environment_links: [
+      { title: 'Инструкция QA', url: 'https://qa.example.test/' },
+    ],
+    external_keys: [{ key: 'qa-only', environment: 'qa' }],
+  });
+  for (const q of ['node 24', 'qa-only', 'Инструкция QA', 'qa.example.test']) {
+    expect(
+      (await listEntities(pool, 'Service', { environment: 'production', q }))
+        .total,
+    ).toBe(0);
+    expect(await listEntities(pool, 'Service', { q })).toMatchObject({
+      total: 1,
+      items: [{ environment: 'qa' }],
+    });
+    expect((await searchCatalog(pool, { q })).items).toMatchObject([
+      { id: api.id, environment: 'qa' },
+    ]);
+  }
+  expect(
+    (await searchCatalog(pool, { q: 'hidden.example.test' })).items,
+  ).toEqual([]);
+  expect(
+    (await findEntitiesByExternalKeys(pool, { keys: ['qa-only'] })).items[0]
+      .object,
+  ).toMatchObject({ environment: 'qa' });
+  for (const [environment, count] of [
+    ['qa', 1],
+    ['production', 0],
+  ] as const) {
+    const { items } = await listEntities(pool, 'Service', { environment });
+    expect(
+      (await getListSummaries(pool, 'Service', items))[api.id].relations,
+    ).toBe(count);
+  }
+});
+
+test('Размещение и поисковый запрос должны совпасть в одной конфигурации', async () => {
+  const cluster = await createEntity(
+    pool,
+    'KubernetesCluster',
+    { name: 'Кластер' },
+    context,
+  );
+  const api = await service({
+    name: 'API',
+    stack: [{ name: 'node', version: '22' }],
+  });
+  await change(api.id, 'qa', {
+    clusters: [{ kubernetes_cluster_id: cluster.id }],
+    stack: [{ name: 'node', version: '24' }],
+  });
+  const filter = { placement: 'kubernetes' };
+  expect(
+    await listEntities(pool, 'Service', { ...filter, q: 'node 22' }),
+  ).toMatchObject({ total: 0 });
+  expect(
+    await listEntities(pool, 'Service', {
+      ...filter,
+      environment: 'production',
+    }),
+  ).toMatchObject({ total: 0 });
+  for (const q of ['node 24', 'API', ''])
+    expect(await listEntities(pool, 'Service', { ...filter, q })).toMatchObject(
+      { total: 1, items: [{ environment: 'qa' }] },
+    );
+});
+
+test('Входящая история следует за окружением цели при переносе и снятии связи', async () => {
+  const target = await service({ name: 'Цель', environment: 'qa' });
+  const dependency = { depends_on_service_id: target.id };
+  const consumer = await service({
+    name: 'Клиент',
+    dependencies: [{ ...dependency, target_environment: 'qa' }],
+  });
+  expect(
+    (await getServiceImpact(pool, target.id)).groups[0].services[0].id,
+  ).toBe(consumer.id);
+  const history = async (environment: string) =>
+    (
+      await getEntityHistory(pool, 'Service', target.id, {
+        environment,
+        scope: 'incoming',
+      })
+    ).items.map((e) => e.revision);
+  expect(await history('qa')).toEqual([1]);
+  expect(await history('production')).toEqual([]);
+  await change(target.id, 'production', {});
+  await change(consumer.id, 'production', { dependencies: [dependency] });
+  await change(consumer.id, 'production', { dependencies: [] });
+  expect(await history('qa')).toEqual([2, 1]);
+  expect(await history('production')).toEqual([3, 2]);
+});
+
+test('История содержит удалённые конфигурации и сохранения собственной схемы', async () => {
+  const api = await service({ name: 'API' });
+  await change(api.id, 'qa', {});
+  const removed = await change(api.id, 'qa', { remove_environment: true });
+  await expect(
+    updateEntity(
+      pool,
+      'Service',
+      api.id,
+      {
+        name: 'API',
+        expected_revision: removed.revision - 1,
+        environment: 'qa',
+      },
+      context,
+    ),
+  ).rejects.toMatchObject({
+    body: { current: { environment: 'production', other_environments: [] } },
+  });
+  const viewport = { x: 1, y: 2, zoom: 1, canvas: { width: 950, height: 500 } };
+  await saveServiceLayout(
+    pool,
+    api.id,
+    0,
+    { positions: { [api.id]: { x: 1, y: 2 } }, viewport },
+    await testEditor(pool),
+  );
+  expect(
+    (
+      await listChanges(pool, {
+        object_id: api.id,
+        object_type: 'Service',
+        limit: 1,
+      })
+    ).items[0],
+  ).toMatchObject({ owner_id: api.id, owner_name: api.name });
+  expect((await listChanges(pool, { object_id: api.id })).items).toMatchObject([
+    { owner_id: api.id, owner_name: api.name, after: { viewport } },
+    { environment: 'qa', revision: 3 },
+    { environment: 'qa', revision: 2 },
+    { environment: 'production', revision: 1 },
+  ]);
 });
