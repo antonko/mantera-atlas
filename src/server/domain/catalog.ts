@@ -1449,10 +1449,19 @@ export async function getListSummaries(
     `SELECT c.id, count(e.source_id)::int AS relations,
       count(e.source_id) FILTER (WHERE e.relation_type='hosted_in' AND e.target_id=c.id AND e.source_type='Host')::int AS hosts
     FROM catalog_objects c LEFT JOIN graph_edges e
-      ON (e.source_type=c.object_type AND e.source_id=c.id)
-      OR (e.target_type=c.object_type AND e.target_id=c.id)
+      ON (e.source_type=c.object_type AND e.source_id=c.id AND (e.environment IS NULL OR e.environment=($3::jsonb->>c.id::text)))
+      OR (e.target_type=c.object_type AND e.target_id=c.id AND (e.target_environment IS NULL OR e.target_environment=($3::jsonb->>c.id::text)))
     WHERE c.object_type=$1 AND c.id=ANY($2::uuid[]) GROUP BY c.id`,
-    [type, ids],
+    [
+      type,
+      ids,
+      Object.fromEntries(
+        items.map((item) => [
+          item.id,
+          'environment' in item ? item.environment : null,
+        ]),
+      ),
+    ],
   );
   const parentType = type === 'Service' ? 'Product' : 'Hosting';
   const parentIds = items.flatMap((item) => ownerSource(type, item)?.id ?? []);

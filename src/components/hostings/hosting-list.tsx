@@ -146,11 +146,13 @@ export function HostingList({
                 />
                 <Group gap="md" mt="sm">
                   <ListRelations
+                    archivedAt={hosting.archived_at}
                     href={`/hostings/${hosting.slug}`}
                     count={summaries[hosting.id].hosts}
                     label="Серверы"
                   />
                   <ListRelations
+                    archivedAt={hosting.archived_at}
                     href={`/hostings/${hosting.slug}`}
                     count={summaries[hosting.id].relations}
                   />

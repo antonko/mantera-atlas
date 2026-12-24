@@ -49,6 +49,7 @@ import {
 import styles from './catalog.module.css';
 import {
   AttentionBadge,
+  environmentLabel,
   ListRelations,
   ListResponsibility,
   ListStatus,
@@ -457,7 +458,10 @@ function RelationSelect({
         .filter((choice) => choice.object_type === target)
         .map((choice) => ({
           value: target === 'Environment' ? choice.slug : choice.id,
-          label: choice.name + (choice.archived_at ? ' (в архиве)' : ''),
+          label:
+            (target === 'Environment'
+              ? environmentLabel(choice)
+              : choice.name) + (choice.archived_at ? ' (в архиве)' : ''),
         }))}
     />
   );
@@ -508,6 +512,11 @@ function EntityResults({
     >
       {value}
     </Highlight>
+  );
+  const environmentNames = new Map(
+    placementOptions
+      .filter((o) => o.object_type === 'Environment')
+      .map((o) => [o.slug, environmentLabel(o)]),
   );
   const placements = new Map(
     placementOptions.map((choice) => [choice.id, choice]),
@@ -621,11 +630,7 @@ function EntityResults({
                               key={environment}
                               href={`/services/${item.slug}?env=${environment}`}
                             >
-                              {placementOptions.find(
-                                (x) =>
-                                  x.object_type === 'Environment' &&
-                                  x.slug === environment,
-                              )?.name ?? environment}
+                              {environmentNames.get(environment) ?? environment}
                             </Link>
                           ),
                         )}
@@ -676,6 +681,7 @@ function EntityResults({
                   ) : type === 'Organization' ? (
                     <Table.Td>
                       <ListRelations
+                        archivedAt={item.archived_at}
                         href={`${entityPaths.Organization}/${item.slug}`}
                         count={summaries[item.id].relations}
                       />
@@ -685,11 +691,12 @@ function EntityResults({
                       <Table.Td>{item.contact || 'Не указан'}</Table.Td>
                       <Table.Td>
                         <ListRelations
+                          archivedAt={item.archived_at}
                           href={`/teams/${item.slug}`}
                           count={summaries[item.id].relations}
                         />
                         <Text size="sm" c="dimmed" mt={4}>
-                          Явные связи с объектами
+                          {!item.archived_at && 'Явные связи с объектами'}
                         </Text>
                       </Table.Td>
                     </>
@@ -779,6 +786,12 @@ function EntityResults({
                           }
                         >
                           <ListRelations
+                            archivedAt={item.archived_at}
+                            environment={
+                              'environment' in item
+                                ? item.environment
+                                : undefined
+                            }
                             href={`${entityPaths[type]}/${item.slug}`}
                             count={summaries[item.id].relations}
                           />
@@ -820,6 +833,21 @@ function EntityResults({
             </Table.Tbody>
           </Table>
         </section>
+      ) : data.total > 0 ? (
+        <Stack align="center">
+          <ContentState
+            kind="empty"
+            title="На этой странице нет записей"
+            description="Вернитесь к первой странице списка."
+          />
+          <Button
+            variant="default"
+            disabled={paginationDisabled}
+            onClick={() => onPageChange(1)}
+          >
+            К первой странице
+          </Button>
+        </Stack>
       ) : (
         <ContentState
           kind="empty"
@@ -831,12 +859,10 @@ function EntityResults({
           }
         />
       )}
-      {data.total > data.page_size && (
+      {data.items.length > 0 && data.total > data.page_size && (
         <Group justify="space-between" gap="sm">
           <Text size="sm" c="dimmed">
-            {data.items.length
-              ? `${(data.page - 1) * data.page_size + 1}–${(data.page - 1) * data.page_size + data.items.length} из ${data.total}`
-              : `0 из ${data.total}`}
+            {`${(data.page - 1) * data.page_size + 1}–${(data.page - 1) * data.page_size + data.items.length} из ${data.total}`}
           </Text>
           <Pagination
             aria-label="Страницы каталога"
