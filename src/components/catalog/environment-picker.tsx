@@ -101,7 +101,7 @@ export function EnvironmentPicker({
               color="red"
               onClick={() => setDialog('remove')}
             >
-              Убрать из сервиса
+              Убрать окружение
             </Button>
           )}
           <Modal
