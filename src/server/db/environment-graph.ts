@@ -4,7 +4,7 @@ export const environmentGraph = (param: '$1' | '$2') => `
 configs AS (
  SELECT CASE WHEN se.environment=${param} THEN s.id ELSE se.node_id END AS id,
  s.id service_id, se.environment, s.slug, s.product_id, s.kind, se.web_exposure,
- s.links || se.environment_links AS links,
+ se.environment_links AS links,
  CASE WHEN se.environment=${param} THEN s.name ELSE s.name || ' · ' || se.environment END AS name
  FROM services s JOIN service_environments se ON se.service_id=s.id
  WHERE s.archived_at IS NULL

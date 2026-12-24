@@ -416,8 +416,11 @@ export function EntityDetailsFields({
           />
         )}
       </Stack>
-      <LinkFields field="links" />
-      {type === 'Service' && <LinkFields field="environment_links" />}
+      {type !== 'Environment' && (
+        <LinkFields
+          field={type === 'Service' ? 'environment_links' : 'links'}
+        />
+      )}
       {showsExternalKeys(type) && (
         <div className={styles.externalKeys}>
           <Group justify="space-between">
@@ -443,23 +446,28 @@ export function EntityDetailsFields({
             Укажите внешний ID. Если он уникален только внутри источника,
             поставьте ID источника перед двоеточием.
           </Text>
-          {form.values.external_keys.map((entry, index) =>
-            entry.environment &&
-            entry.environment !== form.values.environment ? null : (
+          {form.values.external_keys
+            .map((entry, index) => ({ entry, index }))
+            .filter(
+              ({ entry }) =>
+                !entry.environment ||
+                entry.environment === form.values.environment,
+            )
+            .map(({ entry, index }, position) => (
               <div
                 className={`${styles.row} ${styles.entry}`}
                 key={form.key(`external_keys.${index}`)}
               >
                 <TextInput
                   className={styles.rowField}
-                  label={`Внешний ключ ${index + 1}`}
+                  label={`Внешний ключ ${position + 1}`}
                   placeholder="Например, 84721"
                   withAsterisk
                   {...form.getInputProps(`external_keys.${index}.key`)}
                 />
                 <TextInput
                   className={styles.rowField}
-                  label={`URL внешнего ресурса ${index + 1}`}
+                  label={`URL внешнего ресурса ${position + 1}`}
                   {...form.getInputProps(`external_keys.${index}.url`)}
                   value={entry.url ?? ''}
                   onChange={(event) =>
@@ -472,13 +480,12 @@ export function EntityDetailsFields({
                 <Button
                   variant="default"
                   onClick={() => form.removeListItem('external_keys', index)}
-                  aria-label={`Удалить внешний ключ ${index + 1}`}
+                  aria-label={`Удалить внешний ключ ${position + 1}`}
                 >
                   Удалить
                 </Button>
               </div>
-            ),
-          )}
+            ))}
         </div>
       )}
     </>
@@ -683,9 +690,7 @@ function LinkFields({ field }: { field: 'links' | 'environment_links' }) {
   return (
     <div>
       <Group justify="space-between">
-        <Title order={3}>
-          {field === 'links' ? 'Общие ссылки' : 'Ссылки окружения'}
-        </Title>
+        <Title order={3}>Ссылки</Title>
         <Button
           variant="default"
           size="sm"

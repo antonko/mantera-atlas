@@ -226,9 +226,7 @@ export function EntityDetails({
     );
   const productOverview = type === 'Product';
   const visibleLinks =
-    'environment_links' in entity
-      ? [...entity.links, ...entity.environment_links]
-      : entity.links;
+    'environment_links' in entity ? entity.environment_links : entity.links;
   const visibleKeys = entity.external_keys.filter(
     (k) => !k.environment || k.environment === environment,
   );
@@ -772,7 +770,7 @@ export function EntityDetails({
             <div className={ui.surfaceStack}>
               {information}
               {descriptionSection}
-              {!productOverview && links}
+              {!productOverview && type !== 'Environment' && links}
               {showsExternalKeys(type) && visibleKeys.length > 0 && (
                 <section className={ui.card}>
                   <Title
