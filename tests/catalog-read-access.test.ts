@@ -76,16 +76,16 @@ test('metadata, loaders and read actions check the current session on every requ
       expect(result).toMatchObject({ ok: false, status: 401 });
     for (const promise of [
       () => getPageEntity('Service', service.slug),
-      () => arrangeDiagram(product.id),
-      () => arrangeServiceDiagram(service.id),
+      () => arrangeDiagram('production', product.id),
+      () => arrangeServiceDiagram('production', service.id),
     ])
       await expect(promise()).rejects.toMatchObject({ status: 401 });
   }
   await loginAs(pool, 'reader');
   expect(await metadata()).toEqual({ title: 'Закрытый сервис · История' });
   for (const result of await actions()) expect(result.ok).toBe(true);
-  await arrangeDiagram(product.id);
-  await arrangeServiceDiagram(service.id);
+  await arrangeDiagram('production', product.id);
+  await arrangeServiceDiagram('production', service.id);
   expect(
     (
       await pool.query(

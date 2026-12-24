@@ -65,8 +65,8 @@ test('every web mutation checks editor rights before touching the catalog', asyn
       ...['archive', 'restore', 'revert'].map((a) =>
         entityOperation('Service', id, a, input),
       ),
-      saveDiagram(id, 0, layout),
-      saveServiceDiagram(id, 0, layout),
+      saveDiagram('production', id, 0, layout),
+      saveServiceDiagram('production', id, 0, layout),
       saveArchitecture(0, layout),
     ]);
     for (const result of results)

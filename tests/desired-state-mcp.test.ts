@@ -83,7 +83,7 @@ const changesCount = async () =>
 
 test('plan_changes logs a missing PostgreSQL column while returning a public error', async () => {
   await pool.query(
-    'ALTER TABLE services RENAME COLUMN web_exposure TO web_exposure_test',
+    'ALTER TABLE service_environments RENAME COLUMN web_exposure TO web_exposure_test',
   );
   const output = vi.spyOn(console, 'log');
   try {
@@ -106,7 +106,7 @@ test('plan_changes logs a missing PostgreSQL column while returning a public err
   } finally {
     output.mockRestore();
     await pool.query(
-      'ALTER TABLE services RENAME COLUMN web_exposure_test TO web_exposure',
+      'ALTER TABLE service_environments RENAME COLUMN web_exposure_test TO web_exposure',
     );
   }
 });
@@ -139,7 +139,7 @@ test('tool schemas publish uuid format without regex and describe the catalog', 
       }
     >;
   };
-  expect(catalog.creation_order).toHaveLength(10);
+  expect(catalog.creation_order).toHaveLength(11);
   expect(Object.keys(catalog.types).toSorted()).toEqual(
     [...catalog.creation_order].toSorted(),
   );
@@ -283,7 +283,7 @@ test('every MCP list filters archives before counting and paginating', async () 
       ).ok,
     ).toBe(true);
     const list = objectList(type).name;
-    expect((await call(list)).data).toMatchObject({
+    expect((await call(list, { q: 'Запись' })).data).toMatchObject({
       total: 1,
       items: [{ slug: 'new' }],
     });
@@ -292,7 +292,8 @@ test('every MCP list filters archives before counting and paginating', async () 
       items: [{ slug: 'old' }],
     });
     expect(
-      (await call(list, { archive: 'all', page_size: 1, page: 2 })).data,
+      (await call(list, { q: 'Запись', archive: 'all', page_size: 1, page: 2 }))
+        .data,
     ).toMatchObject({ total: 2, items: [expect.anything()] });
   }
 });

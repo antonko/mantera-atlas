@@ -411,6 +411,7 @@ test('relations, inherited responsibility, related audit, archive restrictions, 
     'SELECT object_type FROM catalog_objects ORDER BY object_type',
   );
   expect(rows.rows.map((row) => row.object_type)).toEqual([
+    'Environment',
     'Host',
     'Hosting',
     'Team',
@@ -594,9 +595,12 @@ test('seed preserves manually edited catalog objects on repeat', async () => {
   expect(
     outgoing.filter((edge) => edge.relation_type === 'runs_on'),
   ).toHaveLength(2);
-  expect(outgoing.filter((edge) => edge.relation_type === 'uses')).toHaveLength(
-    2,
-  );
+  expect(
+    outgoing
+      .filter((edge) => edge.relation_type === 'uses')
+      .map((edge) => edge.environment)
+      .sort(),
+  ).toEqual(['production', 'production', 'staging']);
   expect(await getEntity(pool, 'DataResource', resource.id)).toEqual(edited);
 });
 

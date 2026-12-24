@@ -480,6 +480,9 @@ test('detects tampering and replays a conflict with fresh state', async () => {
     await client.query('ROLLBACK');
     client.release();
   }
+  await pool.query('DELETE FROM service_environments WHERE service_id=$1', [
+    object.id,
+  ]);
   await pool.query('DELETE FROM services WHERE id=$1', [object.id]);
   expect(await (await send({ id, kind: 'status' })).json()).toEqual({
     kind: 'conflict',
@@ -795,6 +798,54 @@ test('an error storing the receipt rolls back the catalog and audit together', a
   expect(
     await (await send({ kind: 'execute', id, proposal })).json(),
   ).toMatchObject({ kind: 'saved' });
+});
+
+test('Чат меняет только открытое окружение, MCP читает его по коду', async () => {
+  const actor = await testEditor(pool);
+  await createEntity(pool, 'Environment', { name: 'Стенд', slug: 'qa' }, actor);
+  const api = await createEntity(
+    pool,
+    'Service',
+    { name: 'API', web_exposure: 'public' },
+    actor,
+  );
+  const updated = await callTool('update_service', {
+    id: api.id,
+    name: 'API',
+    expected_revision: 1,
+    environment: 'qa',
+    web_exposure: 'no_http',
+  });
+  expect(updated.ok).toBe(true);
+  editModel({
+    action: 'patch',
+    type: 'Service',
+    target: 'current',
+    fields: { web_exposure: 'internal' },
+  });
+  const id = crypto.randomUUID();
+  const response = await send({
+    kind: 'message',
+    id,
+    text: 'Измени веб-доступ текущего сервиса на внутренний',
+    context: {
+      section: '/services',
+      object: { type: 'Service', id: api.id, environment: 'qa' },
+    },
+  });
+  const { proposal } = await response.json();
+  expect(proposal?.arguments.fields).toEqual({
+    environment: 'qa',
+    web_exposure: 'internal',
+  });
+  expect((await send({ kind: 'execute', id, proposal })).status).toBe(200);
+  expect(
+    (await callTool('get_service', { id: api.id, environment: 'qa' })).data,
+  ).toMatchObject({ environment: 'qa', web_exposure: 'internal' });
+  expect((await callTool('get_service', { id: api.id })).data).toMatchObject({
+    environment: 'production',
+    web_exposure: 'public',
+  });
 });
 
 test('MCP and chat preserve the same domain validation for invalid links', async () => {
