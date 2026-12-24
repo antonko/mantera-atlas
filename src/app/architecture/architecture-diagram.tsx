@@ -87,12 +87,14 @@ export function ArchitectureDiagram({
   canEdit,
   layout,
   saved,
+  environment,
   revision,
 }: {
   layout: ArchitectureLayout;
   saved: DiagramLayout | null;
   canEdit: boolean;
   revision: number;
+  environment: string;
 }) {
   const automatic = useMemo(
     () =>
@@ -151,7 +153,9 @@ export function ArchitectureDiagram({
   function markControlMove() {
     controlMove.current = true;
   }
-  const saveState = useDiagramSave(canEdit, revision, saveArchitecture);
+  const saveState = useDiagramSave(canEdit, revision, (r, l) =>
+    saveArchitecture(r, l, environment),
+  );
   const { persist, conflict } = saveState;
   function save(view = flow.current?.getViewport()) {
     if (view)

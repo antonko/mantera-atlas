@@ -82,10 +82,10 @@ export function ServiceImpactList({ impact }: { impact: ServiceImpact }) {
               {group.services.length > 0 ? (
                 <ul className={styles.linkList}>
                   {group.services.map((service) => (
-                    <li key={service.id}>
+                    <li key={service.id + service.environment}>
                       <Anchor
                         component={Link}
-                        href={`${entityPaths.Service}/${service.slug}`}
+                        href={`${entityPaths.Service}/${service.slug}?env=${service.environment}`}
                         className={styles.linkRow}
                       >
                         <ObjectIcon type="Service" />

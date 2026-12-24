@@ -12,11 +12,13 @@ import { initialLayout } from './positions';
 export async function ServiceDiagramView({
   id,
   canEdit,
+  environment,
 }: {
   id: string;
   canEdit: boolean;
+  environment: string;
 }) {
-  const graph = await getServiceDiagram(getDatabasePool(), id);
+  const graph = await getServiceDiagram(getDatabasePool(), id, environment);
   const dependencies = graph.edges.filter(
     (edge) => edge.relation === 'depends_on',
   );
@@ -34,8 +36,8 @@ export async function ServiceDiagramView({
       relations={graph.edges}
       {...(await initialLayout(graph, arrangeService))}
       revision={graph.revision}
-      save={saveServiceDiagram}
-      arrange={arrangeServiceDiagram}
+      save={saveServiceDiagram.bind(null, environment)}
+      arrange={arrangeServiceDiagram.bind(null, environment)}
     />
   );
 }

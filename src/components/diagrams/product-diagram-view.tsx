@@ -7,14 +7,16 @@ import { initialLayout } from './positions';
 
 export async function ProductDiagramView({
   canEdit,
+  environment,
   id,
   name,
 }: {
   id: string;
   canEdit: boolean;
+  environment: string;
   name: string;
 }) {
-  const graph = await getProductDiagram(getDatabasePool(), id);
+  const graph = await getProductDiagram(getDatabasePool(), id, environment);
   if (!graph.nodes.length) return <p>У продукта пока нет сервисов.</p>;
   const services = graph.nodes.filter((object) => object.member);
   const storages = graph.nodes.filter(
@@ -31,8 +33,8 @@ export async function ProductDiagramView({
       relations={graph.edges}
       {...(await initialLayout(graph, automaticLayout))}
       revision={graph.revision}
-      save={saveDiagram}
-      arrange={arrangeDiagram}
+      save={saveDiagram.bind(null, environment)}
+      arrange={arrangeDiagram.bind(null, environment)}
     />
   );
 }

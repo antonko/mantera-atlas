@@ -4,9 +4,15 @@ import { reportPublicError } from '@/server/domain/errors';
 import { getServiceImpact } from '@/server/domain/service-impact';
 import { ServiceImpactList } from './service-impact-list';
 
-export async function ServiceImpactView({ id }: { id: string }) {
+export async function ServiceImpactView({
+  id,
+  environment,
+}: {
+  id: string;
+  environment: string;
+}) {
   try {
-    const impact = await getServiceImpact(getDatabasePool(), id);
+    const impact = await getServiceImpact(getDatabasePool(), id, environment);
     return <ServiceImpactList impact={impact} />;
   } catch (error) {
     return (

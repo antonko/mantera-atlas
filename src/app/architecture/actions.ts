@@ -8,6 +8,7 @@ import { reportPublicError } from '@/server/domain/errors';
 export async function saveArchitecture(
   revision: number,
   layout: DiagramLayout,
+  environment = 'production',
 ) {
   try {
     const author = await editorContext();
@@ -16,6 +17,7 @@ export async function saveArchitecture(
       revision,
       layout,
       author,
+      environment,
     );
     refresh();
     return { ok: true as const, revision: savedRevision };

@@ -11,6 +11,7 @@ import {
 } from '@/server/domain/product-diagram';
 
 export async function saveDiagram(
+  environment: string,
   product: string,
   revision: number,
   layout: DiagramLayout,
@@ -23,6 +24,7 @@ export async function saveDiagram(
       revision,
       layout,
       author,
+      environment,
     );
     refresh();
     return { ok: true as const, revision: savedRevision };
@@ -37,8 +39,12 @@ export async function saveDiagram(
   }
 }
 
-export async function arrangeDiagram(product: string) {
+export async function arrangeDiagram(environment: string, product: string) {
   await requireAccess();
-  const graph = await getProductDiagram(getDatabasePool(), product);
+  const graph = await getProductDiagram(
+    getDatabasePool(),
+    product,
+    environment,
+  );
   return automaticLayout(graph);
 }
