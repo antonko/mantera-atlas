@@ -1,5 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import { MantineProvider } from '@mantine/core';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, afterEach, beforeEach, expect, test } from 'vitest';
+import { ServiceImpactList } from '@/components/catalog/service-impact-list';
 import { createPool, getDatabasePool } from '@/server/db/client';
 import { applyMigrations } from '@/server/db/migrate';
 import {
@@ -167,6 +171,17 @@ test('service impact lists dependents without changing the catalog', async () =>
   );
 
   const impact = await getServiceImpact(pool, auth.id);
+  const html = renderToStaticMarkup(
+    createElement(
+      MantineProvider,
+      null,
+      createElement(ServiceImpactList, { impact }),
+    ),
+  );
+  expect(html).toContain('Команда: Витрина');
+  expect(html).toContain('команда не назначена');
+  expect(html).not.toContain('Команда: Авторизация');
+  expect(html).not.toContain('Команда: Витрина API');
   expect(impact.source).toMatchObject({
     name: 'Авторизация',
     archived: false,

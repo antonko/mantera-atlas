@@ -84,9 +84,18 @@ function serviceStep(route: Route) {
 export async function getServiceImpact(
   pool: Pool,
   id: string,
-  environment = 'production',
+  environment?: string,
 ): Promise<ServiceImpact> {
-  const serviceId = uuidSchema.parse(id) + '/' + slugSchema.parse(environment);
+  const sourceId = uuidSchema.parse(id);
+  const code =
+    slugSchema.optional().parse(environment) ??
+    (
+      await pool.query<{ environment: string }>(
+        "SELECT environment FROM service_environments WHERE service_id=$1 ORDER BY environment='production' DESC,environment LIMIT 1",
+        [sourceId],
+      )
+    ).rows[0]?.environment;
+  const serviceId = sourceId + '/' + code;
   const [serviceRows, productRows, edgeRows] = await Promise.all([
     pool.query<ServiceRow>(
       `SELECT s.id, se.environment,s.id::text || '/' || se.environment AS node_id, CASE WHEN se.environment=$1 THEN s.name ELSE s.name || ' · ' || se.environment END AS name, s.slug, s.archived_at, s.product_id,
@@ -94,7 +103,7 @@ export async function getServiceImpact(
        FROM services s JOIN service_environments se ON se.service_id=s.id
        LEFT JOIN products p ON p.id = s.product_id AND p.archived_at IS NULL
        LEFT JOIN teams t ON t.id = COALESCE(s.owner_team_id, p.owner_team_id) AND t.archived_at IS NULL WHERE s.archived_at IS NULL`,
-      [environment],
+      [code],
     ),
     pool.query<ProductRow>(
       `SELECT p.id, p.name, p.slug, p.archived_at,
