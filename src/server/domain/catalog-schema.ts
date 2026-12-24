@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { canvasSize } from './diagram-layout';
 import {
   archiveFilterSchema,
   attentionUpdateFields,
@@ -375,7 +376,12 @@ const layoutSnapshot = z.strictObject({
     z.string(),
     z.strictObject({ x: z.number(), y: z.number() }),
   ),
-  viewport: z.strictObject({ x: z.number(), y: z.number(), zoom: z.number() }),
+  viewport: z.strictObject({
+    canvas: canvasSize.optional(),
+    x: z.number(),
+    y: z.number(),
+    zoom: z.number(),
+  }),
 });
 export const catalogEventSchema = z.discriminatedUnion('object_type', [
   eventSchema.extend({
@@ -383,6 +389,7 @@ export const catalogEventSchema = z.discriminatedUnion('object_type', [
     object_id: z.null(),
     diagram_id: z.uuid(),
     owner_id: z.uuid().nullable(),
+    owner_name: z.string().nullable().optional(),
     before: layoutSnapshot.nullable(),
     after: layoutSnapshot,
   }),

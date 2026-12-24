@@ -11,9 +11,16 @@ import { DomainError } from './errors';
 
 const coordinate = z.number().min(-10_000_000).max(10_000_000);
 export const diagramPoint = z.strictObject({ x: coordinate, y: coordinate });
+export const canvasSize = z.strictObject({
+  width: z.number().positive(),
+  height: z.number().positive(),
+});
 export const layoutSchema = z.strictObject({
   positions: z.record(z.uuid(), diagramPoint),
-  viewport: diagramPoint.extend({ zoom: z.number().min(0.05).max(3) }),
+  viewport: diagramPoint.extend({
+    canvas: canvasSize.optional(),
+    zoom: z.number().min(0.05).max(3),
+  }),
 });
 export type Point = z.infer<typeof diagramPoint>;
 export type DiagramLayout = z.infer<typeof layoutSchema>;
