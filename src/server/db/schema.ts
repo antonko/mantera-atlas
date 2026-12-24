@@ -1,10 +1,12 @@
 import { sql } from 'drizzle-orm';
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   check,
   customType,
   doublePrecision,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -173,12 +175,6 @@ export const services = pgTable(
     ...teamReferences(),
     product_id: uuid().references(() => products.id, { onDelete: 'restrict' }),
     kind: text({ enum: serviceKinds }),
-    web_exposure: text({ enum: serviceWebExposures }),
-    monitoring_url: text(),
-    metrics_url: text(),
-    logs_url: text(),
-    error_tracking_url: text(),
-    stack: jsonb().$type<Host['stack']>().notNull().default([]),
   },
   (table) => [
     index('services_product_idx').on(table.product_id),
@@ -189,6 +185,42 @@ const serviceId = () =>
   uuid()
     .notNull()
     .references(() => services.id, { onDelete: 'restrict' });
+export const environments = pgTable('environments', objectColumns());
+const environmentCode = () =>
+  text()
+    .notNull()
+    .default('production')
+    .references(() => environments.slug);
+export const serviceEnvironments = pgTable(
+  'service_environments',
+  {
+    node_id: uuid().notNull().defaultRandom().unique(),
+    service_id: serviceId(),
+    environment: environmentCode(),
+    environment_links: jsonb().$type<Hosting['links']>().notNull().default([]),
+    web_exposure: text({ enum: serviceWebExposures }),
+    monitoring_url: text(),
+    metrics_url: text(),
+    logs_url: text(),
+    error_tracking_url: text(),
+    stack: jsonb().$type<Host['stack']>().notNull().default([]),
+  },
+  (t) => [
+    primaryKey({ columns: [t.service_id, t.environment] }),
+    index('service_environments_code_idx').on(t.environment),
+  ],
+);
+const configReference = (t: {
+  service_id: AnyPgColumn;
+  environment: AnyPgColumn;
+}) =>
+  foreignKey({
+    columns: [t.service_id, t.environment],
+    foreignColumns: [
+      serviceEnvironments.service_id,
+      serviceEnvironments.environment,
+    ],
+  });
 const usage = () => ({ required: boolean(), purpose: text() });
 export const serviceRepositories = pgTable(
   'service_repositories',
@@ -207,13 +239,17 @@ export const serviceHosts = pgTable(
   'service_hosts',
   {
     service_id: serviceId(),
+    environment: text().notNull().default('production'),
     host_id: uuid()
       .notNull()
       .references(() => hosts.id, { onDelete: 'restrict' }),
     runtime: text({ enum: hostRuntimes }),
   },
   (table) => [
-    primaryKey({ columns: [table.service_id, table.host_id] }),
+    configReference(table),
+    primaryKey({
+      columns: [table.service_id, table.environment, table.host_id],
+    }),
     index('service_hosts_target_idx').on(table.host_id),
   ],
 );
@@ -221,12 +257,20 @@ export const serviceClusters = pgTable(
   'service_clusters',
   {
     service_id: serviceId(),
+    environment: text().notNull().default('production'),
     kubernetes_cluster_id: uuid()
       .notNull()
       .references(() => kubernetesClusters.id, { onDelete: 'restrict' }),
   },
   (table) => [
-    primaryKey({ columns: [table.service_id, table.kubernetes_cluster_id] }),
+    configReference(table),
+    primaryKey({
+      columns: [
+        table.service_id,
+        table.environment,
+        table.kubernetes_cluster_id,
+      ],
+    }),
     index('service_clusters_target_idx').on(table.kubernetes_cluster_id),
   ],
 );
@@ -234,13 +278,17 @@ export const serviceDataResources = pgTable(
   'service_data_resources',
   {
     service_id: serviceId(),
+    environment: text().notNull().default('production'),
     data_resource_id: uuid()
       .notNull()
       .references(() => dataResources.id, { onDelete: 'restrict' }),
     ...usage(),
   },
   (table) => [
-    primaryKey({ columns: [table.service_id, table.data_resource_id] }),
+    configReference(table),
+    primaryKey({
+      columns: [table.service_id, table.environment, table.data_resource_id],
+    }),
     index('service_data_resources_target_idx').on(table.data_resource_id),
   ],
 );
@@ -248,6 +296,7 @@ export const serviceIntegrations = pgTable(
   'service_integrations',
   {
     service_id: serviceId(),
+    environment: text().notNull().default('production'),
     external_system_id: uuid()
       .notNull()
       .references(() => externalSystems.id, { onDelete: 'restrict' }),
@@ -255,7 +304,10 @@ export const serviceIntegrations = pgTable(
     protocol: text(),
   },
   (table) => [
-    primaryKey({ columns: [table.service_id, table.external_system_id] }),
+    configReference(table),
+    primaryKey({
+      columns: [table.service_id, table.environment, table.external_system_id],
+    }),
     index('service_integrations_target_idx').on(table.external_system_id),
   ],
 );
@@ -263,12 +315,28 @@ export const serviceDependencies = pgTable(
   'service_dependencies',
   {
     service_id: serviceId(),
+    environment: text().notNull().default('production'),
     depends_on_service_id: serviceId(),
+    target_environment: text().notNull().default('production'),
     ...usage(),
     protocol: text(),
   },
   (table) => [
-    primaryKey({ columns: [table.service_id, table.depends_on_service_id] }),
+    configReference(table),
+    primaryKey({
+      columns: [
+        table.service_id,
+        table.environment,
+        table.depends_on_service_id,
+      ],
+    }),
+    foreignKey({
+      columns: [table.depends_on_service_id, table.target_environment],
+      foreignColumns: [
+        serviceEnvironments.service_id,
+        serviceEnvironments.environment,
+      ],
+    }),
     index('service_dependencies_target_idx').on(table.depends_on_service_id),
     check(
       'service_dependency_no_self',
@@ -280,6 +348,7 @@ export const externalKeys = pgTable(
   'external_keys',
   {
     key: text().primaryKey(),
+    environment: text().references(() => environments.slug),
     object_type: text().notNull(),
     object_id: uuid().notNull(),
     url: text(),
@@ -292,7 +361,8 @@ export const diagrams = pgTable(
   'diagrams',
   {
     id: uuid().primaryKey().defaultRandom(),
-    object_id: uuid().unique(),
+    object_id: uuid(),
+    environment: environmentCode(),
     viewport: jsonb().notNull(),
     settings: jsonb().notNull().default({}),
     revision: integer().notNull().default(1),
@@ -300,8 +370,9 @@ export const diagrams = pgTable(
     updated_at: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    unique().on(t.object_id, t.environment),
     uniqueIndex('diagrams_architecture_unique')
-      .on(sql`(1)`)
+      .on(t.environment)
       .where(sql`${t.object_id} IS NULL`),
   ],
 );
@@ -417,6 +488,7 @@ export const oidcAttempts = pgTable('oidc_attempts', {
 export const auditEvents = pgTable(
   'audit_events',
   {
+    environment: text(),
     event_id: uuid().primaryKey().defaultRandom(),
     seq: bigint({ mode: 'bigint' }).generatedAlwaysAsIdentity().notNull(),
     occurred_at: timestamp({ withTimezone: true }).notNull().defaultNow(),
@@ -478,13 +550,14 @@ const catalogViewSql = [
     organizationSearch,
   ]),
   catalogRows('Team', 'teams', ['c.contact', organizationSearch]),
+  catalogRows('Environment', 'environments'),
   catalogRows('Organization', 'organizations'),
   catalogRows('Product', 'products', [
     '(SELECT name FROM organizations WHERE id=c.customer_organization_id)',
   ]),
   catalogRows('Service', 'services', [
     'c.kind',
-    stackSearch,
+    `(SELECT string_agg(concat_ws(' ',e->>'name',e->>'version'),' ') FROM service_environments se CROSS JOIN LATERAL jsonb_array_elements(se.stack) e WHERE se.service_id=c.id)`,
     '(SELECT name FROM products WHERE id=c.product_id)',
   ]),
   catalogRows('Host', 'hosts', [
@@ -517,7 +590,10 @@ function edgeRows(
     Record<'required' | 'purpose' | 'protocol' | 'runtime', string>
   > = {},
 ) {
-  return `SELECT '${relation}'::text AS relation_type,'${source}'::text AS source_type,${sourceId} AS source_id,'${target}'::text AS target_type,${targetId} AS target_id,${attributes.required ?? 'NULL::boolean'} AS required,${attributes.purpose ?? 'NULL::text'} AS purpose,${attributes.protocol ?? 'NULL::text'} AS protocol,${attributes.runtime ?? 'NULL::text'} AS runtime FROM ${table} WHERE ${targetId} IS NOT NULL`;
+  const scoped =
+    source === 'Service' &&
+    ['uses', 'runs_on', 'depends_on', 'integrates_with'].includes(relation);
+  return `SELECT '${relation}'::text AS relation_type,'${source}'::text AS source_type,${sourceId} AS source_id,'${target}'::text AS target_type,${targetId} AS target_id,${attributes.required ?? 'NULL::boolean'} AS required,${attributes.purpose ?? 'NULL::text'} AS purpose,${attributes.protocol ?? 'NULL::text'} AS protocol,${attributes.runtime ?? 'NULL::text'} AS runtime,${scoped ? 'environment' : 'NULL::text'} AS environment,${relation === 'depends_on' ? 'target_environment' : 'NULL::text'} AS target_environment FROM ${table} WHERE ${targetId} IS NOT NULL`;
 }
 
 const placedObjects = [
@@ -633,4 +709,6 @@ export const graphEdges = pgView('graph_edges', {
   purpose: text(),
   protocol: text(),
   runtime: text(),
+  environment: text(),
+  target_environment: text(),
 }).as(sql.raw(graphViewSql));
