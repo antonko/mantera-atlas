@@ -420,15 +420,12 @@ export async function prepareStructuredChange(
       });
     }
     if (!target) clarify();
-    const opened = message.context.object;
-    const object =
-      target === 'current'
-        ? opened &&
-          opened.type === type &&
-          entityPaths[type] === message.context.section
-          ? opened
-          : undefined
-        : await exact(type, target);
+    const opened =
+      message.context.section === entityPaths[type] &&
+      message.context.object?.type === type
+        ? message.context.object
+        : undefined;
+    const object = target === 'current' ? opened : await exact(type, target);
     if (!object) clarify();
     const entry = entityTools.find((x) => x[0] === type);
     const card = entry
@@ -436,13 +433,12 @@ export async function prepareStructuredChange(
       : await read(hostingCard, { id: object.id });
     const environment =
       fields.environment ??
-      (target === 'current' ? opened?.environment : undefined);
+      (opened?.id === object.id ? opened.environment : undefined);
     let selected = card;
     if ('product_id' in card && typeof environment === 'string') {
       if (!configurations(card).some((c) => c.environment === environment))
         clarify('У сервиса нет выбранного окружения.');
       selected = selectEnvironment(card, environment);
-      fields.environment = environment;
     }
     const previous = editableFields(type, selected);
     let relationTarget: { id: string; label: string } | undefined;
@@ -488,6 +484,7 @@ export async function prepareStructuredChange(
     const values: Record<string, unknown> = checked.data;
     const rows: ProposalSection['rows'] = [];
     for (const key of Object.keys(fields)) {
+      if (key === 'environment') continue;
       const before = previous[key];
       const after = values[key];
       const isReference = Object.hasOwn(referenceTargets, key);
@@ -537,6 +534,8 @@ export async function prepareStructuredChange(
         });
       }
     }
+    const scope = 'product_id' in selected ? selected.environment : undefined;
+    if (scope) fields.environment = scope;
     return propose({
       operation: op.name,
       arguments: {
@@ -547,7 +546,7 @@ export async function prepareStructuredChange(
       revisions: [{ type, id: card.id, revision: card.revision }],
       consequences: [
         {
-          title: `${entityLabels[type]} · «${card.name}» (${card.slug})`,
+          title: `${entityLabels[type]} · «${card.name}» (${card.slug})${scope ? ` · ${scope}` : ''}`,
           rows,
         },
       ],
