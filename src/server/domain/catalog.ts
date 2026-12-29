@@ -1333,7 +1333,7 @@ export async function getEntityRelations(
 ) {
   const { id } = object;
   const result = await pool.query(
-    `SELECT e.*, s.name AS source_name, s.slug AS source_slug, s.archived_at AS source_archived_at, t.name AS target_name, t.slug AS target_slug, t.archived_at AS target_archived_at FROM graph_edges e JOIN catalog_objects s ON s.object_type=e.source_type AND s.id=e.source_id JOIN catalog_objects t ON t.object_type=e.target_type AND t.id=e.target_id WHERE (e.source_type=$1 AND e.source_id=$2) OR (e.target_type=$1 AND e.target_id=$2) ORDER BY e.relation_type,s.name,t.name,e.source_id,e.target_id`,
+    `SELECT e.*, s.name AS source_name, s.slug AS source_slug, s.archived_at AS source_archived_at, t.name AS target_name, t.slug AS target_slug, t.archived_at AS target_archived_at FROM graph_edges e JOIN catalog_objects s ON s.object_type=e.source_type AND s.id=e.source_id JOIN catalog_objects t ON t.object_type=e.target_type AND t.id=e.target_id WHERE (e.source_type=$1 AND e.source_id=$2) OR (e.target_type=$1 AND e.target_id=$2) ORDER BY e.relation_type,s.name,t.name,e.source_id,e.target_id,e.environment,e.target_environment`,
     [type, id],
   );
   const relations = result.rows.map((row) => ({
