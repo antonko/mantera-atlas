@@ -106,6 +106,15 @@ test('Миграция переносит работающий сервис, з�
       "INSERT INTO external_keys(object_type, object_id, key) VALUES ('Service',$1,$2)",
       [api.id, key.key],
     );
+    const workerLink = { title: 'Worker', url: 'https://worker.example.test/' };
+    await pool.query('UPDATE services SET links=$2 WHERE id=$1', [
+      worker.id,
+      JSON.stringify([workerLink]),
+    ]);
+    await pool.query(
+      "INSERT INTO external_keys(object_type, object_id, key) VALUES ('Service',$1,'legacy:worker')",
+      [worker.id],
+    );
     const snapshot = {
       external_keys: [key],
       ...api,
@@ -147,6 +156,12 @@ test('Миграция переносит работающий сервис, з�
     await applyMigrations(pool);
     await applyMigrations(pool);
     expect(await getEntity(pool, 'Service', fresh.id)).toEqual(fresh);
+    expect(await getEntity(pool, 'Service', worker.id)).toMatchObject({
+      environment: 'production',
+      links: [],
+      environment_links: [workerLink],
+      external_keys: [{ key: 'legacy:worker', environment: 'production' }],
+    });
     const productionKey = { ...key, environment: 'production' };
     expect(
       (await searchCatalog(pool, { q: 'legacy.example.test' })).items,
