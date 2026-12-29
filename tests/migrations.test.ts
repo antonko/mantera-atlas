@@ -10,7 +10,10 @@ import {
   getEntity,
   getEntityHistory,
   operateEntity,
+  searchCatalog,
+  updateEntity,
 } from '@/server/domain/catalog';
+import { getServiceDiagram } from '@/server/domain/service-diagram';
 
 test('migrations create the catalog and preserve data on repeat', async () => {
   const pool = createPool('TEST_DATABASE_URL');
@@ -37,8 +40,8 @@ test('migrations create the catalog and preserve data on repeat', async () => {
     const journal = JSON.parse(
       await readFile('src/server/db/migrations/meta/_journal.json', 'utf8'),
     ) as { entries: unknown[] };
-    expect(journal.entries).toHaveLength(2);
-    expect(rows).toEqual([{ count: 2 }]);
+    expect(journal.entries).toHaveLength(3);
+    expect(rows).toEqual([{ count: journal.entries.length }]);
     for (const [origin, kind] of [
       ['web', 'anonymous'],
       ['mcp', 'agent'],
@@ -67,6 +70,7 @@ test('Миграция переносит работающий сервис, з�
     const journal = JSON.parse(
       await readFile(join(root, 'meta/_journal.json'), 'utf8'),
     );
+    const environments = journal.entries[1];
     journal.entries = journal.entries.slice(0, 1);
     await mkdir(join(folder, 'meta'));
     await writeFile(
@@ -91,18 +95,78 @@ test('Миграция переносит работающий сервис, з�
       "INSERT INTO diagrams(object_id,viewport) VALUES($1,'{}')",
       [api.id],
     );
+    const link = { title: 'API', url: 'https://legacy.example.test/' };
+    const key = { key: 'legacy:api', url: null };
+    api.links = [link];
+    await pool.query('UPDATE services SET links=$2 WHERE id=$1', [
+      api.id,
+      JSON.stringify(api.links),
+    ]);
+    await pool.query(
+      "INSERT INTO external_keys(object_type, object_id, key) VALUES ('Service',$1,$2)",
+      [api.id, key.key],
+    );
     const snapshot = {
+      external_keys: [key],
       ...api,
       dependencies: [{ depends_on_service_id: worker.id }],
     };
     await pool.query(
-      `INSERT INTO audit_events(transaction_id,object_type,object_id,action,origin,actor_kind,revision,changed_fields,after) VALUES(gen_random_uuid(),'Service',$1,'create','import','system',1,ARRAY['name'],$2)`,
+      `INSERT INTO audit_events(transaction_id,object_type,object_id,action,origin,actor_kind,revision,changed_fields,after) VALUES(gen_random_uuid(),'Service',$1,'create','import','system',1,ARRAY['name','links'],$2)`,
       [api.id, snapshot],
     );
+    journal.entries.push(environments);
+    await writeFile(
+      join(folder, 'meta/_journal.json'),
+      JSON.stringify(journal),
+    );
+    const sql = environments.tag + '.sql';
+    await writeFile(join(folder, sql), await readFile(join(root, sql)));
+    await applyMigrations(pool, folder);
+    const shared = { key: 'shared', url: null };
+    const fresh = await createEntity(
+      pool,
+      'Service',
+      { name: 'Новый', links: [link], external_keys: [shared] },
+      { origin: 'import' },
+    );
+    const extra = { title: 'Новая', url: 'https://new.example.test/' };
+    await updateEntity(
+      pool,
+      'Service',
+      api.id,
+      {
+        name: api.name,
+        slug: api.slug,
+        expected_revision: 1,
+        environment_links: [extra],
+        external_keys: [key, { key: 'new:shared' }],
+      },
+      { origin: 'import' },
+    );
     await applyMigrations(pool);
+    await applyMigrations(pool);
+    expect(await getEntity(pool, 'Service', fresh.id)).toEqual(fresh);
+    const productionKey = { ...key, environment: 'production' };
+    expect(
+      (await searchCatalog(pool, { q: 'legacy.example.test' })).items,
+    ).toMatchObject([{ id: api.id, environment: 'production' }]);
+    expect(
+      (await getServiceDiagram(pool, api.id)).nodes.find((n) => n.id === api.id)
+        ?.links,
+    ).toEqual([extra, link]);
+    expect(
+      (await getEntityHistory(pool, 'Service', api.id)).items.at(-1),
+    ).toMatchObject({
+      changed_fields: ['name', 'environment_links'],
+      after: { environment_links: [link], external_keys: [productionKey] },
+    });
     expect(await getEntity(pool, 'Service', api.id)).toMatchObject({
       environment: 'production',
       web_exposure: 'public',
+      links: [],
+      environment_links: [extra, link],
+      external_keys: [productionKey, { key: 'new:shared', url: null }],
       dependencies: [{ depends_on_service_id: worker.id }],
     });
     expect(
@@ -119,12 +183,15 @@ test('Миграция переносит работающий сервис, з�
         'Service',
         api.id,
         'revert',
-        { expected_revision: 1, target_revision: 1 },
+        { expected_revision: 2, target_revision: 1 },
         { origin: 'import' },
       ),
     ).toMatchObject({
       environment: 'production',
-      revision: 2,
+      revision: 3,
+      links: [],
+      environment_links: [link],
+      external_keys: [productionKey],
       dependencies: [{ depends_on_service_id: worker.id }],
     });
   } finally {
