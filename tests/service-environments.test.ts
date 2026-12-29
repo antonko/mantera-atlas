@@ -133,6 +133,48 @@ test('Схема сервиса показывает только ссылки �
   ]);
 });
 
+test.each([true, false])(
+  'План различает существующую и новую конфигурации цели, обратный порядок %s',
+  async (reverse) => {
+    const a = await service({ name: 'A' });
+    const b = await service({ name: 'B' });
+    const objects = [
+      {
+        object_type: 'Service',
+        slug: b.slug,
+        fields: {
+          environment: 'qa',
+          dependencies: [{ depends_on_service: a.slug }],
+        },
+      },
+      {
+        object_type: 'Service',
+        slug: a.slug,
+        fields: {
+          environment: 'qa',
+          dependencies: [
+            { depends_on_service: b.slug, target_environment: 'production' },
+          ],
+        },
+      },
+    ];
+    const input = { objects: reverse ? objects.reverse() : objects };
+    const plan = await planChanges(pool, input, context);
+    expect(plan.errors).toEqual([]);
+    expect(plan.summary.update).toBe(2);
+    await applyChanges(pool, { ...input, plan_id: plan.plan_id }, context);
+    expect(
+      selectEnvironment(await read(a.id), 'qa').dependencies,
+    ).toMatchObject([
+      { depends_on_service_id: b.id, target_environment: 'production' },
+    ]);
+    expect(
+      selectEnvironment(await read(b.id), 'qa').dependencies,
+    ).toMatchObject([{ depends_on_service_id: a.id }]);
+    expect((await planChanges(pool, input, context)).summary.unchanged).toBe(2);
+  },
+);
+
 test('Раздельные графы, раскладки, явный переход между средами и транзитивное влияние', async () => {
   const product = await createEntity(pool, 'Product', { name: 'Web' }, context);
   const db = await createEntity(
