@@ -1126,10 +1126,15 @@ async function persistObject(
         JSON.stringify(before?.[key as keyof Entity]) !==
           JSON.stringify(after[key as keyof Entity]),
     );
+    const sharedKeys = (entity: Entity | null) =>
+      entity?.external_keys.filter((key) => !key.environment) ?? [];
     const scoped =
       type === 'Service' &&
       !unlink &&
       (action === 'create' || action === 'update') &&
+      (!changed.includes('external_keys') ||
+        JSON.stringify(sharedKeys(before)) ===
+          JSON.stringify(sharedKeys(after))) &&
       (action === 'create' ||
         changed.every(
           (k) =>
