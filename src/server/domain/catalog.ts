@@ -28,6 +28,7 @@ import {
   serviceFieldsSchema,
   serviceRelationFields,
   serviceRelations,
+  serviceSnapshotSchema,
   updateSchemas,
 } from './catalog-schema';
 import { DomainError, parseStored } from './errors';
@@ -956,7 +957,7 @@ async function persistObject(
         );
         if (!past.rows[0]) throw missing();
         const snapshot = parseStored<Entity>(
-          entitySchemas[type],
+          type === 'Service' ? serviceSnapshotSchema : entitySchemas[type],
           past.rows[0].after,
         );
         const {
@@ -1280,6 +1281,12 @@ export async function listChanges(pool: Pool, input: unknown = {}) {
     .map(({ owner_id, owner_name, ...row }) =>
       parseStored(catalogEventSchema, {
         ...row,
+        ...(row.object_type === 'Service' &&
+          !row.after.environment && {
+            changed_fields: row.changed_fields.map((key: string) =>
+              key === 'links' ? 'environment_links' : key,
+            ),
+          }),
         ...(row.diagram_id ? { owner_id, owner_name } : {}),
         seq: String(row.seq),
         occurred_at: row.occurred_at.toISOString(),

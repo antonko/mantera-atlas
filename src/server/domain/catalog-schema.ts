@@ -280,6 +280,23 @@ export const serviceSchema = serviceFieldsSchema.extend({
   ...metadata.shape,
   other_environments: serviceEnvironmentSchema.array().default([]),
 });
+// Снимки до появления окружений храним неизменными и читаем как Production.
+export const serviceSnapshotSchema = serviceSchema
+  .extend({ environment: slugSchema.optional() })
+  .transform(({ environment, ...snapshot }) =>
+    environment
+      ? { ...snapshot, environment }
+      : {
+          ...snapshot,
+          environment: 'production',
+          environment_links: snapshot.links,
+          links: [],
+          external_keys: snapshot.external_keys.map((key) => ({
+            ...key,
+            environment: 'production',
+          })),
+        },
+  );
 export type ServiceEnvironment = z.infer<typeof serviceEnvironmentSchema>;
 export const configurationFields = serviceEnvironmentSchema.strip();
 export function configurations(service: Service) {
@@ -398,7 +415,7 @@ export const catalogEventSchema = z.discriminatedUnion('object_type', [
   objectEvent('Environment', organizationSchema),
   objectEvent('Organization', organizationSchema),
   objectEvent('Product', productSchema),
-  objectEvent('Service', serviceSchema),
+  objectEvent('Service', serviceSnapshotSchema),
   objectEvent('Host', hostSchema),
   objectEvent('Repository', repositorySchema),
   objectEvent('KubernetesCluster', kubernetesClusterSchema),
