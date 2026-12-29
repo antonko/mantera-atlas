@@ -745,6 +745,112 @@ test('archives, restores and rolls back only signed proposals', async () => {
   }
 });
 
+test.each(['apply_changes', 'batch_patch'])(
+  'Подтверждение %s различает одинаковые правки в разных окружениях',
+  async (action) => {
+    const actor = await testEditor(pool);
+    await createEntity(pool, 'Environment', { name: 'QA', slug: 'qa' }, actor);
+    const api = await createEntity(
+      pool,
+      'Service',
+      { name: 'API', web_exposure: 'public' },
+      actor,
+    );
+    await updateEntity(
+      pool,
+      'Service',
+      api.id,
+      {
+        name: api.name,
+        slug: api.slug,
+        expected_revision: 1,
+        environment: 'qa',
+        web_exposure: 'public',
+      },
+      actor,
+    );
+    const other = await createEntity(
+      pool,
+      'Service',
+      { name: 'Другой' },
+      actor,
+    );
+    const context = {
+      section: '/services',
+      object: { type: 'Service', id: api.id, environment: 'qa' },
+    } as const;
+    async function preparePlan(environment?: string) {
+      const fields = {
+        web_exposure: 'internal',
+        ...(environment && { environment }),
+      };
+      editModel(
+        action === 'apply_changes'
+          ? {
+              action,
+              desired: {
+                objects: [
+                  { object_type: 'Service', slug: api.slug, fields },
+                  {
+                    object_type: 'Service',
+                    slug: other.slug,
+                    fields: { web_exposure: 'internal' },
+                  },
+                ],
+              },
+            }
+          : {
+              action,
+              type: 'Service',
+              targets: [api.slug, other.slug],
+              fields,
+            },
+      );
+      const response = await send({
+        kind: 'message',
+        id: crypto.randomUUID(),
+        context,
+        text: 'Сделай веб-доступ внутренним',
+      });
+      const body = await response.json();
+      expect(body.kind).toBe('proposal');
+      return body.proposal;
+    }
+    const production = await preparePlan('production');
+    const qa = await preparePlan();
+    expect(production.consequences[0].title).toContain(' · production · ');
+    expect(qa.consequences[0].title).toContain(' · qa · ');
+    expect(qa.consequences[1].title).toContain(' · production · ');
+    expect(qa.arguments.objects[0].fields.environment).toBe('qa');
+    expect(qa.consequences[0].rows).toEqual(production.consequences[0].rows);
+    await updateEntity(
+      pool,
+      'Service',
+      other.id,
+      {
+        name: other.name,
+        slug: other.slug,
+        expected_revision: 1,
+        description: 'Параллельная правка',
+      },
+      actor,
+    );
+    const refreshed = await (
+      await send({ kind: 'execute', id: qa.id, proposal: qa })
+    ).json();
+    expect(refreshed.proposal.consequences[0].title).toContain(' · qa · ');
+    const { proposal } = refreshed;
+    expect(
+      await (await send({ kind: 'execute', id: proposal.id, proposal })).json(),
+    ).toMatchObject({ kind: 'saved' });
+    expect(await getEntity(pool, 'Service', api.id)).toMatchObject({
+      environment: 'production',
+      web_exposure: 'public',
+      other_environments: [{ environment: 'qa', web_exposure: 'internal' }],
+    });
+  },
+);
+
 test('applies a package atomically, reports a stale plan and records an unchanged package', async () => {
   const actor = await testEditor(pool);
   const object = await createEntity(
