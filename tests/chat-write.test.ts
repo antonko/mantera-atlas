@@ -617,6 +617,82 @@ test('chat edits the active namesake and restores the archived one by name', asy
   });
 });
 
+test('Чат объясняет запрет архивирования базового и занятого окружений до подтверждения', async () => {
+  const actor = await testEditor(pool);
+  await createEntity(pool, 'Environment', { name: 'QA', slug: 'qa' }, actor);
+  await createEntity(
+    pool,
+    'Service',
+    { name: 'QA API', environment: 'qa' },
+    actor,
+  );
+  for (const [target, text] of [
+    ['production', 'нельзя архивировать'],
+    ['qa', 'Сначала уберите окружение'],
+  ] as const) {
+    editModel({ action: 'archive', type: 'Environment', target });
+    const response = await send({
+      kind: 'message',
+      id: crypto.randomUUID(),
+      context: { section: '/environments' },
+      text: 'Архивируй окружение ' + target,
+    });
+    expect(await response.json()).toMatchObject({
+      kind: 'clarification',
+      text: expect.stringContaining(text),
+    });
+  }
+});
+test('В плане архива различимы две связи одного сервиса в разных окружениях', async () => {
+  const actor = await testEditor(pool);
+  await createEntity(
+    pool,
+    'Environment',
+    { name: 'Test', slug: 'test' },
+    actor,
+  );
+  const target = await createEntity(
+    pool,
+    'Service',
+    { name: 'Backend' },
+    actor,
+  );
+  const dependency = { depends_on_service_id: target.id };
+  const api = await createEntity(
+    pool,
+    'Service',
+    { name: 'API', dependencies: [dependency] },
+    actor,
+  );
+  await updateEntity(
+    pool,
+    'Service',
+    api.id,
+    {
+      name: api.name,
+      slug: api.slug,
+      expected_revision: 1,
+      environment: 'test',
+      dependencies: [{ ...dependency, target_environment: 'production' }],
+    },
+    actor,
+  );
+  const id = crypto.randomUUID();
+  const proposal = await propose('Архивируй Backend', id, {
+    action: 'archive',
+    type: 'Service',
+    target: target.slug,
+  });
+  expect(proposal.consequences).toContain('(api) · production');
+  expect(proposal.consequences).toContain('(api) · test → production');
+  expect(proposal.arguments.plan_id).toBe(
+    (await previewArchive(pool, 'Service', target.id)).plan_id,
+  );
+  expect(
+    await (await send({ kind: 'execute', id, proposal })).json(),
+  ).toMatchObject({ kind: 'saved' });
+});
+
 test('archives, restores and rolls back only signed proposals', async () => {
   const actor = await testEditor(pool);
   const object = await createEntity(
