@@ -131,21 +131,49 @@ export function describeCatalog() {
   };
 }
 
-function orderItems(items: Item[]) {
+async function orderItems(client: PoolClient, items: Item[]) {
   const rank = (type: ObjectType) =>
     creationOrder.indexOf(type as (typeof creationOrder)[number]);
   const sorted = items.toSorted(
     (a, b) => rank(a.object_type) - rank(b.object_type),
   );
   const services = sorted.filter((item) => item.object_type === 'Service');
-  const slugs = new Set(services.map((item) => item.slug));
-  const dependencies = (item: Item) =>
-    (Array.isArray(item.fields.dependencies) ? item.fields.dependencies : [])
-      .map((link) => (link as Fields | null)?.depends_on_service)
-      .filter(
-        (slug): slug is string =>
-          typeof slug === 'string' && slugs.has(slug) && slug !== item.slug,
-      );
+  if (
+    services.length < 2 ||
+    !services.some((item) => Array.isArray(item.fields.dependencies))
+  )
+    return sorted;
+  const { rows } = await client.query<{ slug: string; environments: string[] }>(
+    "SELECT s.slug, array_agg(se.environment ORDER BY se.environment='production' DESC, se.environment) AS environments FROM services s JOIN service_environments se ON se.service_id=s.id WHERE s.slug=ANY($1::text[]) GROUP BY s.slug",
+    [services.map((item) => item.slug)],
+  );
+  const existing = new Map(rows.map((row) => [row.slug, row.environments]));
+  const environmentOf = ({ slug, fields }: Item) =>
+    fields.environment ?? existing.get(slug)?.[0] ?? 'production';
+  // Ждём только те конфигурации, которые должен создать этот пакет.
+  const creating = new Map<string, string>();
+  for (const item of services) {
+    const { slug } = item;
+    const environment = environmentOf(item);
+    if (
+      typeof environment === 'string' &&
+      !existing.get(slug)?.includes(environment)
+    )
+      creating.set(slug, environment);
+  }
+  const dependencies = (item: Item) => {
+    const source = environmentOf(item);
+    return (
+      Array.isArray(item.fields.dependencies) ? item.fields.dependencies : []
+    ).flatMap((link) => {
+      const slug = link?.depends_on_service;
+      return typeof slug === 'string' &&
+        slug !== item.slug &&
+        creating.get(slug) === (link.target_environment ?? source)
+        ? [slug]
+        : [];
+    });
+  };
   const done = new Set<string>();
   const ordered: Item[] = [];
   let pending = services;
@@ -346,7 +374,7 @@ async function runDesiredState(
     after: Entity;
   }[] = [];
   await client.query('SAVEPOINT desired_state');
-  for (const item of orderItems(items)) {
+  for (const item of await orderItems(client, items)) {
     const type = item.object_type;
     try {
       const existing = await readEntity(client, type, item.slug, 'slug').catch(
