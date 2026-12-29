@@ -481,6 +481,25 @@ test('Размещение и поисковый запрос должны со�
     );
 });
 
+test('Изменения общих ключей видны во всех окружениях, а локальных только в своём', async () => {
+  const api = await service({
+    name: 'API',
+    external_keys: [{ key: 'shared', url: 'https://first.example.test' }],
+  });
+  await change(api.id, 'qa', {});
+  const shared = { key: 'shared', url: 'https://second.example.test' };
+  await change(api.id, 'qa', { external_keys: [shared] });
+  const scoped = { key: 'qa-only', environment: 'qa' };
+  await change(api.id, 'qa', { external_keys: [shared, scoped] });
+  await change(api.id, 'qa', { external_keys: [scoped] });
+  const history = async (environment: string) =>
+    (
+      await getEntityHistory(pool, 'Service', api.id, { environment })
+    ).items.map((event) => event.revision);
+  expect(await history('production')).toEqual([5, 3, 1]);
+  expect(await history('qa')).toEqual([5, 4, 3, 2, 1]);
+});
+
 test('Входящая история следует за окружением цели при переносе и снятии связи', async () => {
   const target = await service({ name: 'Цель', environment: 'qa' });
   const dependency = { depends_on_service_id: target.id };
