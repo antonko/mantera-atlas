@@ -59,6 +59,14 @@ type DesiredObject = z.output<typeof desiredStateSchema>['objects'][number];
 type Fields = Record<string, unknown>;
 type Item = DesiredObject & { index: number; slug: string };
 
+export function desiredSlug(object: DesiredObject) {
+  return (
+    object.slug ??
+    (typeof object.fields.name === 'string'
+      ? generatedSlug(object.fields.name)
+      : null)
+  );
+}
 const slugField = (column: string) => column.replace(/_id$/, '');
 const isReference = (key: string): key is keyof typeof referenceTargets =>
   key in referenceTargets;
@@ -343,11 +351,7 @@ async function runDesiredState(
   const seen = new Set<string>();
   for (const [index, object] of input.objects.entries()) {
     try {
-      const slug =
-        object.slug ??
-        (typeof object.fields.name === 'string'
-          ? generatedSlug(object.fields.name)
-          : null);
+      const slug = desiredSlug(object);
       if (!slug)
         throw new DomainError(400, {
           code: 'SLUG_REQUIRED',

@@ -155,6 +155,11 @@ export async function prepareStructuredChange(
     .safeParse(candidate);
   if (!parsed.success && !batch.success) return;
   const draft = message.draft;
+  const opened =
+    message.context.object &&
+    message.context.section === entityPaths[message.context.object.type]
+      ? message.context.object
+      : undefined;
   async function search(type: ObjectType | undefined, q: string) {
     return read(catalogSearch, {
       q,
@@ -256,6 +261,12 @@ export async function prepareStructuredChange(
       targets.length + (newTeam ? 1 : 0) > 200
     )
       clarify();
+    const useContext =
+      opened?.type === 'Service' &&
+      type === 'Service' &&
+      opened.environment &&
+      !desiredFields.environment &&
+      targets.some((target) => target.id === opened.id);
     const objects = [
       ...(newTeam
         ? [
@@ -269,7 +280,10 @@ export async function prepareStructuredChange(
       ...targets.map((target) => ({
         object_type: type,
         slug: target.slug,
-        fields: desiredFields,
+        fields:
+          useContext && target.id === opened.id
+            ? { ...desiredFields, environment: opened.environment }
+            : desiredFields,
       })),
     ];
     const plan = await read(catalogPlan, { objects });
@@ -310,6 +324,7 @@ export async function prepareStructuredChange(
         selection: {
           candidate: z.record(z.string(), z.json()).parse(change),
           productId: product?.id,
+          ...(useContext && { context: message.context }),
         },
       },
       arguments: z
@@ -420,12 +435,12 @@ export async function prepareStructuredChange(
       });
     }
     if (!target) clarify();
-    const opened =
-      message.context.section === entityPaths[type] &&
-      message.context.object?.type === type
-        ? message.context.object
-        : undefined;
-    const object = target === 'current' ? opened : await exact(type, target);
+    const object =
+      target === 'current'
+        ? opened?.type === type
+          ? opened
+          : undefined
+        : await exact(type, target);
     if (!object) clarify();
     const entry = entityTools.find((x) => x[0] === type);
     const card = entry
@@ -433,7 +448,9 @@ export async function prepareStructuredChange(
       : await read(hostingCard, { id: object.id });
     const environment =
       fields.environment ??
-      (opened?.id === object.id ? opened.environment : undefined);
+      (opened?.type === type && opened.id === object.id
+        ? opened.environment
+        : undefined);
     let selected = card;
     if ('product_id' in card && typeof environment === 'string') {
       if (!configurations(card).some((c) => c.environment === environment))
@@ -573,7 +590,7 @@ export function formatPlan(
       unchanged: 'без изменений',
     }[change.action];
     return {
-      title: `${entityLabels[change.object_type]} · ${change.slug} · ${action}`,
+      title: `${entityLabels[change.object_type]} · ${change.slug}${change.environment ? ` · ${change.environment}` : ''} · ${action}`,
       rows: Object.entries(change.fields).map(([key, diff]) => ({
         field: fieldLabel(key),
         ...(change.action !== 'create' && {

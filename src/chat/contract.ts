@@ -87,6 +87,7 @@ export const chatProposal = z.strictObject({
         .strictObject({
           candidate: z.record(z.string(), z.json()),
           productId: z.uuid().optional(),
+          context: chatContext.optional(),
         })
         .optional(),
     })

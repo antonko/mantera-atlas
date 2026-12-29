@@ -255,7 +255,7 @@ export async function resolveChatAction(
         id: randomUUID(),
         session: sessionMarker(token),
         text: 'Повторная подготовка пакета',
-        context: { section: '/' },
+        context: selection?.context ?? { section: '/' },
         history: [],
       },
       operation?.action === 'archive'

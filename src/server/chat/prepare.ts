@@ -15,11 +15,12 @@ import {
   requireCatalogAccess,
 } from '@/server/domain/catalog-operations';
 import {
+  configurations,
   entityLabels,
   entityPaths,
   objectTypeSchema,
 } from '@/server/domain/catalog-schema';
-import { desiredStateSchema } from '@/server/domain/desired-state';
+import { desiredSlug, desiredStateSchema } from '@/server/domain/desired-state';
 import { DomainError } from '@/server/domain/errors';
 import {
   type ChatCatalogRead,
@@ -136,6 +137,38 @@ export async function prepareChange(
 
   const desired = batch.safeParse(candidate);
   if (desired.success) {
+    const { section, object } = message.context;
+    const unscoped = desired.data.desired.objects.filter(
+      (item) =>
+        item.object_type === 'Service' && item.fields.environment === undefined,
+    );
+    if (
+      section === entityPaths.Service &&
+      object?.type === 'Service' &&
+      object.environment &&
+      unscoped.length
+    ) {
+      const entry = entityTools.find(([type]) => type === 'Service');
+      if (!entry) throw new Error('SERVICE_TOOL_MISSING');
+      const current = await read(entityCard(entry), { id: object.id });
+      for (const item of unscoped) {
+        try {
+          if (desiredSlug(item) !== current.slug) continue;
+        } catch (error) {
+          if (error instanceof DomainError)
+            return clarify(redact(error.message));
+          throw error;
+        }
+        if (
+          !('product_id' in current) ||
+          !configurations(current).some(
+            (c) => c.environment === object.environment,
+          )
+        )
+          return clarify('У сервиса нет выбранного окружения.');
+        item.fields.environment = object.environment;
+      }
+    }
     const plan = await read(catalogPlan, desired.data.desired);
     if (plan.errors.length)
       return clarify(redact(JSON.stringify(plan.errors, null, 2)));
