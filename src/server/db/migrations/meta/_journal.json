@@ -15,6 +15,13 @@
       "when": 1798097611238,
       "tag": "0001_service_environments",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798561402548,
+      "tag": "0002_production_service_data",
+      "breakpoints": true
     }
   ]
 }
