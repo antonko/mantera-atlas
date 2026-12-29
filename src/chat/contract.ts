@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { objectTypeSchema } from '@/server/domain/catalog-schema';
+import { slugSchema } from '@/server/domain/hosting-schema';
 
 export const chatSection = z.enum([
   '/',
@@ -129,7 +130,15 @@ export type ChatMessage = Extract<ChatRequest, { kind: 'message' }>;
 
 const link = z.strictObject({
   label: z.string(),
-  href: z.string().regex(/^\/[a-z-]+\/[a-z0-9-]+$/),
+  href: z.string().refine((href) => {
+    if (/^\/[a-z-]+\/[a-z0-9-]+$/.test(href)) return true;
+    const match = /^\/services\/([a-z0-9-]+)\?env=(.+)$/.exec(href);
+    return (
+      !!match &&
+      slugSchema.safeParse(match[1]).success &&
+      slugSchema.safeParse(match[2]).success
+    );
+  }),
 });
 export const chatResponse = z.discriminatedUnion('kind', [
   z.strictObject({
