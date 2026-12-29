@@ -800,52 +800,93 @@ test('an error storing the receipt rolls back the catalog and audit together', a
   ).toMatchObject({ kind: 'saved' });
 });
 
-test('Чат меняет только открытое окружение, MCP читает его по коду', async () => {
+test.each(['current', 'slug', 'id', 'name'] as const)(
+  'Чат меняет только открытое окружение при выборе через %s',
+  async (by) => {
+    const actor = await testEditor(pool);
+    await createEntity(
+      pool,
+      'Environment',
+      { name: 'Стенд', slug: 'qa' },
+      actor,
+    );
+    const api = await createEntity(
+      pool,
+      'Service',
+      { name: 'API', web_exposure: 'public' },
+      actor,
+    );
+    const updated = await callTool('update_service', {
+      id: api.id,
+      name: 'API',
+      expected_revision: 1,
+      environment: 'qa',
+      web_exposure: 'no_http',
+    });
+    expect(updated.ok).toBe(true);
+    editModel({
+      action: 'patch',
+      type: 'Service',
+      target: by === 'current' ? by : api[by],
+      fields: { web_exposure: 'internal' },
+    });
+    const id = crypto.randomUUID();
+    const response = await send({
+      kind: 'message',
+      id,
+      text: 'Измени веб-доступ текущего сервиса на внутренний',
+      context: {
+        section: '/services',
+        object: { type: 'Service', id: api.id, environment: 'qa' },
+      },
+    });
+    const { proposal } = await response.json();
+    expect(proposal.consequences[0].title).toContain(' · qa');
+    expect(proposal?.arguments.fields).toEqual({
+      environment: 'qa',
+      web_exposure: 'internal',
+    });
+    expect((await send({ kind: 'execute', id, proposal })).status).toBe(200);
+    expect(
+      (await callTool('get_service', { id: api.id, environment: 'qa' })).data,
+    ).toMatchObject({ environment: 'qa', web_exposure: 'internal' });
+    expect((await callTool('get_service', { id: api.id })).data).toMatchObject({
+      environment: 'production',
+      web_exposure: 'public',
+    });
+  },
+);
+
+test('Явное окружение важнее контекста, а другой сервис его не наследует', async () => {
   const actor = await testEditor(pool);
-  await createEntity(pool, 'Environment', { name: 'Стенд', slug: 'qa' }, actor);
-  const api = await createEntity(
-    pool,
-    'Service',
-    { name: 'API', web_exposure: 'public' },
-    actor,
-  );
-  const updated = await callTool('update_service', {
-    id: api.id,
-    name: 'API',
-    expected_revision: 1,
-    environment: 'qa',
-    web_exposure: 'no_http',
-  });
-  expect(updated.ok).toBe(true);
-  editModel({
-    action: 'patch',
-    type: 'Service',
-    target: 'current',
-    fields: { web_exposure: 'internal' },
-  });
-  const id = crypto.randomUUID();
-  const response = await send({
-    kind: 'message',
-    id,
-    text: 'Измени веб-доступ текущего сервиса на внутренний',
-    context: {
-      section: '/services',
-      object: { type: 'Service', id: api.id, environment: 'qa' },
-    },
-  });
-  const { proposal } = await response.json();
-  expect(proposal?.arguments.fields).toEqual({
-    environment: 'qa',
-    web_exposure: 'internal',
-  });
-  expect((await send({ kind: 'execute', id, proposal })).status).toBe(200);
-  expect(
-    (await callTool('get_service', { id: api.id, environment: 'qa' })).data,
-  ).toMatchObject({ environment: 'qa', web_exposure: 'internal' });
-  expect((await callTool('get_service', { id: api.id })).data).toMatchObject({
-    environment: 'production',
-    web_exposure: 'public',
-  });
+  const api = await createEntity(pool, 'Service', { name: 'API' }, actor);
+  const worker = await createEntity(pool, 'Service', { name: 'Worker' }, actor);
+  for (const target of [api.id, worker.id]) {
+    editModel({
+      action: 'patch',
+      type: 'Service',
+      target,
+      fields: {
+        web_exposure: 'internal',
+        ...(target === api.id && { environment: 'production' }),
+      },
+    });
+    const response = await send({
+      kind: 'message',
+      id: crypto.randomUUID(),
+      text: 'Измени веб-доступ на внутренний',
+      context: {
+        section: '/services',
+        object: { type: 'Service', id: api.id, environment: 'qa' },
+      },
+    });
+    expect(await response.json()).toMatchObject({
+      kind: 'proposal',
+      proposal: {
+        arguments: { id: target, fields: { environment: 'production' } },
+      },
+    });
+  }
 });
 
 test('MCP and chat preserve the same domain validation for invalid links', async () => {
