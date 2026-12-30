@@ -52,6 +52,7 @@ export function AppShell({
   const chatLocation = [
     section?.label ?? 'Atlas',
     chatPage?.name,
+    chatPage?.object.environment,
     chatPage?.object.tab && chatTabs[chatPage.object.tab],
   ]
     .filter(Boolean)

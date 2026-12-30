@@ -12,17 +12,20 @@ import {
   writeObject,
 } from './catalog';
 import {
+  configurations,
   createSchemas,
   type Entity,
   entityFieldsSchemas,
   type ObjectType,
   objectTypeSchema,
+  selectEnvironment,
   serviceRelations,
 } from './catalog-schema';
 import { DomainError, publicError } from './errors';
 import { slugSchema } from './hosting-schema';
 
 export const creationOrder = [
+  'Environment',
   'Organization',
   'Team',
   'Hosting',
@@ -56,6 +59,14 @@ type DesiredObject = z.output<typeof desiredStateSchema>['objects'][number];
 type Fields = Record<string, unknown>;
 type Item = DesiredObject & { index: number; slug: string };
 
+export function desiredSlug(object: DesiredObject) {
+  return (
+    object.slug ??
+    (typeof object.fields.name === 'string'
+      ? generatedSlug(object.fields.name)
+      : null)
+  );
+}
 const slugField = (column: string) => column.replace(/_id$/, '');
 const isReference = (key: string): key is keyof typeof referenceTargets =>
   key in referenceTargets;
@@ -116,6 +127,7 @@ export function describeCatalog() {
     desired_state: {
       rules: [
         'plan_changes принимает objects: [{ object_type, slug?, fields }] и ничего не записывает.',
+        'Для Service поле environment задаёт код справочника Environment. Одна запись меняет одну конфигурацию. Для другой среды зависимости укажите target_environment явно.',
         'Объект ищется по object_type и slug; без slug он получается из name.',
         'Связи задаются slug цели в полях без суффикса _id; цель может создаваться в том же запросе.',
         'Указанные поля заменяют текущие, неуказанные сохраняются; списки связей сервиса и external_keys заменяются целиком.',
@@ -127,21 +139,49 @@ export function describeCatalog() {
   };
 }
 
-function orderItems(items: Item[]) {
+async function orderItems(client: PoolClient, items: Item[]) {
   const rank = (type: ObjectType) =>
     creationOrder.indexOf(type as (typeof creationOrder)[number]);
   const sorted = items.toSorted(
     (a, b) => rank(a.object_type) - rank(b.object_type),
   );
   const services = sorted.filter((item) => item.object_type === 'Service');
-  const slugs = new Set(services.map((item) => item.slug));
-  const dependencies = (item: Item) =>
-    (Array.isArray(item.fields.dependencies) ? item.fields.dependencies : [])
-      .map((link) => (link as Fields | null)?.depends_on_service)
-      .filter(
-        (slug): slug is string =>
-          typeof slug === 'string' && slugs.has(slug) && slug !== item.slug,
-      );
+  if (
+    services.length < 2 ||
+    !services.some((item) => Array.isArray(item.fields.dependencies))
+  )
+    return sorted;
+  const { rows } = await client.query<{ slug: string; environments: string[] }>(
+    "SELECT s.slug, array_agg(se.environment ORDER BY se.environment='production' DESC, se.environment) AS environments FROM services s JOIN service_environments se ON se.service_id=s.id WHERE s.slug=ANY($1::text[]) GROUP BY s.slug",
+    [services.map((item) => item.slug)],
+  );
+  const existing = new Map(rows.map((row) => [row.slug, row.environments]));
+  const environmentOf = ({ slug, fields }: Item) =>
+    fields.environment ?? existing.get(slug)?.[0] ?? 'production';
+  // Ждём только те конфигурации, которые должен создать этот пакет.
+  const creating = new Map<string, string>();
+  for (const item of services) {
+    const { slug } = item;
+    const environment = environmentOf(item);
+    if (
+      typeof environment === 'string' &&
+      !existing.get(slug)?.includes(environment)
+    )
+      creating.set(slug, environment);
+  }
+  const dependencies = (item: Item) => {
+    const source = environmentOf(item);
+    return (
+      Array.isArray(item.fields.dependencies) ? item.fields.dependencies : []
+    ).flatMap((link) => {
+      const slug = link?.depends_on_service;
+      return typeof slug === 'string' &&
+        slug !== item.slug &&
+        creating.get(slug) === (link.target_environment ?? source)
+        ? [slug]
+        : [];
+    });
+  };
   const done = new Set<string>();
   const ordered: Item[] = [];
   let pending = services;
@@ -190,6 +230,11 @@ async function resolveReferences(
   };
   const result: Fields = {};
   for (const [key, value] of Object.entries(fields)) {
+    if (key === 'remove_environment')
+      throw new DomainError(400, {
+        code: 'VALIDATION_ERROR',
+        message: 'Для удаления конфигурации используйте update_service.',
+      });
     const column = `${key}_id`;
     if (key === 'slug' || (isReference(key) && key in shape)) {
       issues.push({
@@ -306,11 +351,7 @@ async function runDesiredState(
   const seen = new Set<string>();
   for (const [index, object] of input.objects.entries()) {
     try {
-      const slug =
-        object.slug ??
-        (typeof object.fields.name === 'string'
-          ? generatedSlug(object.fields.name)
-          : null);
+      const slug = desiredSlug(object);
       if (!slug)
         throw new DomainError(400, {
           code: 'SLUG_REQUIRED',
@@ -332,11 +373,12 @@ async function runDesiredState(
   const records: {
     item: Item;
     action: 'create' | 'update' | 'unchanged';
+    addedEnvironment: boolean;
     before: Entity | null;
     after: Entity;
   }[] = [];
   await client.query('SAVEPOINT desired_state');
-  for (const item of orderItems(items)) {
+  for (const item of await orderItems(client, items)) {
     const type = item.object_type;
     try {
       const existing = await readEntity(client, type, item.slug, 'slug').catch(
@@ -358,6 +400,12 @@ async function runDesiredState(
           },
         });
       const fields = await resolveReferences(client, type, item.fields);
+      const selected =
+        existing &&
+        'product_id' in existing &&
+        typeof fields.environment === 'string'
+          ? selectEnvironment(existing, slugSchema.parse(fields.environment))
+          : existing;
       await client.query('SAVEPOINT desired_object');
       const { after, changed } = await writeObject(
         client,
@@ -366,7 +414,7 @@ async function runDesiredState(
         existing ? 'update' : 'create',
         existing
           ? {
-              ...editableFields(type, existing),
+              ...editableFields(type, selected ?? existing),
               ...fields,
               expected_revision: existing.revision,
               comment: input.comment,
@@ -380,11 +428,24 @@ async function runDesiredState(
           ? 'ROLLBACK TO SAVEPOINT desired_object'
           : 'RELEASE SAVEPOINT desired_object',
       );
+      const saved = unchanged && existing ? existing : after;
+      const added =
+        existing &&
+        'product_id' in existing &&
+        selected &&
+        'product_id' in selected &&
+        !configurations(existing).some(
+          (c) => c.environment === selected.environment,
+        );
       records.push({
         item,
         action: unchanged ? 'unchanged' : existing ? 'update' : 'create',
-        before: existing,
-        after: unchanged && existing ? existing : after,
+        before: selected,
+        after:
+          'product_id' in saved && typeof fields.environment === 'string'
+            ? selectEnvironment(saved, fields.environment)
+            : saved,
+        addedEnvironment: !!added,
       });
     } catch (error) {
       fail(item, item.index, error);
@@ -399,30 +460,34 @@ async function runDesiredState(
     [[...new Set(ids)]],
   );
   const slugs = new Map(rows.map(({ id, slug }) => [id, slug]));
-  const changes = records.map(({ item, action, before, after }) => {
-    const next = toDesired(item.object_type, after, slugs);
-    const previous = before ? toDesired(item.object_type, before, slugs) : {};
-    const fields = Object.fromEntries(
-      Object.entries(next)
-        .filter(([key, value]) =>
-          before
-            ? JSON.stringify(previous[key]) !== JSON.stringify(value)
-            : !isEmpty(value),
-        )
-        .map(([key, value]) => [
-          key,
-          { before: before ? previous[key] : null, after: value },
-        ]),
-    );
-    return {
-      index: item.index,
-      object_type: item.object_type,
-      slug: item.slug,
-      action,
-      revision: before?.revision ?? null,
-      fields,
-    };
-  });
+  const changes = records.map(
+    ({ item, action, before, after, addedEnvironment }) => {
+      const next = toDesired(item.object_type, after, slugs);
+      const previous = before ? toDesired(item.object_type, before, slugs) : {};
+      if (addedEnvironment) previous.environment = null;
+      const fields = Object.fromEntries(
+        Object.entries(next)
+          .filter(([key, value]) =>
+            before
+              ? JSON.stringify(previous[key]) !== JSON.stringify(value)
+              : !isEmpty(value),
+          )
+          .map(([key, value]) => [
+            key,
+            { before: before ? previous[key] : null, after: value },
+          ]),
+      );
+      return {
+        index: item.index,
+        ...('product_id' in after && { environment: after.environment }),
+        object_type: item.object_type,
+        slug: item.slug,
+        action,
+        revision: before?.revision ?? null,
+        fields,
+      };
+    },
+  );
   errors.sort((a, b) => a.index - b.index);
   const count = (action: string) =>
     changes.filter((change) => change.action === action).length;

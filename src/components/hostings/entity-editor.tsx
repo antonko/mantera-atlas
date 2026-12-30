@@ -47,6 +47,9 @@ import { showsExternalKeys } from './labels';
 import { SnapshotDiff } from './snapshot-diff';
 
 type DrawerOptions = {
+  archiveReason?: string | null;
+  copying?: boolean;
+  initialEnvironment?: string;
   title: string;
   onClose: () => void;
   onUpdate: (slug: string) => void;
@@ -66,6 +69,16 @@ export function CreateEntityEditor(
 }
 
 export function EditEntityDetails({ initial, type, ...drawer }: EditProps) {
+  if (type === 'ExternalSystem')
+    return (
+      <EntityEditorWithRelations
+        {...drawer}
+        initial={initial}
+        type={type}
+        title="Редактирование сведений"
+      />
+    );
+
   return (
     <EntityEditorForm
       type={type}
@@ -75,7 +88,9 @@ export function EditEntityDetails({ initial, type, ...drawer }: EditProps) {
         title:
           type === 'KubernetesCluster'
             ? 'Редактирование кластера'
-            : 'Редактирование сведений',
+            : 'environment' in initial
+              ? 'Сведения · ' + initial.environment
+              : 'Редактирование сведений',
       }}
       archive
       requireHostingKind
@@ -89,9 +104,15 @@ export function EditEntityRelations({ initial, type, ...drawer }: EditProps) {
   return (
     <EntityEditorWithRelations
       {...drawer}
+      section="relations"
       initial={initial}
       type={type}
-      title="Редактирование связей"
+      title={
+        'environment' in initial
+          ? (drawer.copying ? 'Проверка копии · ' : 'Связи · ') +
+            initial.environment
+          : 'Редактирование связей'
+      }
     />
   );
 }
@@ -99,8 +120,13 @@ export function EditEntityRelations({ initial, type, ...drawer }: EditProps) {
 function EntityEditorWithRelations({
   initial,
   type,
+  section = 'details',
   ...drawer
-}: DrawerOptions & { initial: Entity | null; type: ObjectType }) {
+}: DrawerOptions & {
+  initial: Entity | null;
+  type: ObjectType;
+  section?: 'details' | 'relations';
+}) {
   const [choices, setChoices] = useState<RelationOptions>();
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
@@ -125,8 +151,9 @@ function EntityEditorWithRelations({
     <EntityRelationFields
       type={type}
       choices={choices}
+      configurationOnly={drawer.copying}
       objectId={initial?.id}
-      autoFocus={!!initial}
+      autoFocus={section === 'relations'}
     />
   ) : (
     <ContentState
@@ -150,14 +177,15 @@ function EntityEditorWithRelations({
       initial={initial}
       drawer={drawer}
       canSave={!!choices}
+      archive={!!initial && section === 'details'}
       requireHostingKind={!initial}
     >
-      {initial ? (
+      {section === 'relations' ? (
         <Stack gap="md">{relations}</Stack>
       ) : (
         <>
           {!choices && relations}
-          <EntityDetailsFields type={type} autoFocus>
+          <EntityDetailsFields type={type} existing={!!initial} autoFocus>
             {choices && relations}
           </EntityDetailsFields>
         </>
@@ -207,7 +235,12 @@ function EntityEditorForm({
   useEffect(() => {
     if (confirm && noticeRef.current) notifications.hide(noticeRef.current);
   }, [confirm]);
-  const [initialValues] = useState(() => editorFields(initial));
+  const [initialValues] = useState(() => ({
+    ...editorFields(initial),
+    ...(drawer.initialEnvironment && {
+      environment: drawer.initialEnvironment,
+    }),
+  }));
   const form = useEditorForm({
     mode: 'controlled',
     initialValues,
@@ -219,7 +252,8 @@ function EntityEditorForm({
         { sync: true },
       )(editable(type, values)),
   });
-  const dirty = form.isDirty() || comment.length > 0;
+  const dirty =
+    (drawer.copying && !success) || form.isDirty() || comment.length > 0;
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
   const formRef = useRef<HTMLFormElement>(null);
@@ -396,8 +430,28 @@ function EntityEditorForm({
       return;
     }
     if (confirm.action === 'reload') {
-      if (error?.current)
-        accepted(error.current, 'Загружена актуальная версия');
+      if (error?.current) {
+        const current = error.current;
+        if (
+          entity &&
+          'environment' in entity &&
+          'environment' in current &&
+          entity.environment !== current.environment
+        ) {
+          const url = new URL(window.location.href);
+          url.pathname = entityPaths.Service + '/' + current.slug;
+          url.searchParams.set('env', current.environment);
+          dirtyRef.current = false;
+          setOpened(false);
+          router.replace(url.pathname + url.search, { scroll: false });
+          notifications.show({
+            color: 'orange',
+            message:
+              'Выбранное окружение больше недоступно. Открыто ' +
+              current.environment,
+          });
+        } else accepted(current, 'Загружена актуальная версия');
+      }
       setConfirm(null);
       return;
     }
@@ -464,12 +518,13 @@ function EntityEditorForm({
         <div>
           <Title order={3}>Архив</Title>
           <Text size="sm" c="dimmed">
-            При архивировании все связи объекта удаляются. История сохраняется.
+            {drawer.archiveReason ??
+              'При архивировании все связи объекта удаляются. История сохраняется.'}
           </Text>
         </div>
         <Button
           variant="default"
-          disabled={busy}
+          disabled={busy || !!drawer.archiveReason}
           onClick={() => requestArchive()}
         >
           Архивировать

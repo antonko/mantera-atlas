@@ -198,19 +198,23 @@ export function CatalogSpotlight({
               role="group"
               aria-label="Объекты"
             >
-              {objects.map(({ id, object_type, name, slug, archived_at }) => (
-                <Spotlight.Action
-                  key={id}
-                  ref={setOptionId(id)}
-                  role="option"
-                  aria-selected={activeId === id}
-                  label={name}
-                  description={`${entityLabels[object_type]} · ${slug}${archived_at ? ' · В архиве' : ''}`}
-                  onClick={() =>
-                    onNavigate(`${entityPaths[object_type]}/${slug}`)
-                  }
-                />
-              ))}
+              {objects.map(
+                ({ id, object_type, name, slug, archived_at, environment }) => (
+                  <Spotlight.Action
+                    key={id}
+                    ref={setOptionId(id)}
+                    role="option"
+                    aria-selected={activeId === id}
+                    label={name}
+                    description={`${entityLabels[object_type]} · ${slug}${environment ? ' · ' + environment : ''}${archived_at ? ' · В архиве' : ''}`}
+                    onClick={() =>
+                      onNavigate(
+                        `${entityPaths[object_type]}/${slug}${environment ? '?env=' + environment : ''}`,
+                      )
+                    }
+                  />
+                ),
+              )}
             </Spotlight.ActionsGroup>
           )}
         </Spotlight.ActionsList>

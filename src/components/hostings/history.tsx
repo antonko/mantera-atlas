@@ -13,7 +13,7 @@ import {
   Title,
   UnstyledButton,
 } from '@mantine/core';
-import { useFocusReturn } from '@mantine/hooks';
+import { useFocusReturn, useMediaQuery } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { CaretRightIcon } from '@phosphor-icons/react/dist/ssr/CaretRight';
 import Link from 'next/link';
@@ -23,9 +23,12 @@ import { entityOperation, loadEntityHistory } from '@/app/catalog/actions';
 import { fieldLabels } from '@/catalog-field-labels';
 import {
   type CatalogEvent as AuditEvent,
+  configurations,
+  type Entity,
   entityLabels,
   entityPaths,
   type ObjectType,
+  type Service,
 } from '@/server/domain/catalog-schema';
 import { ContentState } from '../ui/content-state';
 import styles from './hostings.module.css';
@@ -65,22 +68,73 @@ type RestoreVersion = (
 function eventTitle(event: AuditEvent) {
   if (event.object_type === null)
     return event.owner_id
-      ? 'Раскладка схемы объекта'
+      ? 'Раскладка схемы · ' + (event.owner_name ?? event.owner_id)
       : 'Раскладка общей архитектуры';
   return entityLabels[event.object_type] + ' · ' + event.after.name;
 }
 
-function visibleEventFields(event: AuditEvent) {
-  return event.object_type === 'Organization'
-    ? event.changed_fields.filter((field) => field !== 'external_keys')
-    : event.changed_fields;
+function eventDiff(event: AuditEvent) {
+  const { before, after, environment } = event;
+  if (event.object_type === 'Service' && environment && event.before) {
+    const scoped = (value: Service) => {
+      const config = configurations(value).find(
+        (c) => c.environment === environment,
+      );
+      return {
+        ...config,
+        external_keys: value.external_keys.filter(
+          (k) => !k.environment || k.environment === environment,
+        ),
+      };
+    };
+    const left = scoped(event.before),
+      right = scoped(event.after);
+    const fields = Array.from(
+      new Set([...Object.keys(left), ...Object.keys(right)]),
+    ).filter(
+      (key) =>
+        JSON.stringify(left[key as keyof typeof left]) !==
+        JSON.stringify(right[key as keyof typeof right]),
+    );
+    return { fields, before: left, after: right };
+  }
+  return {
+    before,
+    after,
+    fields:
+      event.object_type === 'Organization' ||
+      event.object_type === 'Environment'
+        ? event.changed_fields.filter((field) => field !== 'external_keys')
+        : event.changed_fields,
+  };
 }
 
 function incomingChanges(event: AuditEvent, id: string, name: string) {
-  const before = (event.before ?? {}) as Record<string, unknown>;
-  const after = event.after as Record<string, unknown>;
+  const diff = eventDiff(event);
+  const before = (diff.before ?? {}) as Record<string, unknown>;
+  const after = diff.after as Record<string, unknown>;
   const matches = (value: unknown): unknown => {
     if (value === id) return name;
+    if (
+      Array.isArray(value) &&
+      value.some(
+        (v) =>
+          v &&
+          typeof v === 'object' &&
+          'environment' in v &&
+          'dependencies' in v,
+      )
+    ) {
+      return value.flatMap((config) =>
+        Object.entries(config).flatMap(([field, links]) => {
+          if (!Array.isArray(links)) return [];
+          const filtered = matches(links) as unknown[];
+          return filtered.length
+            ? [{ environment: config.environment, [field]: filtered }]
+            : [];
+        }),
+      );
+    }
     if (Array.isArray(value))
       return value
         .filter(
@@ -101,7 +155,7 @@ function incomingChanges(event: AuditEvent, id: string, name: string) {
   };
   const hasMatch = (value: unknown) =>
     Array.isArray(value) ? value.length > 0 : value !== null;
-  const fields = event.changed_fields.filter((field) => {
+  const fields = diff.fields.filter((field) => {
     const oldValue = matches(before[field]);
     const newValue = matches(after[field]);
     return (
@@ -162,9 +216,9 @@ export function EventList({
             object?.type === event.object_type;
           const current = own && object.revision === event.revision;
           const fields =
-            object && !own
+            object && !own && event.object_type !== null
               ? incomingChanges(event, object.id, object.name).fields
-              : visibleEventFields(event);
+              : eventDiff(event).fields;
           return (
             <li key={event.event_id}>
               <UnstyledButton
@@ -185,16 +239,21 @@ export function EventList({
                   <Stack component="span" gap={4} miw={0}>
                     <Group component="span" gap="xs">
                       <Text span fw={600}>
-                        {object && !own
+                        {object && !own && event.object_type !== null
                           ? incomingChanges(event, object.id, object.name).label
                           : `${actionLabels[event.action]} · версия ${event.revision}`}
                       </Text>
+                      {event.environment && (
+                        <Badge tt="none" color="gray">
+                          {event.environment}
+                        </Badge>
+                      )}
                       {current && (
                         <Badge size="sm" tt="none">
                           Текущая
                         </Badge>
                       )}
-                      {object && !own && (
+                      {object && !own && event.object_type !== null && (
                         <Badge size="sm" tt="none" color="gray">
                           Входящее изменение
                         </Badge>
@@ -296,7 +355,7 @@ function EventDrawer({
       padding="lg"
       title={
         event &&
-        (object && !own
+        (object && !own && event.object_type !== null
           ? 'Изменение входящей связи'
           : `${actionLabels[event.action]} · версия ${target}`)
       }
@@ -315,7 +374,7 @@ function EventDrawer({
         <Stack gap="lg" className={styles.historyDrawer}>
           <Stack gap={4}>
             <Text fw={600}>{eventTitle(event)}</Text>
-            {object && !own && (
+            {object && !own && event.object_type !== null && (
               <Text
                 component={Link}
                 href={`/changes?object_id=${event.object_id}`}
@@ -346,7 +405,8 @@ function EventDrawer({
               </Button>
             </div>
           ) : (
-            object && (
+            object &&
+            event.object_type !== null && (
               <Text size="sm" c="dimmed">
                 {own
                   ? 'Для восстановления выберите предыдущую версию объекта.'
@@ -365,21 +425,9 @@ function EventDrawer({
               Сравнение изменений
             </Title>
             <SnapshotDiff
-              before={
-                object && !own
-                  ? incomingChanges(event, object.id, object.name).before
-                  : event.before
-              }
-              after={
-                object && !own
-                  ? incomingChanges(event, object.id, object.name).after
-                  : event.after
-              }
-              fields={
-                object && !own
-                  ? incomingChanges(event, object.id, object.name).fields
-                  : visibleEventFields(event)
-              }
+              {...(object && !own && event.object_type !== null
+                ? incomingChanges(event, object.id, object.name)
+                : eventDiff(event))}
             />
           </Stack>
           <Divider />
@@ -476,12 +524,17 @@ export function CatalogHistory({
   revision,
   name,
   initial,
+  environment,
 }: HistoryObject & {
   canEdit: boolean;
   slug: string;
-  initial: Record<'own' | 'incoming', HistoryPage>;
+  environment?: string;
+  initial: Record<'own' | 'incoming', HistoryPage> & {
+    allEnvironments?: HistoryPage;
+  };
 }) {
   const router = useRouter();
+  const narrow = useMediaQuery('(max-width: 36em)');
   const [savedRevision, setSavedRevision] = useState(revision);
   const currentRevision = Math.max(revision, savedRevision);
   const [pagination, setPagination] = useState<{
@@ -490,8 +543,8 @@ export function CatalogHistory({
     error?: string;
   }>();
   const [moreLoading, setMoreLoading] = useState(false);
-  const [scope, setScope] = useState<'own' | 'incoming'>('own');
-  const first = initial[scope];
+  const [scope, setScope] = useState<keyof typeof initial>('own');
+  const first = initial[scope] ?? initial.own;
   const page = pagination?.initial === first ? pagination : undefined;
   const data = page?.data ?? first;
 
@@ -502,7 +555,8 @@ export function CatalogHistory({
     try {
       const result = await loadEntityHistory(type, id, {
         cursor: data.next_cursor,
-        scope,
+        ...(scope === 'own' && { environment }),
+        scope: scope === 'allEnvironments' ? 'own' : scope,
       });
       if (result.ok) {
         setPagination({
@@ -525,18 +579,21 @@ export function CatalogHistory({
     }
   }
 
-  function refresh(current: { revision: number; slug: string }) {
+  function refresh(current: Entity) {
     setSavedRevision(current.revision);
     setScope('own');
     setPagination(undefined);
-    if (current.slug !== slug) {
-      router.replace(
-        `${entityPaths[type]}/${current.slug}${window.location.search}`,
-        { scroll: false },
-      );
-    } else {
-      router.refresh();
-    }
+    const url = new URL(window.location.href);
+    if (
+      environment &&
+      'environment' in current &&
+      !configurations(current).some((c) => c.environment === environment)
+    )
+      url.searchParams.set('env', current.environment);
+    url.pathname = `${entityPaths[type]}/${current.slug}`;
+    if (current.slug !== slug || url.search !== window.location.search)
+      router.replace(url.pathname + url.search, { scroll: false });
+    else router.refresh();
   }
 
   async function restoreVersion(target: number, expected: number) {
@@ -571,17 +628,37 @@ export function CatalogHistory({
 
   return (
     <Stack>
+      {environment && (
+        <Text size="sm" c="dimmed">
+          В разделе «Все окружения» доступны и удалённые конфигурации. Входящие
+          связи показаны для всех окружений. Откат восстанавливает сервис
+          целиком.
+        </Text>
+      )}
       <SegmentedControl
         className={styles.historyScope}
+        orientation={narrow ? 'vertical' : 'horizontal'}
         aria-label="Раздел истории"
         value={scope}
         disabled={moreLoading}
         onChange={(value) => {
-          setScope(value === 'incoming' ? 'incoming' : 'own');
+          setScope(
+            value === 'allEnvironments'
+              ? 'allEnvironments'
+              : value === 'incoming'
+                ? 'incoming'
+                : 'own',
+          );
           setPagination(undefined);
         }}
         data={[
-          { value: 'own', label: 'Изменения объекта' },
+          {
+            value: 'own',
+            label: environment ? 'Выбранное окружение' : 'Изменения объекта',
+          },
+          ...(environment
+            ? [{ value: 'allEnvironments', label: 'Все окружения' }]
+            : []),
           { value: 'incoming', label: 'Входящие связи' },
         ]}
       />

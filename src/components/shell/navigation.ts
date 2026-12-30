@@ -53,6 +53,12 @@ export const navigation = [
     label: 'Инфраструктура',
     children: [
       {
+        href: '/environments',
+        label: 'Окружения',
+        icon: GraphIcon,
+        description: 'Справочник окружений сервисов',
+      },
+      {
         href: '/hostings',
         label: 'Площадки',
         icon: MapPinIcon,

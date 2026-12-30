@@ -30,7 +30,7 @@ test('product graph scopes dependencies and integrations, restores only current 
     product_id: product.id,
     kind: 'api',
     web_exposure: 'public',
-    links: [
+    environment_links: [
       { title: 'Prod', url: 'https://example.com/' },
       { title: 'Docs', url: 'https://example.com/docs' },
     ],

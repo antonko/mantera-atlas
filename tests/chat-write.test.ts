@@ -480,6 +480,9 @@ test('detects tampering and replays a conflict with fresh state', async () => {
     await client.query('ROLLBACK');
     client.release();
   }
+  await pool.query('DELETE FROM service_environments WHERE service_id=$1', [
+    object.id,
+  ]);
   await pool.query('DELETE FROM services WHERE id=$1', [object.id]);
   expect(await (await send({ id, kind: 'status' })).json()).toEqual({
     kind: 'conflict',
@@ -614,6 +617,82 @@ test('chat edits the active namesake and restores the archived one by name', asy
   });
 });
 
+test('Чат объясняет запрет архивирования базового и занятого окружений до подтверждения', async () => {
+  const actor = await testEditor(pool);
+  await createEntity(pool, 'Environment', { name: 'QA', slug: 'qa' }, actor);
+  await createEntity(
+    pool,
+    'Service',
+    { name: 'QA API', environment: 'qa' },
+    actor,
+  );
+  for (const [target, text] of [
+    ['production', 'нельзя архивировать'],
+    ['qa', 'Сначала уберите окружение'],
+  ] as const) {
+    editModel({ action: 'archive', type: 'Environment', target });
+    const response = await send({
+      kind: 'message',
+      id: crypto.randomUUID(),
+      context: { section: '/environments' },
+      text: 'Архивируй окружение ' + target,
+    });
+    expect(await response.json()).toMatchObject({
+      kind: 'clarification',
+      text: expect.stringContaining(text),
+    });
+  }
+});
+test('В плане архива различимы две связи одного сервиса в разных окружениях', async () => {
+  const actor = await testEditor(pool);
+  await createEntity(
+    pool,
+    'Environment',
+    { name: 'Test', slug: 'test' },
+    actor,
+  );
+  const target = await createEntity(
+    pool,
+    'Service',
+    { name: 'Backend' },
+    actor,
+  );
+  const dependency = { depends_on_service_id: target.id };
+  const api = await createEntity(
+    pool,
+    'Service',
+    { name: 'API', dependencies: [dependency] },
+    actor,
+  );
+  await updateEntity(
+    pool,
+    'Service',
+    api.id,
+    {
+      name: api.name,
+      slug: api.slug,
+      expected_revision: 1,
+      environment: 'test',
+      dependencies: [{ ...dependency, target_environment: 'production' }],
+    },
+    actor,
+  );
+  const id = crypto.randomUUID();
+  const proposal = await propose('Архивируй Backend', id, {
+    action: 'archive',
+    type: 'Service',
+    target: target.slug,
+  });
+  expect(proposal.consequences).toContain('(api) · production');
+  expect(proposal.consequences).toContain('(api) · test → production');
+  expect(proposal.arguments.plan_id).toBe(
+    (await previewArchive(pool, 'Service', target.id)).plan_id,
+  );
+  expect(
+    await (await send({ kind: 'execute', id, proposal })).json(),
+  ).toMatchObject({ kind: 'saved' });
+});
+
 test('archives, restores and rolls back only signed proposals', async () => {
   const actor = await testEditor(pool);
   const object = await createEntity(
@@ -665,6 +744,112 @@ test('archives, restores and rolls back only signed proposals', async () => {
     expect(await getEntity(pool, 'Service', object.id)).toMatchObject(expected);
   }
 });
+
+test.each(['apply_changes', 'batch_patch'])(
+  'Подтверждение %s различает одинаковые правки в разных окружениях',
+  async (action) => {
+    const actor = await testEditor(pool);
+    await createEntity(pool, 'Environment', { name: 'QA', slug: 'qa' }, actor);
+    const api = await createEntity(
+      pool,
+      'Service',
+      { name: 'API', web_exposure: 'public' },
+      actor,
+    );
+    await updateEntity(
+      pool,
+      'Service',
+      api.id,
+      {
+        name: api.name,
+        slug: api.slug,
+        expected_revision: 1,
+        environment: 'qa',
+        web_exposure: 'public',
+      },
+      actor,
+    );
+    const other = await createEntity(
+      pool,
+      'Service',
+      { name: 'Другой' },
+      actor,
+    );
+    const context = {
+      section: '/services',
+      object: { type: 'Service', id: api.id, environment: 'qa' },
+    } as const;
+    async function preparePlan(environment?: string) {
+      const fields = {
+        web_exposure: 'internal',
+        ...(environment && { environment }),
+      };
+      editModel(
+        action === 'apply_changes'
+          ? {
+              action,
+              desired: {
+                objects: [
+                  { object_type: 'Service', slug: api.slug, fields },
+                  {
+                    object_type: 'Service',
+                    slug: other.slug,
+                    fields: { web_exposure: 'internal' },
+                  },
+                ],
+              },
+            }
+          : {
+              action,
+              type: 'Service',
+              targets: [api.slug, other.slug],
+              fields,
+            },
+      );
+      const response = await send({
+        kind: 'message',
+        id: crypto.randomUUID(),
+        context,
+        text: 'Сделай веб-доступ внутренним',
+      });
+      const body = await response.json();
+      expect(body.kind).toBe('proposal');
+      return body.proposal;
+    }
+    const production = await preparePlan('production');
+    const qa = await preparePlan();
+    expect(production.consequences[0].title).toContain(' · production · ');
+    expect(qa.consequences[0].title).toContain(' · qa · ');
+    expect(qa.consequences[1].title).toContain(' · production · ');
+    expect(qa.arguments.objects[0].fields.environment).toBe('qa');
+    expect(qa.consequences[0].rows).toEqual(production.consequences[0].rows);
+    await updateEntity(
+      pool,
+      'Service',
+      other.id,
+      {
+        name: other.name,
+        slug: other.slug,
+        expected_revision: 1,
+        description: 'Параллельная правка',
+      },
+      actor,
+    );
+    const refreshed = await (
+      await send({ kind: 'execute', id: qa.id, proposal: qa })
+    ).json();
+    expect(refreshed.proposal.consequences[0].title).toContain(' · qa · ');
+    const { proposal } = refreshed;
+    expect(
+      await (await send({ kind: 'execute', id: proposal.id, proposal })).json(),
+    ).toMatchObject({ kind: 'saved' });
+    expect(await getEntity(pool, 'Service', api.id)).toMatchObject({
+      environment: 'production',
+      web_exposure: 'public',
+      other_environments: [{ environment: 'qa', web_exposure: 'internal' }],
+    });
+  },
+);
 
 test('applies a package atomically, reports a stale plan and records an unchanged package', async () => {
   const actor = await testEditor(pool);
@@ -795,6 +980,95 @@ test('an error storing the receipt rolls back the catalog and audit together', a
   expect(
     await (await send({ kind: 'execute', id, proposal })).json(),
   ).toMatchObject({ kind: 'saved' });
+});
+
+test.each(['current', 'slug', 'id', 'name'] as const)(
+  'Чат меняет только открытое окружение при выборе через %s',
+  async (by) => {
+    const actor = await testEditor(pool);
+    await createEntity(
+      pool,
+      'Environment',
+      { name: 'Стенд', slug: 'qa' },
+      actor,
+    );
+    const api = await createEntity(
+      pool,
+      'Service',
+      { name: 'API', web_exposure: 'public' },
+      actor,
+    );
+    const updated = await callTool('update_service', {
+      id: api.id,
+      name: 'API',
+      expected_revision: 1,
+      environment: 'qa',
+      web_exposure: 'no_http',
+    });
+    expect(updated.ok).toBe(true);
+    editModel({
+      action: 'patch',
+      type: 'Service',
+      target: by === 'current' ? by : api[by],
+      fields: { web_exposure: 'internal' },
+    });
+    const id = crypto.randomUUID();
+    const response = await send({
+      kind: 'message',
+      id,
+      text: 'Измени веб-доступ текущего сервиса на внутренний',
+      context: {
+        section: '/services',
+        object: { type: 'Service', id: api.id, environment: 'qa' },
+      },
+    });
+    const { proposal } = await response.json();
+    expect(proposal.consequences[0].title).toContain(' · qa');
+    expect(proposal?.arguments.fields).toEqual({
+      environment: 'qa',
+      web_exposure: 'internal',
+    });
+    expect((await send({ kind: 'execute', id, proposal })).status).toBe(200);
+    expect(
+      (await callTool('get_service', { id: api.id, environment: 'qa' })).data,
+    ).toMatchObject({ environment: 'qa', web_exposure: 'internal' });
+    expect((await callTool('get_service', { id: api.id })).data).toMatchObject({
+      environment: 'production',
+      web_exposure: 'public',
+    });
+  },
+);
+
+test('Явное окружение важнее контекста, а другой сервис его не наследует', async () => {
+  const actor = await testEditor(pool);
+  const api = await createEntity(pool, 'Service', { name: 'API' }, actor);
+  const worker = await createEntity(pool, 'Service', { name: 'Worker' }, actor);
+  for (const target of [api.id, worker.id]) {
+    editModel({
+      action: 'patch',
+      type: 'Service',
+      target,
+      fields: {
+        web_exposure: 'internal',
+        ...(target === api.id && { environment: 'production' }),
+      },
+    });
+    const response = await send({
+      kind: 'message',
+      id: crypto.randomUUID(),
+      text: 'Измени веб-доступ на внутренний',
+      context: {
+        section: '/services',
+        object: { type: 'Service', id: api.id, environment: 'qa' },
+      },
+    });
+    expect(await response.json()).toMatchObject({
+      kind: 'proposal',
+      proposal: {
+        arguments: { id: target, fields: { environment: 'production' } },
+      },
+    });
+  }
 });
 
 test('MCP and chat preserve the same domain validation for invalid links', async () => {

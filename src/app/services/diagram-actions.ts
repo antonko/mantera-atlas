@@ -11,6 +11,7 @@ import {
 } from '@/server/domain/service-diagram';
 
 export async function saveServiceDiagram(
+  environment: string,
   service: string,
   revision: number,
   layout: DiagramLayout,
@@ -23,6 +24,7 @@ export async function saveServiceDiagram(
       revision,
       layout,
       author,
+      environment,
     );
     refresh();
     return { ok: true as const, revision: savedRevision };
@@ -37,8 +39,15 @@ export async function saveServiceDiagram(
   }
 }
 
-export async function arrangeServiceDiagram(service: string) {
+export async function arrangeServiceDiagram(
+  environment: string,
+  service: string,
+) {
   await requireAccess();
-  const graph = await getServiceDiagram(getDatabasePool(), service);
+  const graph = await getServiceDiagram(
+    getDatabasePool(),
+    service,
+    environment,
+  );
   return arrangeService(graph);
 }

@@ -1,5 +1,10 @@
 import type { Pool } from 'pg';
-import { createEntity, getEntityBySlug } from '../domain/catalog';
+import {
+  createEntity,
+  editableFields,
+  getEntityBySlug,
+  updateEntity,
+} from '../domain/catalog';
 import type { ObjectType } from '../domain/catalog-schema';
 import { DomainError } from '../domain/errors';
 
@@ -17,7 +22,7 @@ export async function seed(pool: Pool) {
         throw error;
     }
     try {
-      await createEntity(pool, type, input, context);
+      return await createEntity(pool, type, input, context);
     } catch (error) {
       if (
         !(
@@ -275,10 +280,11 @@ export async function seed(pool: Pool) {
     ],
   });
   const worker = await getEntityBySlug(pool, 'Service', 'shop-worker');
-  await add('Service', {
+  await add('Environment', { slug: 'staging', name: 'Staging' });
+  const createdApi = await add('Service', {
     name: 'SHOP API',
     slug: 'shop-api',
-    description: 'Production API оформления и проверки заказов.',
+    description: 'API оформления и проверки заказов.',
     kind: 'api',
     product_id: product.id,
     stack: [{ name: 'node', version: '22' }],
@@ -294,12 +300,32 @@ export async function seed(pool: Pool) {
       { data_resource_id: redis.id, required: false, purpose: 'Кэш витрины' },
     ],
     dependencies: [{ depends_on_service_id: worker.id, required: true }],
-    links: [{ title: 'Staging', url: 'https://shop-staging.example.com/' }],
     external_keys: [
-      { key: 'argocd:application/shop-api' },
-      { key: 'k8s-prod:deployment/shop/shop-api' },
+      { key: 'argocd:application/shop-api', environment: 'production' },
+      { key: 'k8s-prod:deployment/shop/shop-api', environment: 'production' },
     ],
   });
+  if (createdApi && 'product_id' in createdApi) {
+    await updateEntity(
+      pool,
+      'Service',
+      createdApi.id,
+      {
+        ...editableFields('Service', createdApi),
+        expected_revision: createdApi.revision,
+        environment: 'staging',
+        stack: [{ name: 'node', version: '24' }],
+        hosts: [],
+        clusters: [],
+        dependencies: [],
+        data_resources: [{ data_resource_id: redis.id, required: false }],
+        environment_links: [
+          { title: 'Staging', url: 'https://shop-staging.example.com/' },
+        ],
+      },
+      context,
+    );
+  }
   const api = await getEntityBySlug(pool, 'Service', 'shop-api');
   await add('Service', {
     name: 'Витрина SHOP',

@@ -22,7 +22,10 @@ beforeEach(async () => {
 afterAll(() => pool.end());
 
 test('overview counts current objects and previews the latest open attention marks', async () => {
-  expect(await readOverviewCounts(pool)).toEqual({ counts: {}, attention: [] });
+  expect(await readOverviewCounts(pool)).toEqual({
+    counts: { Environment: { total: 1, attention_total: 0 } },
+    attention: [],
+  });
   const context = await testEditor(pool);
   const fields = {
     needs_attention: true,
@@ -73,6 +76,7 @@ test('overview counts current objects and previews the latest open attention mar
 
   const { counts, attention } = await readOverviewCounts(pool);
   expect(counts).toEqual({
+    Environment: { total: 1, attention_total: 0 },
     Team: { total: 3, attention_total: 2 },
     Product: { total: 1, attention_total: 1 },
     Organization: { total: 1, attention_total: 1 },

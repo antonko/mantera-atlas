@@ -23,8 +23,15 @@ import { prepareChange } from './prepare';
 import { chatRedactor } from './privacy';
 import { validDraft } from './proposal';
 
-export function chatObjectHref(type: ObjectType, slug: string) {
-  return `${entityPaths[type]}/${slugSchema.parse(slug)}`;
+export function chatObjectHref(
+  type: ObjectType,
+  slug: string,
+  environment?: string,
+) {
+  const path = `${entityPaths[type]}/${slugSchema.parse(slug)}`;
+  return type === 'Service' && environment && environment !== 'production'
+    ? `${path}?env=${slugSchema.parse(environment)}`
+    : path;
 }
 const readers = catalogOperations.filter(
   (op) =>
@@ -77,12 +84,18 @@ export async function answerChatMessage(
   };
   function linkedRow(type: unknown, value: unknown) {
     const row = record(value);
-    link(type, row.id, row.name ?? row.slug, row.slug);
+    link(type, row.id, row.name ?? row.slug, row.slug, row.environment);
   }
   let terminal: ChatResponse | undefined;
   let failure: unknown;
   let reason = 'answer';
-  function link(type: unknown, id: unknown, name: unknown, slug: unknown) {
+  function link(
+    type: unknown,
+    id: unknown,
+    name: unknown,
+    slug: unknown,
+    environment?: unknown,
+  ) {
     const parsed = objectTypeSchema.safeParse(type);
     if (
       !parsed.success ||
@@ -91,7 +104,11 @@ export async function answerChatMessage(
       !slugSchema.safeParse(slug).success
     )
       return;
-    const href = chatObjectHref(parsed.data, String(slug));
+    const href = chatObjectHref(
+      parsed.data,
+      String(slug),
+      typeof environment === 'string' ? environment : undefined,
+    );
     if (redact(href) === href)
       cards.set(String(id).toLowerCase(), { href, label: redact(name) });
   }
@@ -101,7 +118,19 @@ export async function answerChatMessage(
         ? catalogSearch
         : readers.find((candidate) => candidate.name === name);
     if (!op) throw new Error('UNKNOWN_READ');
-    const args = op.schema.parse(input);
+    const active = message.context.object;
+    const requested = record(input);
+    const inScope =
+      active?.environment &&
+      active.id === requested.id &&
+      [
+        'get_service',
+        'get_product_dependencies',
+        'get_service_impact',
+      ].includes(name);
+    const args = op.schema.parse(
+      inScope ? { environment: active.environment, ...requested } : input,
+    );
     const trace: { name: string; total?: number; returned?: number } = { name };
     const raw = await executeCatalogOperation<unknown>(
       pool,
@@ -122,13 +151,13 @@ export async function answerChatMessage(
     const defaultType =
       entry?.[0] ??
       (['list_hostings', 'get_hosting'].includes(name) ? 'Hosting' : undefined);
-    if (defaultType) link(defaultType, item.id, item.name, item.slug);
+    if (defaultType) linkedRow(defaultType, item);
     let facts: unknown = raw;
     if (Array.isArray(item.items)) {
       const items = item.items.slice(0, 50);
       for (const value of items) {
         const row = record(value);
-        link(row.object_type ?? defaultType, row.id, row.name, row.slug);
+        linkedRow(row.object_type ?? defaultType, row);
         if (name === 'find_objects_by_external_keys')
           linkedRow(record(row.object).object_type, row.object);
       }
@@ -172,6 +201,7 @@ export async function answerChatMessage(
               edge[`${end}_id`],
               edge[`${end}_name`],
               edge[`${end}_slug`],
+              end === 'source' ? edge.environment : edge.target_environment,
             );
       }
       const owner = record(record(item.responsibility).owner);

@@ -17,6 +17,7 @@ export async function saveArchitectureLayout(
   expected: number,
   input: unknown,
   author: WebContext,
+  environment = 'production',
 ) {
   z.number().int().nonnegative().parse(expected);
   const layout = schema.parse(input);
@@ -27,7 +28,7 @@ export async function saveArchitectureLayout(
     await db.query(
       "SELECT pg_advisory_xact_lock(hashtext('atlas:architecture-layout'))",
     );
-    const current = await getArchitecture(db);
+    const current = await getArchitecture(db, environment);
     const ids: string[] = [];
     function visit(node: Placement) {
       ids.push(node.id);
@@ -46,13 +47,13 @@ export async function saveArchitectureLayout(
     const {
       rows: [row],
     } = await db.query(
-      `INSERT INTO diagrams(object_id,viewport,settings) VALUES(NULL,$1,$2)
-      ON CONFLICT ((1)) WHERE object_id IS NULL DO UPDATE SET revision=diagrams.revision+1,viewport=excluded.viewport,settings=excluded.settings,updated_at=now() RETURNING id,revision`,
-      [layout.viewport, { positions: layout.positions }],
+      `INSERT INTO diagrams(object_id,viewport,settings,environment) VALUES(NULL,$1,$2,$3)
+      ON CONFLICT (environment) WHERE object_id IS NULL DO UPDATE SET revision=diagrams.revision+1,viewport=excluded.viewport,settings=excluded.settings,updated_at=now() RETURNING id,revision`,
+      [layout.viewport, { positions: layout.positions }, environment],
     );
     await db.query(
-      `INSERT INTO audit_events(transaction_id,diagram_id,action,origin,actor_kind,revision,changed_fields,before,after,actor_user_id,actor_label)
-      VALUES(gen_random_uuid(),$1,$2,'web','user',$3,ARRAY['positions','viewport'],$4,$5,$6,$7)`,
+      `INSERT INTO audit_events(transaction_id,diagram_id,action,origin,actor_kind,revision,changed_fields,before,after,actor_user_id,actor_label,environment)
+      VALUES(gen_random_uuid(),$1,$2,'web','user',$3,ARRAY['positions','viewport'],$4,$5,$6,$7,$8)`,
       [
         row.id,
         expected ? 'update' : 'create',
@@ -61,6 +62,7 @@ export async function saveArchitectureLayout(
         layout,
         author.actor_user_id,
         author.actor_label,
+        environment,
       ],
     );
     await db.query('COMMIT');

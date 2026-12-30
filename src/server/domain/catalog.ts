@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
+import { serviceMatch } from '@/server/db/service-search';
 import {
   archivePlan,
   cleanupActor,
@@ -10,6 +11,8 @@ import {
 import {
   catalogEventSchema,
   catalogSearchSchema,
+  configurationFields,
+  configurations,
   createSchemas,
   type Entity,
   entityFieldsSchemas,
@@ -18,8 +21,14 @@ import {
   type ObjectType,
   objectTypeSchema,
   objectTypes,
+  type Service,
+  type ServiceEnvironment,
+  selectEnvironment,
+  serviceEnvironmentSchema,
+  serviceFieldsSchema,
   serviceRelationFields,
   serviceRelations,
+  serviceSnapshotSchema,
   updateSchemas,
 } from './catalog-schema';
 import { DomainError, parseStored } from './errors';
@@ -37,6 +46,7 @@ import {
 export const tables = {
   Hosting: 'hostings',
   Team: 'teams',
+  Environment: 'environments',
   Organization: 'organizations',
   Product: 'products',
   Service: 'services',
@@ -88,16 +98,27 @@ type EntityRow = Record<string, unknown> & {
   archived_at: Date | null;
 };
 const sharedColumns = `o.*, COALESCE((
-  SELECT jsonb_agg(jsonb_build_object('key', b.key, 'url', b.url) ORDER BY b.key)
+  SELECT jsonb_agg(jsonb_build_object('key', b.key, 'url', b.url) || CASE WHEN b.environment IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('environment',b.environment) END ORDER BY b.key)
   FROM external_keys b WHERE b.object_type = $1 AND b.object_id = o.id
 ), '[]'::jsonb) AS external_keys`;
-const serviceColumns = serviceRelationFields
-  .map((field) => {
-    const { key } = serviceRelations[field];
-    return `COALESCE((SELECT jsonb_agg(to_jsonb(r) - 'service_id' ORDER BY r.${key})
-    FROM service_${field} r WHERE r.service_id=o.id), '[]'::jsonb) AS ${field}`;
-  })
-  .join(', ');
+const environmentRelations = serviceRelationFields.filter(
+  (field) => field !== 'repositories',
+);
+const serviceColumns = `
+ COALESCE((SELECT jsonb_agg(jsonb_build_object('repository_id',repository_id) ORDER BY repository_id) FROM service_repositories WHERE service_id=o.id),'[]') AS repositories,
+ (SELECT jsonb_agg((to_jsonb(se)-'service_id'-'node_id') || jsonb_build_object(
+ ${environmentRelations
+   .map((field) => {
+     const { key } = serviceRelations[field];
+     const strip =
+       field === 'dependencies'
+         ? " - (CASE WHEN r.target_environment=r.environment THEN 'target_environment' ELSE '' END)"
+         : '';
+     return `'${field}',COALESCE((SELECT jsonb_agg(to_jsonb(r)-'service_id'-'environment'${strip} ORDER BY r.${key})
+ FROM service_${field} r WHERE r.service_id=se.service_id AND r.environment=se.environment),'[]'::jsonb)`;
+   })
+   .join(',')}) ORDER BY se.environment='production' DESC,se.environment)
+ FROM service_environments se WHERE se.service_id=o.id) AS configurations`;
 const entityColumns = (type: ObjectType) =>
   type === 'Service' ? `${sharedColumns}, ${serviceColumns}` : sharedColumns;
 const webContextSchema = z.strictObject({
@@ -178,6 +199,11 @@ export function generatedSlug(name: string) {
 }
 
 function parseEntityRow(type: ObjectType, row: EntityRow): Entity {
+  if (type === 'Service') {
+    const [first, ...rest] = (row.configurations ?? []) as ServiceEnvironment[];
+    delete row.configurations;
+    Object.assign(row, first, { other_environments: rest });
+  }
   return parseStored<Entity>(entitySchemas[type], {
     ...row,
     created_at: row.created_at.toISOString(),
@@ -240,20 +266,25 @@ export async function findEntitiesByExternalKeys(pool: Pool, input: unknown) {
   const { keys, archive } = externalKeysQuerySchema.parse(input);
   const { rows } = await pool.query<{
     key: string;
+    environment: string | null;
     id: string;
     object_type: ObjectType;
     slug: string;
     archived_at: Date | null;
   }>(
-    `SELECT k.key, c.id, c.object_type, c.slug, c.archived_at
+    `SELECT k.key,k.environment, c.id, c.object_type, c.slug, c.archived_at
      FROM external_keys k JOIN catalog_objects c ON c.object_type=k.object_type AND c.id=k.object_id
      WHERE k.key=ANY($1::text[]) AND ($2='all' OR (c.archived_at IS NULL)=($2='active'))`,
     [keys, archive],
   );
   const owners = new Map(
-    rows.map(({ key, archived_at, ...owner }) => [
+    rows.map(({ key, environment, archived_at, ...owner }) => [
       key,
-      { ...owner, archived_at: archived_at?.toISOString() ?? null },
+      {
+        ...owner,
+        ...(environment && { environment }),
+        archived_at: archived_at?.toISOString() ?? null,
+      },
     ]),
   );
   return {
@@ -278,7 +309,21 @@ export async function listEntities(
   const query = entityQuerySchemas[type].parse(input);
   const values: unknown[] = [];
   const conditions = ['c.object_type = $1'];
+  let match = '';
+  const scoped =
+    type === 'Service' &&
+    'environment' in query &&
+    typeof query.environment === 'string'
+      ? query.environment
+      : undefined;
   values.push(type);
+  const kubernetes = 'placement' in query && query.placement === 'kubernetes';
+  if (type === 'Service' && (query.q || scoped || kubernetes)) {
+    const term = `$${values.push(query.q ?? '')}`;
+    const environment = scoped ? `$${values.push(scoped)}` : undefined;
+    match = serviceMatch(term, environment, kubernetes);
+    conditions.push('hit.environment IS NOT NULL');
+  }
   for (const [key, value] of Object.entries(
     query as Record<string, string | number | undefined>,
   )) {
@@ -300,19 +345,15 @@ export async function listEntities(
       conditions.push(`o.needs_attention = $${values.length}`);
       continue;
     }
-    if (key === 'placement') {
-      conditions.push(
-        'EXISTS (SELECT 1 FROM service_clusters sc WHERE sc.service_id=o.id)',
-      );
+    if (type === 'Service' && ['environment', 'placement', 'q'].includes(key))
       continue;
-    }
     values.push(value);
     const parameter = `$${values.length}`;
     if (key === 'q')
       conditions.push(`strpos(lower(c.search_text), lower(${parameter})) > 0`);
     else conditions.push(`o.${key} = ${parameter}`);
   }
-  const from = `FROM catalog_objects c JOIN ${tables[type]} o ON o.id=c.id WHERE ${conditions.join(' AND ')}`;
+  const from = `FROM catalog_objects c JOIN ${tables[type]} o ON o.id=c.id ${match} WHERE ${conditions.join(' AND ')}`;
   const client = await pool.connect();
   try {
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
@@ -320,10 +361,17 @@ export async function listEntities(
       await client.query(`SELECT count(*)::int AS count ${from}`, values)
     ).rows[0].count as number;
     const { rows } = await client.query<EntityRow>(
-      `SELECT ${entityColumns(type)} ${from} ORDER BY c.name, c.id LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+      `SELECT ${entityColumns(type)} ${match ? ',hit.environment matched_environment' : ''} ${from} ORDER BY c.name, c.id LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
       [...values, query.page_size, (query.page - 1) * query.page_size],
     );
-    const items = rows.map((row) => parseEntityRow(type, row));
+    const items = rows.map((row) => {
+      const code = row.matched_environment ?? scoped;
+      delete row.matched_environment;
+      const item = parseEntityRow(type, row);
+      return 'environment' in item && typeof code === 'string'
+        ? selectEnvironment(item, code)
+        : item;
+    });
     await client.query('COMMIT');
     return { items, total, page: query.page, page_size: query.page_size };
   } catch (error) {
@@ -335,6 +383,7 @@ export async function listEntities(
 }
 
 type CatalogSearchRow = Pick<Entity, 'id' | 'slug' | 'name'> & {
+  environment: string | null;
   object_type: ObjectType;
   archived_at: Date | null;
 };
@@ -346,7 +395,8 @@ export async function searchCatalog(
 ) {
   const query = catalogSearchSchema.parse(input);
   const values: unknown[] = [query.q];
-  const textMatch = 'strpos(lower(search_text), lower($1)) > 0';
+  const textMatch =
+    "(CASE WHEN c.object_type='Service' THEN hit.environment IS NOT NULL ELSE strpos(lower(c.search_text),lower($1))>0 END)";
   const exactMatches = ['lower(name) = lower($1)', 'slug = lower($1)'];
   const conditions = [textMatch];
   if (uuidSchema.safeParse(query.q).success) {
@@ -368,7 +418,7 @@ export async function searchCatalog(
     values.push(query.attention === 'required');
     conditions.push(`needs_attention = $${values.length}`);
   }
-  const where = `FROM catalog_objects WHERE ${conditions.join(' AND ')}`;
+  const where = `FROM catalog_objects c ${serviceMatch('$1')} WHERE ${conditions.join(' AND ')}`;
   const sort =
     order === 'relevance'
       ? `(${exactMatches.join(' OR ')}) DESC, (archived_at IS NOT NULL), name, id`
@@ -376,13 +426,14 @@ export async function searchCatalog(
   const [count, page] = await Promise.all([
     pool.query(`SELECT count(*)::int AS count ${where}`, values),
     pool.query<CatalogSearchRow>(
-      `SELECT object_type, id, slug, name, archived_at ${where} ORDER BY ${sort} LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+      `SELECT object_type, id, slug, name, archived_at, hit.environment ${where} ORDER BY ${sort} LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
       [...values, query.page_size, (query.page - 1) * query.page_size],
     ),
   ]);
   return {
-    items: page.rows.map((row) => ({
+    items: page.rows.map(({ environment, ...row }) => ({
       ...row,
+      ...(environment && { environment }),
       archived_at: row.archived_at?.toISOString() ?? null,
     })),
     total: count.rows[0].count as number,
@@ -433,13 +484,16 @@ async function writeServiceRelations(
   client: PoolClient,
   objectId: string,
   fields: Record<string, unknown>,
-  before: Entity | null,
+  before: Record<string, unknown> | null,
+  environment?: string,
 ) {
   const references: string[] = [];
   for (const field of serviceRelationFields) {
+    if (environment ? field === 'repositories' : field !== 'repositories')
+      continue;
     const { target, key, attributes } = serviceRelations[field];
     const links = fields[field] as Record<string, string | boolean | null>[];
-    const previous = before && 'product_id' in before ? before[field] : [];
+    const previous = (before?.[field] ?? []) as Record<string, unknown>[];
     const old = new Map<string, unknown>(
       previous.map((link) => [
         String((link as Record<string, unknown>)[key]),
@@ -477,26 +531,54 @@ async function writeServiceRelations(
         throw invalidRelation([field, index, key]);
       }
     }
+    if (field === 'dependencies' && changed.length) {
+      const targets = links.filter((link) =>
+        changed.includes(String(link[key])),
+      );
+      const valid = await client.query(
+        `SELECT se.service_id FROM service_environments se JOIN unnest($1::uuid[],$2::text[]) t(id,code) ON t.id=se.service_id AND t.code=se.environment FOR SHARE OF se`,
+        [
+          targets.map((link) => link[key]),
+          targets.map((link) => link.target_environment ?? environment),
+        ],
+      );
+      if (valid.rowCount !== targets.length)
+        throw invalidRelation(
+          [field],
+          'У выбранного сервиса нет указанного окружения. Выберите окружение зависимости.',
+        );
+    }
     const removed = [...old.keys()].filter((id) => !seen.has(id));
     if (removed.length)
       await client.query(
-        `DELETE FROM service_${field} WHERE service_id=$1 AND ${key}=ANY($2::uuid[])`,
-        [objectId, removed],
+        `DELETE FROM service_${field} WHERE service_id=$1 AND ${key}=ANY($2::uuid[])${environment ? ' AND environment=$3' : ''}`,
+        environment ? [objectId, removed, environment] : [objectId, removed],
       );
     if (changed.length) {
-      const columns = [key, ...attributes].join(',');
-      const conflict = attributes.length
-        ? `DO UPDATE SET ${attributes.map((attribute) => `${attribute}=excluded.${attribute}`).join(',')}`
+      const attrs =
+        field === 'dependencies'
+          ? [...attributes, 'target_environment']
+          : attributes;
+      const columns = [key, ...attrs].join(',');
+      const conflict = attrs.length
+        ? `DO UPDATE SET ${attrs.map((attribute) => `${attribute}=excluded.${attribute}`).join(',')}`
         : 'DO NOTHING';
       const changedIds = new Set(changed);
+      const owner = environment ? 'service_id,environment' : 'service_id';
       await client.query(
-        `INSERT INTO service_${field} (service_id,${columns})
-          SELECT $1,${columns} FROM jsonb_populate_recordset(NULL::service_${field}, $2::jsonb)
-          ON CONFLICT (service_id,${key}) ${conflict}`,
+        `INSERT INTO service_${field} (${owner},${columns})
+          SELECT $1,${environment ? 'environment,' : ''}${columns} FROM jsonb_populate_recordset(NULL::service_${field}, $2::jsonb)
+          ON CONFLICT (${owner},${key}) ${conflict}`,
         [
           objectId,
           JSON.stringify(
-            links.filter((link) => changedIds.has(String(link[key]))),
+            links
+              .filter((link) => changedIds.has(String(link[key])))
+              .map((link) => ({
+                ...link,
+                environment,
+                target_environment: link.target_environment ?? environment,
+              })),
           ),
         ],
       );
@@ -506,6 +588,99 @@ async function writeServiceRelations(
   return references;
 }
 
+async function writeConfigurations(
+  client: PoolClient,
+  id: string,
+  configs: ServiceEnvironment[],
+  before: Service | null,
+) {
+  const old = new Map(
+    before ? configurations(before).map((c) => [c.environment, c]) : [],
+  );
+  if (!configs.length)
+    throw invalidRelation(
+      ['environment'],
+      'Оставьте хотя бы одно окружение сервиса.',
+    );
+  const active = await client.query(
+    'SELECT slug FROM environments WHERE slug=ANY($1::text[]) AND archived_at IS NULL ORDER BY slug FOR SHARE',
+    [configs.map((c) => c.environment)],
+  );
+  if (active.rowCount !== configs.length)
+    throw invalidRelation(
+      ['environment'],
+      'Окружение отсутствует в справочнике или в архиве.',
+    );
+  const references: string[] = [];
+  for (const config of configs) {
+    const {
+      environment,
+      web_exposure,
+      monitoring_url,
+      metrics_url,
+      logs_url,
+      error_tracking_url,
+      stack,
+      environment_links,
+    } = config;
+    const previous = old.get(environment);
+    old.delete(environment);
+    if (JSON.stringify(previous) === JSON.stringify(config)) continue;
+    await client.query(
+      `INSERT INTO service_environments(service_id,environment,web_exposure,monitoring_url,metrics_url,logs_url,error_tracking_url,stack,environment_links)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(service_id,environment) DO UPDATE SET web_exposure=$3,monitoring_url=$4,metrics_url=$5,logs_url=$6,error_tracking_url=$7,stack=$8,environment_links=$9`,
+      [
+        id,
+        environment,
+        web_exposure,
+        monitoring_url,
+        metrics_url,
+        logs_url,
+        error_tracking_url,
+        JSON.stringify(stack),
+        JSON.stringify(environment_links),
+      ],
+    );
+    references.push(
+      ...(await writeServiceRelations(
+        client,
+        id,
+        config,
+        previous ?? null,
+        environment,
+      )),
+    );
+  }
+  for (const [code, previous] of old) {
+    await client.query(
+      'SELECT 1 FROM service_environments WHERE service_id=$1 AND environment=$2 FOR UPDATE',
+      [id, code],
+    );
+    const consumers = await client.query(
+      'SELECT 1 FROM service_dependencies WHERE depends_on_service_id=$1 AND target_environment=$2 LIMIT 1',
+      [id, code],
+    );
+    if (consumers.rowCount)
+      throw invalidRelation(
+        ['environment'],
+        'Сначала снимите входящие зависимости от этого окружения.',
+      );
+    references.push(
+      ...(await writeServiceRelations(
+        client,
+        id,
+        serviceEnvironmentSchema.parse({ environment: code }),
+        previous,
+        code,
+      )),
+    );
+    await client.query(
+      'DELETE FROM service_environments WHERE service_id=$1 AND environment=$2',
+      [id, code],
+    );
+  }
+  return references;
+}
 export async function createEntity(
   pool: Pool,
   type: ObjectType,
@@ -541,6 +716,24 @@ export async function operateEntity(
   return writeEntity(pool, type, uuidSchema.parse(id), action, input, context);
 }
 
+export async function environmentArchiveReason(db: Connection, code: string) {
+  if (code === 'production')
+    return 'Базовое окружение Production нельзя архивировать.';
+  const {
+    rows: [{ total }],
+  } = await db.query<{ total: number }>(
+    'SELECT count(*)::int AS total FROM service_environments WHERE environment=$1',
+    [code],
+  );
+  return total
+    ? `Сервисов с этим окружением, включая архивные: ${total}. Сначала уберите окружение из сервисов.`
+    : null;
+}
+async function checkEnvironmentArchive(db: Connection, code: string) {
+  const reason = await environmentArchiveReason(db, code);
+  if (reason) throw invalidRelation(['slug'], reason);
+}
+
 export async function previewArchive(
   pool: Connection,
   type: ObjectType,
@@ -548,6 +741,7 @@ export async function previewArchive(
 ) {
   const object = await getEntity(pool, type, id);
   if (object.archived_at) throw archivedError();
+  if (type === 'Environment') await checkEnvironmentArchive(pool, object.slug);
   return archivePlan(
     type,
     object.id,
@@ -638,6 +832,14 @@ async function persistObject(
       );
       before = await readEntity(client, type, id);
     }
+    const service = before && 'product_id' in before ? before : null;
+    const code =
+      ('environment' in parsed &&
+        typeof parsed.environment === 'string' &&
+        parsed.environment) ||
+      service?.environment ||
+      'production';
+    const selected = service ? selectEnvironment(service, code) : null;
     if (
       before &&
       'expected_revision' in parsed &&
@@ -646,7 +848,10 @@ async function persistObject(
       throw new DomainError(409, {
         code: 'REVISION_CONFLICT',
         message: 'Объект изменён другим посетителем. Сравните версии.',
-        current: before,
+        current:
+          service && configurations(service).some((c) => c.environment === code)
+            ? (selected ?? before)
+            : before,
       });
     if (before?.archived_at && action !== 'restore' && !unlink)
       throw archivedError();
@@ -655,6 +860,9 @@ async function persistObject(
         code: 'NOT_ARCHIVED',
         message: 'Объект уже вне архива.',
       });
+    let others = structuredClone(selected?.other_environments ?? []);
+    if (type === 'Environment' && before && action === 'archive')
+      await checkEnvironmentArchive(client, before.slug);
     let archivedAt = before?.archived_at ?? null;
     let targetRevision: number | null = null;
     if (action === 'create' || action === 'update') {
@@ -665,21 +873,12 @@ async function persistObject(
           'hosting_kind' in before && {
             hosting_kind: before.hosting_kind,
           }),
-        ...(before &&
-          'product_id' in before && {
-            web_exposure: before.web_exposure,
-            monitoring_url: before.monitoring_url,
-            metrics_url: before.metrics_url,
-            logs_url: before.logs_url,
-            error_tracking_url: before.error_tracking_url,
-            ...Object.fromEntries(
-              serviceRelationFields.map((field) => [field, before[field]]),
-            ),
-          }),
+        ...(selected && editableFields('Service', selected)),
         ...Object.fromEntries(
           Object.entries(parsed).filter(
             ([key, value]) =>
               key !== 'comment' &&
+              key !== 'remove_environment' &&
               key !== 'expected_revision' &&
               value !== undefined,
           ),
@@ -758,7 +957,7 @@ async function persistObject(
         );
         if (!past.rows[0]) throw missing();
         const snapshot = parseStored<Entity>(
-          entitySchemas[type],
+          type === 'Service' ? serviceSnapshotSchema : entitySchemas[type],
           past.rows[0].after,
         );
         const {
@@ -769,6 +968,8 @@ async function persistObject(
           archived_at: _pastArchived,
           ...pastFields
         } = snapshot;
+        if ('other_environments' in snapshot)
+          others = snapshot.other_environments;
         fields = entityFieldsSchemas[type].parse({
           ...Object.fromEntries(
             Object.entries(pastFields).filter(
@@ -776,6 +977,7 @@ async function persistObject(
             ),
           ),
         });
+        if (service) fields.other_environments = others;
         await protectArchiveChanges(
           client,
           type,
@@ -787,9 +989,57 @@ async function persistObject(
         );
       }
     }
+    if (type === 'Environment' && before && fields.slug !== before.slug)
+      throw invalidRelation(
+        ['slug'],
+        'Код окружения постоянный. Можно изменить название.',
+      );
     if (unlink) detach(fields, referenceColumns, unlink);
+    if (unlink || action === 'archive')
+      for (const other of others) detach(other, [], unlink);
+    const remove = 'remove_environment' in parsed && parsed.remove_environment;
+    if (
+      remove &&
+      (!('environment' in parsed && parsed.environment) ||
+        !service ||
+        !configurations(service).some((c) => c.environment === code))
+    )
+      throw invalidRelation(['environment'], 'Конфигурация не найдена.');
+    const configs = others;
+    if (type === 'Service' && !remove)
+      configs.unshift(configurationFields.parse(fields));
     if (!fields.needs_attention) fields.attention_note = null;
-    const externalKeys = fields.external_keys as Entity['external_keys'];
+    let externalKeys = fields.external_keys as Entity['external_keys'];
+    if (service && action === 'update') {
+      // Редактор передаёт все ключи. Ключи соседних конфигураций нельзя
+      // затереть при частичном обновлении через MCP.
+      const unrelated = service.external_keys.filter(
+        (k) => k.environment && k.environment !== code,
+      );
+      for (const entry of externalKeys) {
+        if (
+          entry.environment &&
+          entry.environment !== code &&
+          !unrelated.some(
+            (old) =>
+              old.key === entry.key &&
+              old.environment === entry.environment &&
+              old.url === entry.url,
+          )
+        )
+          throw invalidRelation(
+            ['external_keys'],
+            'Изменяйте ключи в соответствующем окружении.',
+          );
+      }
+      externalKeys = [
+        ...unrelated,
+        ...externalKeys.filter(
+          (k) => !k.environment || (!remove && k.environment === code),
+        ),
+      ];
+      serviceFieldsSchema.shape.external_keys.parse(externalKeys);
+    }
     const keys = externalKeys.map(({ key }) => key);
     if (new Set(keys).size !== keys.length)
       throw new DomainError(409, {
@@ -815,7 +1065,10 @@ async function persistObject(
           if (typeof value === 'string') references.push(value);
     }
     const columns = Object.keys(entityFieldsSchemas[type].shape).filter(
-      (key) => key !== 'external_keys' && !(key in serviceRelations),
+      (key) =>
+        key !== 'external_keys' &&
+        !(key in serviceRelations) &&
+        !(type === 'Service' && key in serviceEnvironmentSchema.shape),
     );
     const parameters = columns.map((key) =>
       ['links', 'stack'].includes(key)
@@ -840,16 +1093,22 @@ async function persistObject(
     }
     if (type === 'Service')
       references.push(
-        ...(await writeServiceRelations(client, objectId, fields, before)),
+        ...(await writeServiceRelations(client, objectId, fields, service)),
+        ...(await writeConfigurations(client, objectId, configs, service)),
       );
     await client.query(
       'DELETE FROM external_keys WHERE object_type=$1 AND object_id=$2',
       [type, objectId],
     );
-    for (const { key, url } of externalKeys) {
+    for (const { key, url, environment } of externalKeys) {
+      if (environment && !configs.some((c) => c.environment === environment))
+        throw invalidRelation(
+          ['external_keys'],
+          'Ключ относится к неизвестному окружению сервиса.',
+        );
       const inserted = await client.query(
-        'INSERT INTO external_keys (key,object_type,object_id,url) VALUES ($1,$2,$3,$4) ON CONFLICT (key) DO NOTHING RETURNING key',
-        [key, type, objectId, url],
+        'INSERT INTO external_keys (key,object_type,object_id,url,environment) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (key) DO NOTHING RETURNING key',
+        [key, type, objectId, url, environment],
       );
       if (!inserted.rowCount) {
         const existing = await externalKeyOwner(client, key);
@@ -867,8 +1126,24 @@ async function persistObject(
         JSON.stringify(before?.[key as keyof Entity]) !==
           JSON.stringify(after[key as keyof Entity]),
     );
+    const sharedKeys = (entity: Entity | null) =>
+      entity?.external_keys.filter((key) => !key.environment) ?? [];
+    const scoped =
+      type === 'Service' &&
+      !unlink &&
+      (action === 'create' || action === 'update') &&
+      (!changed.includes('external_keys') ||
+        JSON.stringify(sharedKeys(before)) ===
+          JSON.stringify(sharedKeys(after))) &&
+      (action === 'create' ||
+        changed.every(
+          (k) =>
+            k in serviceEnvironmentSchema.shape ||
+            k === 'other_environments' ||
+            k === 'external_keys',
+        ));
     await client.query(
-      `INSERT INTO audit_events (transaction_id,object_type,object_id,action,origin,actor_kind,actor_label,comment,revision,reverted_to_revision,changed_fields,before,after,related_object_ids,actor_user_id) VALUES ($1,$13,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$14,$15)`,
+      `INSERT INTO audit_events (transaction_id,object_type,object_id,action,origin,actor_kind,actor_label,comment,revision,reverted_to_revision,changed_fields,before,after,related_object_ids,actor_user_id,environment) VALUES ($1,$13,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$14,$15,$16)`,
       [
         transaction_id,
         objectId,
@@ -885,6 +1160,7 @@ async function persistObject(
         type,
         [...new Set(references)],
         context.origin === 'import' ? null : context.actor_user_id,
+        scoped ? code : null,
       ],
     );
     await client.query('RELEASE SAVEPOINT write_object');
@@ -936,6 +1212,7 @@ async function persistObject(
 export async function listChanges(pool: Pool, input: unknown = {}) {
   const query = changesQuerySchema.parse(input);
   const values: unknown[] = [objectTypes];
+  let objectParam: string | undefined;
   const conditions = [
     '(object_type = ANY($1::text[]) OR diagram_id IS NOT NULL)',
   ];
@@ -958,30 +1235,68 @@ export async function listChanges(pool: Pool, input: unknown = {}) {
           : key === 'from' || key === 'to'
             ? 'occurred_at'
             : key;
+      const param = `$${values.length}`;
+      if (key !== 'object_id') {
+        if (key === 'object_type' && objectParam) {
+          conditions.push(
+            `(object_type=${param} OR (diagram_id IS NOT NULL AND EXISTS(SELECT 1 FROM catalog_objects c WHERE c.id=${objectParam} AND c.object_type=${param})))`,
+          );
+        } else conditions.push(`${column} ${operator} ${param}`);
+        continue;
+      }
+      objectParam = param;
+      const own = `(object_id=${param} OR diagram_id IN (SELECT id FROM diagrams WHERE object_id=${param}))`;
+      const incoming = `(object_id<>${param} AND ${param}::uuid=ANY(related_object_ids))`;
       conditions.push(
-        key === 'object_id'
-          ? query.scope === 'own'
-            ? `object_id = $${values.length}`
-            : query.scope === 'incoming'
-              ? `(object_id <> $${values.length} AND $${values.length}::uuid = ANY(related_object_ids))`
-              : `(object_id = $${values.length} OR $${values.length}::uuid = ANY(related_object_ids))`
-          : `${column} ${operator} $${values.length}`,
+        query.scope === 'own'
+          ? own
+          : query.scope === 'incoming'
+            ? incoming
+            : `(${own} OR ${incoming})`,
       );
     }
   }
+  if (query.environment) {
+    values.push(query.environment);
+    const env = `$${values.length}`;
+    const source = `(environment IS NULL OR environment=${env})`;
+    if (objectParam && query.scope !== 'own') {
+      // Для входящих зависимостей учитываем среду цели. Одинаковые строки
+      // до и после изменения исключаются, в том числе при смене основной среды.
+      conditions.push(`CASE WHEN object_type='Service' AND object_id<>${objectParam}
+        AND EXISTS(SELECT 1 FROM services WHERE id=${objectParam})
+        THEN EXISTS(
+          SELECT 1 FROM (VALUES (audit_events.before),(audit_events.after)) snapshots(s)
+          CROSS JOIN LATERAL jsonb_array_elements(jsonb_build_array(s)||coalesce(s->'other_environments','[]')) cfg
+          CROSS JOIN LATERAL jsonb_array_elements(cfg->'dependencies') dep
+          WHERE dep->>'depends_on_service_id'=${objectParam}::uuid::text
+          AND coalesce(dep->>'target_environment',cfg->>'environment','production')=${env}
+          GROUP BY coalesce(cfg->>'environment','production'),dep HAVING count(*)=1
+        ) ELSE ${source} END`);
+    } else conditions.push(source);
+  }
   values.push(query.limit + 1);
   const result = await pool.query(
-    `SELECT audit_events.*, (SELECT d.object_id FROM diagrams d WHERE d.id=audit_events.diagram_id) AS owner_id FROM audit_events WHERE ${conditions.join(' AND ')} ORDER BY seq DESC LIMIT $${values.length}`,
+    `SELECT audit_events.*, (SELECT d.object_id FROM diagrams d WHERE d.id=audit_events.diagram_id) AS owner_id,
+      (SELECT c.name FROM diagrams d JOIN catalog_objects c ON c.id=d.object_id WHERE d.id=audit_events.diagram_id) AS owner_name FROM audit_events WHERE ${conditions.join(' AND ')} ORDER BY seq DESC LIMIT $${values.length}`,
     values,
   );
-  const items = result.rows.slice(0, query.limit).map(({ owner_id, ...row }) =>
-    parseStored(catalogEventSchema, {
-      ...row,
-      ...(row.diagram_id ? { owner_id } : {}),
-      seq: String(row.seq),
-      occurred_at: row.occurred_at.toISOString(),
-    }),
-  );
+  const items = result.rows
+    .slice(0, query.limit)
+    .map(({ owner_id, owner_name, ...row }) =>
+      parseStored(catalogEventSchema, {
+        ...row,
+        ...(row.object_type === 'Service' &&
+          !row.after.environment && {
+            changed_fields: row.changed_fields.map((key: string) =>
+              key === 'links' ? 'environment_links' : key,
+            ),
+          }),
+        ...(row.diagram_id ? { owner_id, owner_name } : {}),
+        seq: String(row.seq),
+        occurred_at: row.occurred_at.toISOString(),
+      }),
+    );
   return {
     items,
     next_cursor:
@@ -1018,7 +1333,7 @@ export async function getEntityRelations(
 ) {
   const { id } = object;
   const result = await pool.query(
-    `SELECT e.*, s.name AS source_name, s.slug AS source_slug, s.archived_at AS source_archived_at, t.name AS target_name, t.slug AS target_slug, t.archived_at AS target_archived_at FROM graph_edges e JOIN catalog_objects s ON s.object_type=e.source_type AND s.id=e.source_id JOIN catalog_objects t ON t.object_type=e.target_type AND t.id=e.target_id WHERE (e.source_type=$1 AND e.source_id=$2) OR (e.target_type=$1 AND e.target_id=$2) ORDER BY e.relation_type,s.name,t.name,e.source_id,e.target_id`,
+    `SELECT e.*, s.name AS source_name, s.slug AS source_slug, s.archived_at AS source_archived_at, t.name AS target_name, t.slug AS target_slug, t.archived_at AS target_archived_at FROM graph_edges e JOIN catalog_objects s ON s.object_type=e.source_type AND s.id=e.source_id JOIN catalog_objects t ON t.object_type=e.target_type AND t.id=e.target_id WHERE (e.source_type=$1 AND e.source_id=$2) OR (e.target_type=$1 AND e.target_id=$2) ORDER BY e.relation_type,s.name,t.name,e.source_id,e.target_id,e.environment,e.target_environment`,
     [type, id],
   );
   const relations = result.rows.map((row) => ({
@@ -1027,6 +1342,8 @@ export async function getEntityRelations(
     target_archived_at: row.target_archived_at?.toISOString() ?? null,
   })) as {
     relation_type: string;
+    environment: string | null;
+    target_environment: string | null;
     source_type: ObjectType;
     source_id: string;
     target_type: ObjectType;
@@ -1096,11 +1413,12 @@ export async function relationOptions(
   ids: readonly string[] = [],
 ) {
   const result = await pool.query(
-    'SELECT object_type,id,name,slug,archived_at FROM catalog_objects WHERE archived_at IS NULL AND (object_type=ANY($1::text[]) OR id=ANY($2::uuid[])) ORDER BY name,id',
+    `SELECT object_type,id,name,slug,archived_at,CASE WHEN object_type='Service' THEN ARRAY(SELECT environment FROM service_environments se WHERE se.service_id=c.id) END environments FROM catalog_objects c WHERE archived_at IS NULL AND (object_type=ANY($1::text[]) OR id=ANY($2::uuid[])) ORDER BY name,id`,
     [types, ids],
   );
   return result.rows.map((row) => ({
     object_type: row.object_type as ObjectType,
+    environments: row.environments as string[] | null,
     id: row.id as string,
     name: row.name as string,
     slug: row.slug as string,
@@ -1121,6 +1439,7 @@ export async function getEntityRelationOptions(pool: Pool, type: ObjectType) {
   if (type === 'Service') {
     targets.push(
       'Product',
+      'Environment',
       ...serviceRelationFields.map((field) => serviceRelations[field].target),
     );
   }
@@ -1155,10 +1474,19 @@ export async function getListSummaries(
     `SELECT c.id, count(e.source_id)::int AS relations,
       count(e.source_id) FILTER (WHERE e.relation_type='hosted_in' AND e.target_id=c.id AND e.source_type='Host')::int AS hosts
     FROM catalog_objects c LEFT JOIN graph_edges e
-      ON (e.source_type=c.object_type AND e.source_id=c.id)
-      OR (e.target_type=c.object_type AND e.target_id=c.id)
+      ON (e.source_type=c.object_type AND e.source_id=c.id AND (e.environment IS NULL OR e.environment=($3::jsonb->>c.id::text)))
+      OR (e.target_type=c.object_type AND e.target_id=c.id AND (e.target_environment IS NULL OR e.target_environment=($3::jsonb->>c.id::text)))
     WHERE c.object_type=$1 AND c.id=ANY($2::uuid[]) GROUP BY c.id`,
-    [type, ids],
+    [
+      type,
+      ids,
+      Object.fromEntries(
+        items.map((item) => [
+          item.id,
+          'environment' in item ? item.environment : null,
+        ]),
+      ),
+    ],
   );
   const parentType = type === 'Service' ? 'Product' : 'Hosting';
   const parentIds = items.flatMap((item) => ownerSource(type, item)?.id ?? []);

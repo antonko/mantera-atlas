@@ -14,6 +14,7 @@ import {
   createEntity,
   operateEntity,
   previewArchive,
+  updateEntity,
 } from '@/server/domain/catalog';
 import { loginAs, setTestCookie } from './auth-fixtures';
 import { clearCatalog, testEditor } from './catalog-fixtures';
@@ -131,6 +132,67 @@ test('chat search only offers cards from the requested archive mode', async () =
         href: '/hosts/' + host.slug,
       })),
     );
+  }
+});
+
+test('Карточки из поиска и по внешнему ключу открывают найденную конфигурацию', async () => {
+  const actor = await testEditor(pool);
+  await createEntity(pool, 'Environment', { name: 'QA', slug: 'qa' }, actor);
+  const api = await createEntity(pool, 'Service', { name: 'Audit' }, actor);
+  const key = 'qa:audit';
+  await updateEntity(
+    pool,
+    'Service',
+    api.id,
+    {
+      name: api.name,
+      slug: api.slug,
+      expected_revision: 1,
+      environment: 'qa',
+      external_keys: [{ key, environment: 'qa' }],
+    },
+    actor,
+  );
+  for (const tool of [
+    { name: 'search_catalog', input: { q: key } },
+    {
+      name: 'read_catalog',
+      input: {
+        operation: 'find_objects_by_external_keys',
+        arguments: JSON.stringify({ keys: [key] }),
+      },
+    },
+    {
+      name: 'read_catalog',
+      input: {
+        operation: 'get_service',
+        arguments: JSON.stringify({ id: api.id, environment: 'qa' }),
+      },
+    },
+  ]) {
+    chatProvider(tool, withCards('Нашёл', api.id));
+    const response = chatResponse.parse(
+      await (
+        await send(
+          question({ section: '/services' }, 'Найди сервис по ключу qa:audit'),
+        )
+      ).json(),
+    );
+    expect(response).toMatchObject({
+      links: [{ href: '/services/audit?env=qa' }],
+    });
+    for (const href of [
+      '/services/audit?env=qa&next=evil',
+      '/teams/audit?env=qa',
+      '/services/audit?env=../qa',
+    ]) {
+      expect(
+        chatResponse.safeParse({
+          ...response,
+          links: [{ label: 'Audit', href }],
+        }).success,
+      ).toBe(false);
+    }
   }
 });
 

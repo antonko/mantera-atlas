@@ -15,6 +15,7 @@ const CreateEntityEditor = dynamic(() =>
 const labels = {
   Hosting: 'Создать площадку',
   Team: 'Создать команду',
+  Environment: 'Создать окружение',
   Organization: 'Создать организацию',
   Product: 'Создать продукт',
   Service: 'Создать сервис',
@@ -25,7 +26,13 @@ const labels = {
   ExternalSystem: 'Создать внешнюю систему',
 } satisfies Record<ObjectType, string>;
 
-export function CreateEntityButton({ type }: { type: ObjectType }) {
+export function CreateEntityButton({
+  type,
+  initialEnvironment,
+}: {
+  type: ObjectType;
+  initialEnvironment?: string;
+}) {
   const router = useRouter();
   const [opened, setOpened] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -54,6 +61,7 @@ export function CreateEntityButton({ type }: { type: ObjectType }) {
       </Button>
       {opened && (
         <CreateEntityEditor
+          initialEnvironment={initialEnvironment}
           type={type}
           title={labels[type]}
           onClose={closeEditor}

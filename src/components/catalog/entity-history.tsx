@@ -16,14 +16,20 @@ export async function EntityHistory({
 }) {
   try {
     const pool = getDatabasePool();
-    const [own, incoming] = await Promise.all([
-      listChanges(pool, { object_id: object.id, scope: 'own' }),
+    const environment =
+      'environment' in object ? object.environment : undefined;
+    const [own, incoming, allEnvironments] = await Promise.all([
+      listChanges(pool, { object_id: object.id, environment, scope: 'own' }),
       listChanges(pool, { object_id: object.id, scope: 'incoming' }),
+      environment
+        ? listChanges(pool, { object_id: object.id, scope: 'own' })
+        : undefined,
     ]);
     return (
       <CatalogHistory
         canEdit={canEdit}
-        initial={{ own, incoming }}
+        environment={environment}
+        initial={{ own, incoming, allEnvironments }}
         id={object.id}
         revision={object.revision}
         name={object.name}

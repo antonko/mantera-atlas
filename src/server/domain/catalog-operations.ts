@@ -19,10 +19,12 @@ import {
 } from './catalog';
 import {
   catalogSearchSchema,
+  configurations,
   createSchemas,
   entityQuerySchemas,
   type ObjectType,
   objectTypeSchema,
+  selectEnvironment,
   updateSchemas,
 } from './catalog-schema';
 import {
@@ -43,6 +45,7 @@ import {
   hostingSchema,
   operationSchema,
   revertSchema,
+  slugSchema,
   updateHostingSchema,
   uuidSchema,
 } from './hosting-schema';
@@ -52,6 +55,7 @@ import { getServiceImpact } from './service-impact';
 
 export const entityTools = [
   ['Team', 'team', 'teams'],
+  ['Environment', 'environment', 'environments'],
   ['Organization', 'organization', 'organizations'],
   ['Product', 'product', 'products'],
   ['Service', 'service', 'services'],
@@ -117,17 +121,21 @@ export const hostingCard = reader(
 export const productDependencies = reader(
   'get_product_dependencies',
   'Прямые зависимости сервисов продукта от сервисов, ресурсов данных и внешних систем.',
-  id,
-  async (pool, { id }) => {
-    const { nodes, edges } = await getProductDiagram(pool, id);
+  id.extend({ environment: slugSchema.optional() }),
+  async (pool, { id, environment }) => {
+    const { nodes, edges } = await getProductDiagram(pool, id, environment);
     return {
-      nodes: nodes.map(({ id, name, slug, kind, member }) => ({
-        id,
-        name,
-        slug,
-        kind,
-        member,
-      })),
+      nodes: nodes.map(
+        ({ id, name, slug, kind, member, environment, service_id }) => ({
+          environment,
+          service_id,
+          id,
+          name,
+          slug,
+          kind,
+          member,
+        }),
+      ),
       edges: edges.map(({ source, target, relation, purpose }) => ({
         source,
         target,
@@ -141,8 +149,24 @@ export function entityCard([type, singular]: (typeof entityTools)[number]) {
   return reader(
     `get_${singular}`,
     `Прочитать ${type} по UUID.`,
-    id,
-    (pool, input) => getEntity(pool, type, input.id),
+    type === 'Service' ? id.extend({ environment: slugSchema.optional() }) : id,
+    async (pool, input) => {
+      const entity = await getEntity(pool, type, input.id);
+      if (
+        'product_id' in entity &&
+        'environment' in input &&
+        typeof input.environment === 'string'
+      ) {
+        const code = input.environment;
+        if (!configurations(entity).some((c) => c.environment === code))
+          throw new DomainError(404, {
+            code: 'NOT_FOUND',
+            message: 'Окружение сервиса не найдено.',
+          });
+        return selectEnvironment(entity, code);
+      }
+      return entity;
+    },
   );
 }
 
@@ -237,6 +261,21 @@ export function catalogMutation(type: ObjectType, action: Mutation) {
           ...mcpContext(user),
           transaction_id: randomUUID(),
         });
+        if (
+          type === 'Service' &&
+          action === 'update' &&
+          'product_id' in after
+        ) {
+          const { environment, remove_environment } =
+            updateSchemas.Service.pick({
+              environment: true,
+              remove_environment: true,
+            })
+              .strip()
+              .parse(input);
+          if (environment && !remove_environment)
+            return selectEnvironment(after, environment);
+        }
         return type === 'Hosting' ? parseStored(hostingSchema, after) : after;
       }),
   };
@@ -274,7 +313,12 @@ export async function applyObjectPatch(
   return operation.write(
     client,
     {
-      ...editableFields(operation.type, current),
+      ...editableFields(
+        operation.type,
+        'product_id' in current && typeof fields.environment === 'string'
+          ? selectEnvironment(current, slugSchema.parse(fields.environment))
+          : current,
+      ),
       ...fields,
       id,
       expected_revision,
@@ -304,14 +348,17 @@ export const catalogPlan = reader(
 export const serviceImpact = reader(
   'get_service_impact',
   'Кого потенциально затронет отказ сервиса: зависимые сервисы и продукты, путь, сила и команда. Только Service. Ничего не записывает.',
-  id.extend({ object_type: objectTypeSchema }),
-  (pool, { id, object_type }) => {
+  id.extend({
+    object_type: objectTypeSchema,
+    environment: slugSchema.optional(),
+  }),
+  (pool, { id, object_type, environment }) => {
     if (object_type !== 'Service')
       throw new DomainError(400, {
         code: 'VALIDATION_ERROR',
         message: 'Влияние в этом срезе считается только для сервиса',
       });
-    return getServiceImpact(pool, id);
+    return getServiceImpact(pool, id, environment);
   },
 );
 export function objectHistory(type: ObjectType) {

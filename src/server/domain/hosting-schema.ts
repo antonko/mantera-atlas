@@ -8,6 +8,7 @@ export const objectTypes = [
   'Hosting',
   'Team',
   'Organization',
+  'Environment',
   'Product',
   'Service',
   'Host',
@@ -84,7 +85,9 @@ export const externalKeysQuerySchema = z.strictObject({
       'Ключи не должны повторяться',
     ),
 });
+export const externalKeyLimit = 50;
 const externalKeyEntrySchema = z.strictObject({
+  environment: slugSchema.optional(),
   key: externalKeySchema,
   url: safeUrlSchema.nullable().default(null),
 });
@@ -115,7 +118,10 @@ export const hostingFieldsSchema = z.strictObject({
   lifecycle: z.enum(lifecycles).default('active'),
   criticality: z.enum(criticalities).nullable().default(null),
   links: z.array(linkSchema).max(50).default([]),
-  external_keys: z.array(externalKeyEntrySchema).max(50).default([]),
+  external_keys: z
+    .array(externalKeyEntrySchema)
+    .max(externalKeyLimit)
+    .default([]),
 });
 export const createHostingSchema = hostingFieldsSchema.extend({
   hosting_kind: hostingKindSchema,
@@ -164,6 +170,7 @@ export const listQuerySchema = z.strictObject({
   page_size: z.coerce.number().int().min(1).max(100).default(50),
 });
 export const historyQuerySchema = z.strictObject({
+  environment: slugSchema.optional(),
   scope: z.enum(['all', 'own', 'incoming']).default('all'),
   cursor: z
     .string()
@@ -196,6 +203,7 @@ export const changesQuerySchema = historyQuerySchema
     'Начало периода позже окончания',
   );
 export const eventSchema = z.strictObject({
+  environment: slugSchema.nullable().optional(),
   event_id: uuidSchema,
   seq: z.string(),
   occurred_at: z.iso.datetime(),

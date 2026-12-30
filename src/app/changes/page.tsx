@@ -8,8 +8,26 @@ const title = 'Изменения';
 export const metadata = { title };
 
 export const dynamic = 'force-dynamic';
-export default async function Changes() {
+export default async function Changes({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   await requirePage();
+  const params = await searchParams;
+  const filters = Object.fromEntries(
+    [
+      'object_id',
+      'object_type',
+      'action',
+      'origin',
+      'actor_label',
+      'from',
+      'to',
+    ].flatMap((k) =>
+      typeof params[k] === 'string' && params[k] ? [[k, params[k]]] : [],
+    ),
+  );
   return (
     <>
       <PageHeader
@@ -17,7 +35,11 @@ export default async function Changes() {
         description="Изменения объектов и раскладок, их авторы и источники."
       />
       <section className={styles.card}>
-        <ChangesList initial={loadChanges({})} />
+        <ChangesList
+          key={JSON.stringify(filters)}
+          filters={filters}
+          initial={loadChanges(filters)}
+        />
       </section>
     </>
   );

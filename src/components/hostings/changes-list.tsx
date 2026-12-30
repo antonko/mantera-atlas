@@ -19,7 +19,7 @@ import {
 import { loadChanges } from '@/app/catalog/actions';
 import { ContentState } from '@/components/ui/content-state';
 import type { CatalogEvent as AuditEvent } from '@/server/domain/catalog-schema';
-import { objectTypes } from '@/server/domain/catalog-schema';
+import { entityLabels, objectTypes } from '@/server/domain/catalog-schema';
 import { EventList, originLabels } from './history';
 import styles from './hostings.module.css';
 import { actionLabels, options } from './labels';
@@ -27,14 +27,18 @@ import { actionLabels, options } from './labels';
 type ChangesPage = { items: AuditEvent[]; next_cursor: string | null };
 type InitialChanges = ReturnType<typeof loadChanges>;
 
-export function ChangesList({ initial }: { initial: InitialChanges }) {
+export function ChangesList({
+  initial,
+  filters: defaults,
+}: {
+  initial: InitialChanges;
+  filters: Record<string, string>;
+}) {
   const [data, setData] = useState<ChangesPage>();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [filters, setFilters] = useState<Record<string, string>>({});
-  const [activeFilters, setActiveFilters] = useState<Record<string, string>>(
-    {},
-  );
+  const [filters, setFilters] = useState(defaults);
+  const [activeFilters, setActiveFilters] = useState(defaults);
   const requestId = useRef(0);
   async function load(values = filters, previous?: ChangesPage) {
     const request = ++requestId.current;
@@ -46,12 +50,6 @@ export function ChangesList({ initial }: { initial: InitialChanges }) {
     try {
       const result = await loadChanges({
         ...query,
-        ...(query.from
-          ? { from: new Date(`${query.from}+03:00`).toISOString() }
-          : {}),
-        ...(query.to
-          ? { to: new Date(`${query.to}+03:00`).toISOString() }
-          : {}),
         ...(previous?.next_cursor ? { cursor: previous.next_cursor } : {}),
       });
       if (request !== requestId.current) return;
@@ -62,7 +60,15 @@ export function ChangesList({ initial }: { initial: InitialChanges }) {
             : result.value.items,
           next_cursor: result.value.next_cursor,
         });
-        if (!previous) setActiveFilters(query);
+        if (!previous) {
+          setActiveFilters(query);
+          const params = new URLSearchParams(query).toString();
+          window.history.replaceState(
+            null,
+            '',
+            window.location.pathname + (params ? '?' + params : ''),
+          );
+        }
       } else setError(result.error.message);
     } catch {
       if (request === requestId.current)
@@ -119,7 +125,10 @@ export function ChangesList({ initial }: { initial: InitialChanges }) {
         <Select
           label="Тип объекта"
           placeholder="Все"
-          data={[...objectTypes]}
+          data={objectTypes.map((value) => ({
+            value,
+            label: entityLabels[value],
+          }))}
           value={filters.object_type ?? null}
           onChange={(value) => change('object_type', value, true)}
           clearable

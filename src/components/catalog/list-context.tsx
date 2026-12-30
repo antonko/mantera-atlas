@@ -74,17 +74,34 @@ export function ListResponsibility({
   );
 }
 
+export function environmentLabel({
+  name,
+  slug,
+}: {
+  name: string;
+  slug: string;
+}) {
+  return name.toLowerCase() === slug ? name : name + ' · ' + slug;
+}
 export function ListRelations({
   href,
   count,
   label = 'Связи',
+  environment,
+  archivedAt,
 }: {
   href: string;
   count: number;
   label?: string;
+  environment?: string;
+  archivedAt?: string | null;
 }) {
+  if (archivedAt) return null;
   return (
-    <Link href={`${href}?tab=relations`} className={styles.relationLink}>
+    <Link
+      href={`${href}?tab=relations${environment ? '&env=' + environment : ''}`}
+      className={styles.relationLink}
+    >
       <GraphIcon size={16} aria-hidden="true" /> {label} · {count}
     </Link>
   );

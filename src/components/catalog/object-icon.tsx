@@ -20,6 +20,7 @@ export function ObjectIcon({
   const Icon = {
     Hosting: MapPinIcon,
     Team: UsersIcon,
+    Environment: GraphIcon,
     Organization: BuildingsIcon,
     Product: CubeIcon,
     Service: DiamondsFourIcon,

@@ -11,13 +11,18 @@ import { PageHeader } from '@/components/ui/page-header';
 import { requirePage } from '@/server/auth/session';
 import { getDatabasePool } from '@/server/db/client';
 import {
+  environmentArchiveReason,
   getEntityRelations,
   getListSummaries,
   listEntities,
   type RelationOptions,
   relationOptions,
 } from '@/server/domain/catalog';
-import type { ObjectType } from '@/server/domain/catalog-schema';
+import {
+  configurations,
+  type ObjectType,
+  selectEnvironment,
+} from '@/server/domain/catalog-schema';
 import { DomainError, reportPublicError } from '@/server/domain/errors';
 import { listQuerySchema, slugSchema } from '@/server/domain/hosting-schema';
 import { CreateEntityButton } from './create-entity-button';
@@ -29,23 +34,61 @@ export async function EntityPage({
   type,
   slug,
   tab,
+  environment: requested,
 }: {
   type: ObjectType;
   slug: string;
+  environment?: string;
   tab?: string | string[];
 }) {
   const canEdit = (await requirePage()).access_level === 'editor';
   if (!slugSchema.safeParse(slug).success) notFound();
   try {
     const pool = getDatabasePool();
-    const object = await getPageEntity(type, slug);
+    const [raw, environments] = await Promise.all([
+      getPageEntity(type, slug),
+      type === 'Service' || type === 'Product'
+        ? relationOptions(pool, ['Environment'])
+        : [],
+    ]);
+    const options =
+      'environment' in raw
+        ? configurations(raw).map((c) => c.environment)
+        : environments.map((e) => e.slug);
+    if (requested && !options.includes(requested))
+      return (
+        <ContentState
+          kind="error"
+          title="Окружение не найдено"
+          description="Проверьте ссылку или выберите действующее окружение в каталоге."
+        />
+      );
+    const environment =
+      requested || ('environment' in raw ? raw.environment : 'production');
+    const object =
+      'environment' in raw ? selectEnvironment(raw, environment) : raw;
     const relations = object.archived_at
       ? undefined
       : await getEntityRelations(pool, type, object);
+    if (relations && type === 'Service') {
+      relations.outgoing = relations.outgoing.filter(
+        (r) => !r.environment || r.environment === environment,
+      );
+      relations.incoming = relations.incoming.filter(
+        (r) => !r.target_environment || r.target_environment === environment,
+      );
+    }
     return (
       <EntityDetails
+        archiveReason={
+          canEdit && type === 'Environment' && !object.archived_at
+            ? await environmentArchiveReason(pool, object.slug)
+            : null
+        }
+        environment={environment}
+        environments={environments}
         canEdit={canEdit}
-        key={object.id + String(!!object.archived_at)}
+        key={object.id + environment + String(!!object.archived_at)}
         entity={object}
         type={type}
         relations={relations}
@@ -57,12 +100,17 @@ export async function EntityPage({
         diagram={
           !object.archived_at && type === 'Product' && tab === 'diagram' ? (
             <ProductDiagramView
+              environment={environment}
               canEdit={canEdit}
               id={object.id}
               name={object.name}
             />
           ) : !object.archived_at && type === 'Service' && tab === 'diagram' ? (
-            <ServiceDiagramView canEdit={canEdit} id={object.id} />
+            <ServiceDiagramView
+              environment={environment}
+              canEdit={canEdit}
+              id={object.id}
+            />
           ) : null
         }
         impact={
@@ -77,7 +125,7 @@ export async function EntityPage({
                 />
               }
             >
-              <ServiceImpactView id={object.id} />
+              <ServiceImpactView environment={environment} id={object.id} />
             </Suspense>
           ) : null
         }
@@ -135,7 +183,18 @@ export async function CatalogPage({
   return (
     <>
       <PageHeader title={catalogTitles[type]}>
-        {canEdit && <CreateEntityButton type={type} />}
+        {canEdit && (
+          <CreateEntityButton
+            type={type}
+            initialEnvironment={
+              type === 'Service' &&
+              typeof query.environment === 'string' &&
+              slugSchema.safeParse(query.environment).success
+                ? query.environment
+                : undefined
+            }
+          />
+        )}
       </PageHeader>
       <EntityList
         key={type}
@@ -157,10 +216,13 @@ type CatalogType = Exclude<ObjectType, 'Hosting'>;
 
 async function getFilterChoices(type: CatalogType) {
   const targets: ObjectType[] =
-    type === 'Team' || type === 'Repository' || type === 'Organization'
+    type === 'Environment' ||
+    type === 'Team' ||
+    type === 'Repository' ||
+    type === 'Organization'
       ? []
       : type === 'Service'
-        ? ['Team', 'Product']
+        ? ['Team', 'Product', 'Environment']
         : type === 'Product'
           ? ['Team', 'Organization']
           : type === 'ExternalSystem'

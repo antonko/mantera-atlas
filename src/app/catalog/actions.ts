@@ -88,7 +88,20 @@ export async function loadEntityRelationOptions(rawType: unknown) {
 }
 
 export async function loadChanges(input: unknown) {
-  return run('loadChanges', () => listChanges(getDatabasePool(), input));
+  return run('loadChanges', () => {
+    const query = z.record(z.string(), z.unknown()).parse(input);
+    for (const key of ['from', 'to']) {
+      const value = query[key];
+      if (
+        typeof value === 'string' &&
+        /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?$/.test(value)
+      ) {
+        const date = new Date(value + '+03:00');
+        if (!Number.isNaN(date.getTime())) query[key] = date.toISOString();
+      }
+    }
+    return listChanges(getDatabasePool(), query);
+  });
 }
 
 export async function loadCatalogSearch(q: unknown, archive?: unknown) {

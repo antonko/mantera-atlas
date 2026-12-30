@@ -22,7 +22,33 @@ export type Placement = {
   children: Placement[];
 };
 
-export function projectArchitecture({ nodes, edges }: ArchitectureSnapshot) {
+export function projectArchitecture(
+  { nodes, edges }: ArchitectureSnapshot,
+  scope?: { environment: string; assigned: string[] },
+) {
+  if (scope) {
+    const parents = Map.groupBy(
+      edges.filter((e) => e.relation !== 'depends_on'),
+      (e) => e.source,
+    );
+    // Общие площадки видны во всех использующих их средах. Ресурсы без
+    // потребителей остаются на исходной схеме production до привязки.
+    function ancestors(ids: string[]) {
+      const seen = new Set(ids);
+      for (const id of seen)
+        for (const edge of parents.get(id) ?? []) seen.add(edge.target);
+      return seen;
+    }
+    const visible = ancestors(
+      nodes.filter((n) => n.kind === 'Service').map((n) => n.id),
+    );
+    const associated = ancestors(scope.assigned);
+    nodes = nodes.filter(
+      (n) =>
+        visible.has(n.id) ||
+        (scope.environment === 'production' && !associated.has(n.id)),
+    );
+  }
   const objects = new Map(nodes.map((n) => [n.id, n]));
   const links = edges.filter(
     (e) => objects.has(e.source) && objects.has(e.target),

@@ -28,7 +28,7 @@ function ImpactMeta({ node }: { node: ImpactNode }) {
     <span className={styles.rowMeta}>
       Путь: {node.path.join(' → ')}
       {' · '}
-      {teamLabel(node)}
+      {teamLabel(node.team)}
     </span>
   );
 }
@@ -45,7 +45,7 @@ export function ServiceImpactList({ impact }: { impact: ServiceImpact }) {
           <Badge color="red">источник отказа</Badge>
           {impact.source.archived ? <Badge color="gray">В архиве</Badge> : null}
         </Group>
-        <Text mt="sm">{teamLabel(impact.source)}</Text>
+        <Text mt="sm">{teamLabel(impact.source.team)}</Text>
       </section>
       {impact.groups.length === 0 ? (
         <ContentState
@@ -82,10 +82,10 @@ export function ServiceImpactList({ impact }: { impact: ServiceImpact }) {
               {group.services.length > 0 ? (
                 <ul className={styles.linkList}>
                   {group.services.map((service) => (
-                    <li key={service.id}>
+                    <li key={service.id + service.environment}>
                       <Anchor
                         component={Link}
-                        href={`${entityPaths.Service}/${service.slug}`}
+                        href={`${entityPaths.Service}/${service.slug}?env=${service.environment}`}
                         className={styles.linkRow}
                       >
                         <ObjectIcon type="Service" />

@@ -87,12 +87,14 @@ export function ArchitectureDiagram({
   canEdit,
   layout,
   saved,
+  environment,
   revision,
 }: {
   layout: ArchitectureLayout;
   saved: DiagramLayout | null;
   canEdit: boolean;
   revision: number;
+  environment: string;
 }) {
   const automatic = useMemo(
     () =>
@@ -151,7 +153,15 @@ export function ArchitectureDiagram({
   function markControlMove() {
     controlMove.current = true;
   }
-  const saveState = useDiagramSave(canEdit, revision, saveArchitecture);
+  const saveState = useDiagramSave(
+    canEdit,
+    revision,
+    (r, l) => saveArchitecture(r, l, environment),
+    saved?.viewport,
+    () => {
+      void flow.current?.fitView({ maxZoom: 1 });
+    },
+  );
   const { persist, conflict } = saveState;
   function save(view = flow.current?.getViewport()) {
     if (view)
@@ -208,6 +218,7 @@ export function ArchitectureDiagram({
       }}
     >
       <ReactFlow<Block>
+        ref={saveState.canvas}
         nodes={nodes}
         onlyRenderVisibleElements
         nodeTypes={nodeTypes}
@@ -225,6 +236,7 @@ export function ArchitectureDiagram({
         onInit={(instance) => {
           flow.current = instance;
           if (!saved) void showStart(instance);
+          else if (saveState.needsFit()) void instance.fitView({ maxZoom: 1 });
         }}
         onNodesChange={(changes) => {
           let next = applyNodeChanges(changes, current.current);
@@ -284,7 +296,6 @@ export function ArchitectureDiagram({
           showInteractive={false}
           onZoomIn={markControlMove}
           onZoomOut={markControlMove}
-          onFitView={markControlMove}
         />
       </ReactFlow>
     </DiagramPanel>

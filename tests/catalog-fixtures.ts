@@ -16,10 +16,10 @@ const internalTransport = createMcpHandler(async () => {
 export async function clearCatalog(pool: Pool) {
   await pool.query(`
     TRUNCATE diagram_nodes, diagrams, service_dependencies, service_integrations, service_data_resources,
-      service_clusters, service_hosts, service_repositories, services, products,
+      service_clusters, service_hosts, service_repositories, service_environments, environments, services, products,
       data_resources, external_systems, kubernetes_clusters, repositories,
       hosts, hostings, teams, organizations, external_keys, audit_events
-    RESTART IDENTITY
+    RESTART IDENTITY; INSERT INTO environments(name,slug) VALUES ('Production','production')
   `);
 }
 

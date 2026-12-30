@@ -17,11 +17,13 @@ import {
   objectList,
 } from '@/server/domain/catalog-operations';
 import {
+  configurations,
   entityFieldsSchemas,
   entityLabels,
   entityPaths,
   type ObjectType,
   objectTypeSchema,
+  selectEnvironment,
   serviceRelations,
 } from '@/server/domain/catalog-schema';
 import { validationCorrections } from '@/server/domain/validation';
@@ -153,6 +155,11 @@ export async function prepareStructuredChange(
     .safeParse(candidate);
   if (!parsed.success && !batch.success) return;
   const draft = message.draft;
+  const opened =
+    message.context.object &&
+    message.context.section === entityPaths[message.context.object.type]
+      ? message.context.object
+      : undefined;
   async function search(type: ObjectType | undefined, q: string) {
     return read(catalogSearch, {
       q,
@@ -254,6 +261,12 @@ export async function prepareStructuredChange(
       targets.length + (newTeam ? 1 : 0) > 200
     )
       clarify();
+    const useContext =
+      opened?.type === 'Service' &&
+      type === 'Service' &&
+      opened.environment &&
+      !desiredFields.environment &&
+      targets.some((target) => target.id === opened.id);
     const objects = [
       ...(newTeam
         ? [
@@ -267,7 +280,10 @@ export async function prepareStructuredChange(
       ...targets.map((target) => ({
         object_type: type,
         slug: target.slug,
-        fields: desiredFields,
+        fields:
+          useContext && target.id === opened.id
+            ? { ...desiredFields, environment: opened.environment }
+            : desiredFields,
       })),
     ];
     const plan = await read(catalogPlan, { objects });
@@ -308,6 +324,7 @@ export async function prepareStructuredChange(
         selection: {
           candidate: z.record(z.string(), z.json()).parse(change),
           productId: product?.id,
+          ...(useContext && { context: message.context }),
         },
       },
       arguments: z
@@ -418,12 +435,9 @@ export async function prepareStructuredChange(
       });
     }
     if (!target) clarify();
-    const opened = message.context.object;
     const object =
       target === 'current'
-        ? opened &&
-          opened.type === type &&
-          entityPaths[type] === message.context.section
+        ? opened?.type === type
           ? opened
           : undefined
         : await exact(type, target);
@@ -432,7 +446,18 @@ export async function prepareStructuredChange(
     const card = entry
       ? await read(entityCard(entry), { id: object.id })
       : await read(hostingCard, { id: object.id });
-    const previous = editableFields(type, card);
+    const environment =
+      fields.environment ??
+      (opened?.type === type && opened.id === object.id
+        ? opened.environment
+        : undefined);
+    let selected = card;
+    if ('product_id' in card && typeof environment === 'string') {
+      if (!configurations(card).some((c) => c.environment === environment))
+        clarify('У сервиса нет выбранного окружения.');
+      selected = selectEnvironment(card, environment);
+    }
+    const previous = editableFields(type, selected);
     let relationTarget: { id: string; label: string } | undefined;
     if (relation) {
       const def =
@@ -476,6 +501,7 @@ export async function prepareStructuredChange(
     const values: Record<string, unknown> = checked.data;
     const rows: ProposalSection['rows'] = [];
     for (const key of Object.keys(fields)) {
+      if (key === 'environment') continue;
       const before = previous[key];
       const after = values[key];
       const isReference = Object.hasOwn(referenceTargets, key);
@@ -525,6 +551,8 @@ export async function prepareStructuredChange(
         });
       }
     }
+    const scope = 'product_id' in selected ? selected.environment : undefined;
+    if (scope) fields.environment = scope;
     return propose({
       operation: op.name,
       arguments: {
@@ -535,7 +563,7 @@ export async function prepareStructuredChange(
       revisions: [{ type, id: card.id, revision: card.revision }],
       consequences: [
         {
-          title: `${entityLabels[type]} · «${card.name}» (${card.slug})`,
+          title: `${entityLabels[type]} · «${card.name}» (${card.slug})${scope ? ` · ${scope}` : ''}`,
           rows,
         },
       ],
@@ -562,7 +590,7 @@ export function formatPlan(
       unchanged: 'без изменений',
     }[change.action];
     return {
-      title: `${entityLabels[change.object_type]} · ${change.slug} · ${action}`,
+      title: `${entityLabels[change.object_type]} · ${change.slug}${change.environment ? ` · ${change.environment}` : ''} · ${action}`,
       rows: Object.entries(change.fields).map(([key, diff]) => ({
         field: fieldLabel(key),
         ...(change.action !== 'create' && {

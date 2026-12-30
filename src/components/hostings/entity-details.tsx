@@ -27,6 +27,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { type ReactNode, useRef, useState, useTransition } from 'react';
 import { entityOperation } from '@/app/catalog/actions';
+import { EnvironmentPicker } from '@/components/catalog/environment-picker';
 import {
   AttentionBadge,
   ListResponsibility,
@@ -37,7 +38,7 @@ import presentation from '@/components/catalog/object.module.css';
 import { ObjectIcon } from '@/components/catalog/object-icon';
 import { RelationGroups, RelationsList } from '@/components/catalog/relations';
 import { PublishChatPage } from '@/components/chat/page-context';
-import type { Relations } from '@/server/domain/catalog';
+import type { RelationOptions, Relations } from '@/server/domain/catalog';
 import {
   type Entity,
   entityLabels,
@@ -77,6 +78,7 @@ const date = (value: string) => dateFormatter.format(new Date(value));
 const editLabels = {
   Hosting: 'Редактировать площадку',
   Team: 'Редактировать команду',
+  Environment: 'Редактировать окружение',
   Organization: 'Редактировать организацию',
   Product: 'Редактировать продукт',
   Service: 'Редактировать сервис',
@@ -96,6 +98,7 @@ const serviceOverviewRoles = [
 ];
 
 export function EntityDetails({
+  archiveReason,
   canEdit,
   entity,
   type,
@@ -104,15 +107,20 @@ export function EntityDetails({
   history,
   diagram,
   impact,
+  environment,
+  environments,
 }: {
   canEdit: boolean;
   entity: Entity;
+  archiveReason?: string | null;
   type: ObjectType;
   relations?: Relations;
   description: ReactNode;
   history: ReactNode;
   diagram?: ReactNode;
   impact?: ReactNode;
+  environment?: string;
+  environments?: RelationOptions;
 }) {
   const organization = relations?.outgoing.find(
     (row) => row.target_type === 'Organization',
@@ -202,7 +210,7 @@ export function EntityDetails({
   const relationCount =
     (relations?.incoming.length ?? 0) + (relations?.outgoing.length ?? 0);
   const status =
-    type !== 'Team' && type !== 'Organization' ? (
+    type !== 'Team' && type !== 'Organization' && type !== 'Environment' ? (
       <Stack gap={4}>
         <ListStatus
           lifecycle={entity.lifecycle}
@@ -219,6 +227,11 @@ export function EntityDetails({
       entity.archived_at && <Badge color="gray">В архиве</Badge>
     );
   const productOverview = type === 'Product';
+  const visibleLinks =
+    'environment_links' in entity ? entity.environment_links : entity.links;
+  const visibleKeys = entity.external_keys.filter(
+    (k) => !k.environment || k.environment === environment,
+  );
   const links = (
     <section className={productOverview ? undefined : ui.card}>
       <Stack gap="md">
@@ -228,13 +241,13 @@ export function EntityDetails({
         >
           <LinkSimpleIcon size={20} aria-hidden="true" />
           Ссылки
-          {entity.links.length > 0 && (
-            <Badge color="gray">{entity.links.length}</Badge>
+          {visibleLinks.length > 0 && (
+            <Badge color="gray">{visibleLinks.length}</Badge>
           )}
         </Title>
-        {entity.links.length ? (
+        {visibleLinks.length ? (
           <ul className={presentation.linkList}>
-            {entity.links.map((link, index) => (
+            {visibleLinks.map((link, index) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: ссылки не имеют ID, список только для чтения
               <li key={index}>
                 <Anchor
@@ -487,7 +500,12 @@ export function EntityDetails({
       ) : (
         summary
       )}
-      {relations && (
+      {type === 'Environment' && (
+        <Anchor component={Link} href={`/services?environment=${entity.slug}`}>
+          Сервисы окружения
+        </Anchor>
+      )}
+      {relations && type !== 'Environment' && (
         <div className={presentation.context}>
           <Group justify="space-between" gap="sm" mb="sm">
             <Title order={3} className={presentation.sectionTitle}>
@@ -496,7 +514,7 @@ export function EntityDetails({
             </Title>
             <Anchor
               component={Link}
-              href={`${entityPaths[type]}/${entity.slug}?tab=relations`}
+              href={`${entityPaths[type]}/${entity.slug}?tab=relations${type === 'Service' ? '&env=' + environment : ''}`}
               className={presentation.contextLink}
             >
               Все связи · {relationCount}
@@ -677,12 +695,27 @@ export function EntityDetails({
         type={type}
         id={entity.id}
         tab={activeTab}
+        environment={
+          type === 'Service' || type === 'Product' ? environment : undefined
+        }
       />
       <PageHeader title={entity.name} preserveCase>
         {canEdit && entity.archived_at && (
           <RestoreEntity entity={entity} type={type} />
         )}
       </PageHeader>
+      {!entity.archived_at &&
+        environments &&
+        environment &&
+        (type === 'Service' ||
+          (type === 'Product' && activeTab === 'diagram')) && (
+          <EnvironmentPicker
+            options={environments}
+            value={environment}
+            service={'product_id' in entity ? entity : undefined}
+            canEdit={canEdit}
+          />
+        )}
       <Tabs
         className={presentation.detail}
         value={activeTab}
@@ -739,8 +772,8 @@ export function EntityDetails({
             <div className={ui.surfaceStack}>
               {information}
               {descriptionSection}
-              {!productOverview && links}
-              {showsExternalKeys(type) && entity.external_keys.length > 0 && (
+              {!productOverview && type !== 'Environment' && links}
+              {showsExternalKeys(type) && visibleKeys.length > 0 && (
                 <section className={ui.card}>
                   <Title
                     order={2}
@@ -751,7 +784,7 @@ export function EntityDetails({
                     Внешние ключи
                   </Title>
                   <ul className={presentation.linkList}>
-                    {entity.external_keys.map(({ key, url }) => (
+                    {visibleKeys.map(({ key, url }) => (
                       <li
                         key={key}
                         className={url ? undefined : styles.externalKey}
@@ -792,7 +825,7 @@ export function EntityDetails({
             {relations && (
               <RelationsList
                 data={relations}
-                incomingOnly={type === 'Organization'}
+                incomingOnly={type === 'Organization' || type === 'Environment'}
                 grouped
                 responsibility={
                   'owner_team_id' in entity
@@ -813,6 +846,7 @@ export function EntityDetails({
       </Tabs>
       {canEdit && editor === 'details' && (
         <EditEntityDetails
+          archiveReason={archiveReason}
           initial={entity}
           type={type}
           onClose={closeEditor}

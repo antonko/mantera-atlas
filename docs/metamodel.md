@@ -7,7 +7,7 @@
 | Что | Правило |
 |---|---|
 | Идентификатор | `id uuid`, генерируется при создании, неизменяем, сохраняется при переименовании; уникален во всём каталоге, поэтому ссылку «на любой объект» задаёт пара `(object_type, object_id)` |
-| `object_type` | Перечисление из десяти типов: `Product`, `Service`, `Repository`, `Host`, `KubernetesCluster`, `DataResource`, `Hosting`, `Team`, `Organization`, `ExternalSystem` |
+| `object_type` | Перечисление из одиннадцати типов: `Environment`, `Product`, `Service`, `Repository`, `Host`, `KubernetesCluster`, `DataResource`, `Hosting`, `Team`, `Organization`, `ExternalSystem` |
 | Slug | `^[a-z0-9]+(-[a-z0-9]+)*$`, до 100 символов; `UNIQUE` в таблице типа, включая архивные; без `/` — участвует в URL. Генерируется из `name` один раз при создании; при смене `name` не пересчитывается, меняется только явно; старый slug не сохраняется. Конфликт со slug архивного объекта сообщает, что объект в архиве |
 | Имена | Таблицы и колонки — `snake_case`, таблицы во множественном числе |
 | Время | `timestamptz`, UTC |
@@ -36,7 +36,7 @@
 
 ## 3. Общие колонки таблиц объектов
 
-Есть в каждой из 10 таблиц. В Drizzle — один объект колонок, подставляемый в каждую таблицу; в БД общей таблицы нет.
+Есть в каждой из 11 таблиц. В Drizzle — один объект колонок, подставляемый в каждую таблицу; в БД общей таблицы нет.
 
 | Колонка | Тип | Обяз. | Правило |
 |---|---|---|---|
@@ -48,12 +48,12 @@
 | `attention_note` | text | нет | Пояснение до 2000 символов, очищается при снятии отметки |
 | `lifecycle` | enum | да | `planned`, `active` (по умолчанию), `deprecated`; выведенный из работы объект архивируется |
 | `criticality` | enum | нет | `low`, `medium`, `high`, `critical` |
-| `links` | jsonb | да | `[{ title, url }]`, по умолчанию `[]`; документация, дашборды, staging-адреса, Swagger, pipeline. Связей и объектов не создаёт. Идентификаторы production-ресурсов — в `external_keys` |
+| `links` | jsonb | да | `[{ title, url }]`, по умолчанию `[]`; документация, дашборды, staging-адреса, Swagger, pipeline. Связей и объектов не создаёт. Идентификаторы ресурсов — в `external_keys` |
 | `revision` | int | да | С 1; проверяется через `expected_revision` |
 | `created_at`, `updated_at` | timestamptz | да | `updated_at` — время последней правки |
 | `archived_at` | timestamptz | нет | `null` — активен |
 
-Форма не показывает `lifecycle` и `criticality` у Team и Organization и `criticality` у Repository: колонки общие, но для этих типов смысла не имеют.
+Форма не показывает `lifecycle` и `criticality` у Team, Environment и Organization и `criticality` у Repository: колонки общие, но для этих типов смысла не имеют.
 
 ## 4. Таблицы объектов: собственные колонки
 
@@ -63,12 +63,13 @@
 |---|---|---|---|---|
 | `products` (`Product`) | — | | | Общие колонки и ссылки на команду-владельца и организацию-заказчика |
 | `services` (`Service`) | `kind` | enum | нет | `api`, `frontend`, `worker`, `job`, `other` |
-| | `web_exposure` | enum | нет | `public`, `internal`, `no_http`; NULL — не указано |
+| `environments` (`Environment`) | — | | | Общие колонки, неизменяемый уникальный slug окружения и отображаемое название |
+| `service_environments` | `web_exposure` | enum | нет | `public`, `internal`, `no_http`; NULL — не указано |
 | | `monitoring_url` | text | нет | HTTP(S), до 2000 символов, без встроенного логина и пароля |
 | | `metrics_url` | text | нет | HTTP(S), до 2000 символов, без встроенного логина и пароля |
 | | `logs_url` | text | нет | HTTP(S), до 2000 символов, без встроенного логина и пароля |
 | | `error_tracking_url` | text | нет | HTTP(S), до 2000 символов, без встроенного логина и пароля |
-| | `stack` | jsonb | да | Стек production-версии сервиса: `node 22`, `next 15`; формат ниже |
+| | `stack` | jsonb | да | Стек конфигурации сервиса: `node 22`, `next 15`; формат ниже |
 | `repositories` (`Repository`) | `url` | text | да | HTTP(S) URL без учётных данных, параметров и фрагмента; перед записью нормализуется: хост в нижнем регистре, без `.git` и завершающего `/`. `UNIQUE` — защита от дублей при повторном прогоне агента |
 | | `kind` | enum | нет | `application`, `infrastructure`, `gitops` |
 | | `default_branch` | text | нет | |
@@ -103,6 +104,14 @@
 
 `shortcut: инфраструктурный Repository (Terraform, Ansible) связи в графе не имеет и указывается в links Host, KubernetesCluster или Hosting, ввести связь при реальной потребности`.
 
+### Окружения сервиса
+
+Справочник `/environments` поставляется с production, staging, test и development. Редактор может добавлять записи, менять названия и архивировать свободные записи, кроме базовой production. Изменение кода запрещено. Архивный сервис сохраняет свои конфигурации.
+
+Конфигурация входит в агрегат сервиса. В `service_environments` первичный ключ составляют `service_id` и `environment` (FK на `environments.slug`). Поле `environment_links` содержит список ссылок того же формата, что у объекта. UUID `node_id` позволяет отдельно показать соседа из другой среды. Принадлежность продукту, команда и репозитории общие. У конфигураций одна ревизия. Откат восстанавливает сервис целиком.
+
+Формы и MCP изменяют одну конфигурацию за операцию. `environment` выбирает её по коду. При создании по умолчанию используется production, при чтении и обновлении существующего сервиса без явного выбора используется production или первая конфигурация по коду. Остальные конфигурации возвращаются в `other_environments` только для чтения. Для добавления указывают новый код из справочника. Для удаления через `update_service` указывают код и `remove_environment: true`. Нельзя удалить последнюю конфигурацию или цель входящей зависимости. Копирование в форме открывает проверку связей, уникальные ключи остаются у исходной конфигурации.
+
 ## 5. Связи
 
 Допустимые пары и кардинальность задаёт сама схема: колонки нужной связи нет у недопустимого типа источника, а внешний ключ ведёт только в таблицу допустимой цели.
@@ -127,18 +136,18 @@
 `DataResource` имеет максимум одно место размещения из `hosting_id`, `host_id`
 и `kubernetes_cluster_id`. Ограничение проверяют доменный слой и PostgreSQL.
 У `ExternalSystem` есть команда-владелец, организация-владелец и входящие интеграции Service. Связи с Organization не участвуют в impact.
-`runs_on` у Service — только production-площадки; один Service на нескольких Host или в нескольких кластерах — несколько строк, а не несколько объектов.
+У Service несколько размещений в одном окружении допустимы. Каждый реальный ресурс можно использовать в разных окружениях.
 
 Таблицы связей: составной PK исключает дубли, обе колонки — внешние ключи `ON DELETE RESTRICT` (раздел 1). Строки принадлежат агрегату источника: добавляются и удаляются только его записью; архивация цели обновляет источник (раздел 2).
 
 | Таблица | Колонки | Ограничения |
 |---|---|---|
-| `service_dependencies` | `service_id`, `depends_on_service_id`, `required`, `purpose`, `protocol` | PK `(service_id, depends_on_service_id)`; `CHECK (service_id <> depends_on_service_id)`; циклы допустимы |
-| `service_integrations` | `service_id`, `external_system_id`, `required`, `purpose`, `protocol` | PK по паре |
+| `service_dependencies` | `service_id`, `environment`, `depends_on_service_id`, `target_environment`, `required`, `purpose`, `protocol` | PK `(service_id, environment, depends_on_service_id)`. Цель — существующая конфигурация. По умолчанию target_environment совпадает с environment; `CHECK (service_id <> depends_on_service_id)`; циклы допустимы |
+| `service_integrations` | `service_id`, `environment`, `external_system_id`, `required`, `purpose`, `protocol` | PK по сервису, окружению и цели |
 | `service_repositories` | `service_id`, `repository_id` | PK по паре; один Repository может быть у нескольких Service |
-| `service_hosts` | `service_id`, `host_id`, `runtime` | PK по паре; FK на `services` и `hosts` |
-| `service_clusters` | `service_id`, `kubernetes_cluster_id` | PK по паре; FK на `services` и `kubernetes_clusters`; runtime всегда `kubernetes`, колонки нет |
-| `service_data_resources` | `service_id`, `data_resource_id`, `required`, `purpose` | PK по паре; FK на `services` и `data_resources`; один DataResource может использоваться несколькими Service |
+| `service_hosts` | `service_id`, `environment`, `host_id`, `runtime` | PK по сервису, окружению и цели; FK на `services` и `hosts` |
+| `service_clusters` | `service_id`, `environment`, `kubernetes_cluster_id` | PK по сервису, окружению и цели; FK на `services` и `kubernetes_clusters`; runtime всегда `kubernetes`, колонки нет |
+| `service_data_resources` | `service_id`, `environment`, `data_resource_id`, `required`, `purpose` | PK по сервису, окружению и цели; FK на `services` и `data_resources`; один DataResource может использоваться несколькими Service |
 
 Атрибуты связей:
 
@@ -156,6 +165,7 @@
 | Колонка | Тип | Обяз. | Правило |
 |---|---|---|---|
 | `key` | text | да | Первичный ключ. Непустая строка до 2400 байт UTF-8, без переноса строк и нулевого символа |
+| `environment` | text | нет | Код конфигурации сервиса, пустой для общего ключа |
 | `object_type`, `object_id` | enum, uuid | да | Владелец. Индекс по паре, существование проверяет доменный сервис |
 | `url` | text | нет | HTTP(S) без логина и пароля. Переход к внешнему ресурсу |
 
@@ -166,9 +176,9 @@
 с учётом регистра после удаления пробелов по краям, поиск включает архивные объекты только при явном выборе режима архива.
 
 В формах и MCP запись представлена массивом `external_keys` с элементами
-`{ key, url? }`. При обновлении пропущенный массив сохраняется, пустой очищает ключи.
+`{ key, url?, environment? }`. Для сервиса ключ без `environment` общий. Его изменение видно в истории всех конфигураций. При обновлении пропущенный массив сохраняется, пустой очищает общие ключи и ключи выбранной конфигурации.
 Конфликт ключа возвращает сведения о владельце. Изменение ключей и аудит сохраняются
-одной транзакцией. Staging и справочные URL хранятся в обычных `links`.
+одной транзакцией. Ключи других окружений сохраняются при изменении выбранного.
 
 Желаемое состояние MCP (`plan_changes`, `apply_changes`) использует те же поля, но ссылки
 записываются по slug цели без суффикса `_id`: `owner_team`, `product`, `hosts[].host`.
@@ -178,9 +188,9 @@
 
 ## 7. Раскладки
 
-Схемы Product и Service используют одну строку `diagrams` на UUID объекта. Поле `viewport` хранит положение камеры и масштаб. Таблица `diagram_nodes` хранит координаты `x`, `y`, ключ узла и UUID объекта. Ключ строки — пара `diagram_id`, `node_key`. Рёбра строятся из связей каталога при чтении.
+Схемы Product и Service используют одну строку `diagrams` на пару UUID объекта и кода окружения. Поле `viewport` хранит положение камеры, масштаб и необязательные размеры полотна `canvas` в пикселях. При изменении размера окна схема вписывается локально. Автоматическая подгонка не записывает ревизию. Таблица `diagram_nodes` хранит координаты `x`, `y`, ключ узла и UUID объекта. Ключ строки — пара `diagram_id`, `node_key`. Рёбра строятся из связей каталога при чтении.
 
-У общей схемы `/architecture` отдельная строка с `object_id IS NULL`. Позиции блоков находятся в `diagrams.settings.positions`. При сохранении обе реализации проверяют ревизию и состав узлов, обновляют раскладку и добавляют событие с `diagram_id` в одной транзакции. [Схема объекта](../src/server/domain/diagram-layout.ts) · [Общая схема](../src/server/domain/architecture-layout.ts)
+У общей схемы `/architecture` отдельная строка на каждое окружение с `object_id IS NULL`. Позиции блоков находятся в `diagrams.settings.positions`. При сохранении обе реализации проверяют ревизию и состав узлов, обновляют раскладку и добавляют событие с `diagram_id` в одной транзакции. [Схема объекта](../src/server/domain/diagram-layout.ts) · [Общая схема](../src/server/domain/architecture-layout.ts)
 
 ## 8. Аудит
 
@@ -188,6 +198,7 @@
 
 | Колонка | Тип | Обяз. | Правило |
 |---|---|---|---|
+| `environment` | text | нет | Код изменённой конфигурации или схемы. Общие изменения и прежние события без кода входят в каждую выборку |
 | `event_id` | uuid | да | PK |
 | `seq` | bigint identity | да | Стабильный порядок и курсор пагинации `/changes` |
 | `occurred_at` | timestamptz | да | |
@@ -215,9 +226,9 @@
 | Представление | Колонки | Для чего |
 |---|---|---|
 | `catalog_objects` | `object_type`, общие колонки раздела 3, `search_text` (hostname, IP, URL репозитория, `stack`, названия и URL `links`, внешние ключи и их URL) | Поиск `Cmd/Ctrl+K`, проверка ссылок «на любой объект», журнал |
-| `graph_edges` | `relation_type`, `source_type`, `source_id`, `target_type`, `target_id`, `required`, `purpose`, `protocol`, `runtime` | Связи в обе стороны на карточке, рецепты схем, impact |
+| `graph_edges` | `relation_type`, `source_type`, `source_id`, `target_type`, `target_id`, `required`, `purpose`, `protocol`, `runtime`, `environment`, `target_environment` | Связи в обе стороны на карточке, рецепты схем, impact |
 
-Глобальный поиск и MCP `search_catalog` ищут подстроку в `search_text` без учёта регистра. Полный UUID дополнительно сравнивается с `id`.
+Глобальный поиск и MCP `search_catalog` ищут подстроку без учёта регистра. Для Service [поиск конфигурации](../src/server/db/service-search.ts) учитывает общие сведения, стек, ссылки окружения и доступные в нём внешние ключи. Для остальных типов используется `search_text`. Полный UUID дополнительно сравнивается с `id`.
 
 Оба — `UNION ALL` по таблицам объектов и связей; колонки-ссылки попадают в `graph_edges` строками, где ссылка не `NULL`. Атрибут, которого нет у таблицы, — `NULL`; `runtime` берётся из `service_hosts`, у строк `service_clusters` — константа `kubernetes`. Всё содержимое `graph_edges` — исходные связи; выведенных рёбер нет.
 
@@ -228,7 +239,7 @@
 | Ответственные Service | Если нет своего владельца — он берётся у Product |
 | Ответственные Host, KubernetesCluster, DataResource | Если нет своего владельца — он берётся у Hosting |
 | Наследование на карточке | Карточка показывает источник наследования |
-| Влияние сервиса | Обратный обход зависимостей до потребителей, затем переход к продуктам. Для нескольких путей выбирается самый сильный, при равной силе — кратчайший. [Расчёт](../src/server/domain/service-impact.ts) |
+| Влияние сервиса | Обратный обход зависимостей по парам сервис и окружение до потребителей, затем переход к продуктам. Для нескольких путей выбирается самый сильный, при равной силе — кратчайший. [Расчёт](../src/server/domain/service-impact.ts) |
 
 ## 11. Вход, MCP и чат
 

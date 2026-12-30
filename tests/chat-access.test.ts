@@ -51,7 +51,7 @@ async function send(token: string, body: Record<string, unknown>) {
 test('reader cannot execute any write operation even with a signed test proposal', async () => {
   const { token } = await loginAs(pool, 'reader');
   const writers = catalogOperations.filter((op) => op.access === 'editor');
-  expect(writers).toHaveLength(51);
+  expect(writers).toHaveLength(56);
   for (const operation of writers) {
     await expect(
       executeCatalogOperation<unknown>(pool, operation, {}, () =>

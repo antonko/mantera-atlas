@@ -30,7 +30,9 @@ const variants = {
 };
 function href(data: DiagramCardData) {
   const path = `${entityPaths[data.kind]}/${data.slug}`;
-  return data.kind === 'Service' ? `${path}?tab=diagram` : path;
+  return data.kind === 'Service'
+    ? `${path}?tab=diagram&env=${data.environment ?? 'production'}`
+    : path;
 }
 export function DiagramCard({
   data,

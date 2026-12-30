@@ -84,7 +84,7 @@ export function DiagramCanvas({
   relations: DiagramRelation[];
   initial: Record<string, Point>;
   automatic?: Record<string, Point>;
-  viewport?: Viewport;
+  viewport?: DiagramLayout['viewport'];
   canEdit: boolean;
   revision: number;
   save: (
@@ -134,8 +134,14 @@ export function DiagramCanvas({
   const [arranging, setArranging] = useState(false);
   const scheme = useComputedColorScheme('light');
   const mounted = useMounted();
-  const saveState = useDiagramSave(canEdit, revision, (version, layout) =>
-    save(id, version, layout),
+  const saveState = useDiagramSave(
+    canEdit,
+    revision,
+    (version, layout) => save(id, version, layout),
+    viewport,
+    () => {
+      void flow.current?.fitView(fitOptions);
+    },
   );
   const { persist, conflict, setMessage, reportConflict } = saveState;
   function persistView(view?: Viewport) {
@@ -214,13 +220,14 @@ export function DiagramCanvas({
       }}
     >
       <ReactFlow<Card, RoutedEdge>
+        ref={saveState.canvas}
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         onInit={(instance) => {
           flow.current = instance;
-          if (!viewport) void instance.fitView(fitOptions);
+          if (saveState.needsFit()) void instance.fitView(fitOptions);
         }}
         onNodesChange={(changes) => {
           const moves = changes.filter(
@@ -282,7 +289,6 @@ export function DiagramCanvas({
           showInteractive={false}
           onZoomIn={() => requestAnimationFrame(() => void persistView())}
           onZoomOut={() => requestAnimationFrame(() => void persistView())}
-          onFitView={() => requestAnimationFrame(() => void persistView())}
         />
       </ReactFlow>
     </DiagramPanel>

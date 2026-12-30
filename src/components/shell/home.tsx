@@ -17,7 +17,10 @@ import styles from './home.module.css';
 
 const groups = [
   { title: 'Продукты и сервисы', types: ['Product', 'Service', 'Repository'] },
-  { title: 'Инфраструктура', types: ['Hosting', 'Host', 'KubernetesCluster'] },
+  {
+    title: 'Инфраструктура',
+    types: ['Environment', 'Hosting', 'Host', 'KubernetesCluster'],
+  },
   { title: 'Данные и интеграции', types: ['DataResource', 'ExternalSystem'] },
   { title: 'Команды и организации', types: ['Team', 'Organization'] },
 ] satisfies { title: string; types: ObjectType[] }[];

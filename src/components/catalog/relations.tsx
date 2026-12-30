@@ -70,7 +70,12 @@ function RelationRow({ row, incoming }: { row: Relation; incoming: boolean }) {
   const name = incoming ? row.source_name : row.target_name;
   const slug = incoming ? row.source_slug : row.target_slug;
   const archived = incoming ? row.source_archived_at : row.target_archived_at;
+  const environment = incoming ? row.environment : row.target_environment;
   const attributes = [
+    row.environment &&
+      (row.target_environment && row.target_environment !== row.environment
+        ? row.environment + ' → ' + row.target_environment
+        : row.environment),
     row.relation_type === 'runs_on' && row.source_type === 'Service'
       ? `Runtime: ${row.runtime ? (runtimeLabels[row.runtime as keyof typeof runtimeLabels] ?? row.runtime) : 'не указан'}`
       : null,
@@ -88,7 +93,7 @@ function RelationRow({ row, incoming }: { row: Relation; incoming: boolean }) {
     <li>
       <Anchor
         component={Link}
-        href={`${entityPaths[type]}/${slug}`}
+        href={`${entityPaths[type]}/${slug}${environment ? '?env=' + environment : ''}`}
         className={styles.linkRow}
       >
         <ObjectIcon type={type} />
@@ -119,7 +124,7 @@ function RelationRows({
     <ul className={`${styles.linkList} ${styles.relationGrid}`}>
       {rows.map((row) => (
         <RelationRow
-          key={`${row.relation_type}-${incoming ? row.source_id : row.target_id}`}
+          key={`${row.environment}-${row.relation_type}-${incoming ? row.source_id : row.target_id}`}
           row={row}
           incoming={incoming}
         />
